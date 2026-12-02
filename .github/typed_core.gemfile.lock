@@ -1,7 +1,7 @@
 PATH
   remote: ../packages/ruby
   specs:
-    structuredmerge-core (0.3.0)
+    structuredmerge-core (0.4.0)
       rb_sys (>= 0.9.130, < 0.10)
       sorbet-runtime (~> 0.6)
       version_gem (~> 1.1, >= 1.1.17)
@@ -24,31 +24,31 @@ GEM
     emoji_regex (15.0.0)
     gitmoji-regex (2.0.17)
       version_gem (~> 1.1, >= 1.1.17)
-    kettle-dev (3.1.31)
+    kettle-dev (3.1.36)
       emoji_regex (>= 15.0)
-      kettle-gha-pins (~> 0.3, >= 0.3.21)
-      kettle-ndjson (~> 0.1, >= 0.1.24)
-      kettle-rb (~> 0.1, >= 0.1.21)
-      kettle-test (~> 2.0, >= 2.0.30)
+      kettle-gha-pins (~> 0.3, >= 0.3.22)
+      kettle-ndjson (~> 0.1, >= 0.1.25)
+      kettle-rb (~> 0.1, >= 0.1.22)
+      kettle-test (~> 2.0, >= 2.0.31)
       ruby-progressbar (~> 1.13)
       tty-progressbar (~> 0.18)
       version_gem (~> 1.1, >= 1.1.17)
-    kettle-gha-pins (0.3.21)
+    kettle-gha-pins (0.3.22)
       kettle-ndjson (~> 0.1, >= 0.1.23)
       ruby-progressbar (~> 1.13)
       tty-progressbar (~> 0.18)
       version_gem (~> 1.1, >= 1.1.17)
-    kettle-ndjson (0.1.24)
+    kettle-ndjson (0.1.25)
       version_gem (~> 1.1, >= 1.1.17)
-    kettle-rb (0.1.21)
-    kettle-test (2.0.30)
+    kettle-rb (0.1.22)
+    kettle-test (2.0.31)
       appraisal2 (~> 3.0, >= 3.0.6)
       backports (~> 3.0)
       kettle-ndjson (~> 0.1, >= 0.1.24)
       rspec (~> 3.0)
       rspec-block_is_expected (~> 1.0, >= 1.0.6)
       rspec-pending_for (~> 0.1, >= 0.1.20)
-      rspec-stubbed_env (~> 1.0, >= 1.0.18)
+      rspec-stubbed_env (~> 1.0, >= 1.0.19)
       rspec_junit_formatter (~> 0.6)
       silent_stream (~> 1.0, >= 1.0.12)
       timecop-rspec (~> 1.0, >= 1.0.3)
@@ -125,16 +125,16 @@ DEPENDENCIES
   anonymous_loader (~> 0.1, >= 0.1.5)
   appraisal2 (~> 3.2, >= 3.2.6)
   bundler-audit (~> 0.9.3)
-  gitmoji-regex (~> 2.0, >= 2.0.15)
-  kettle-dev (~> 3.1, >= 3.1.29)
-  kettle-test (~> 2.0, >= 2.0.29)
+  gitmoji-regex (~> 2.0, >= 2.0.17)
+  kettle-dev (~> 3.1, >= 3.1.36)
+  kettle-test (~> 2.0, >= 2.0.31)
   rake (~> 13.0)
   rake-compiler (~> 1.3)
-  require_bench (~> 1.0, >= 1.0.4)
+  require_bench (~> 1.0, >= 1.0.5)
   ruby-progressbar (~> 1.13)
   stone_checksums (~> 1.0, >= 1.0.11)
   structuredmerge-core!
-  turbo_tests2 (~> 4.0, >= 4.0.0)
+  turbo_tests2 (~> 4.0, >= 4.0.2)
 
 CHECKSUMS
   anonymous_loader (0.1.5) sha256=c96a4a1b5f49f320037fae63e931ac15b3823686e4f0ee6f24f75a0ade4227cb
@@ -146,11 +146,11 @@ CHECKSUMS
   diff-lcs (1.6.2) sha256=9ae0d2cba7d4df3075fe8cd8602a8604993efc0dfa934cff568969efb1909962
   emoji_regex (15.0.0) sha256=a508b2c0bee561169564e0aec96085020c900520d335e5533fd8e78e59493829
   gitmoji-regex (2.0.17) sha256=b5613403eeeed0c01310cefb0c8b0eb196623800468942ecfc3ef33715b67c89
-  kettle-dev (3.1.31) sha256=54f83525048bc3bf1b8399d1e2df915fe6e8e559ad9e7067be71a94640eef97c
-  kettle-gha-pins (0.3.21) sha256=c0f08ef9fb6065cb1f1b77c44fdb117c7152255aef4ecd385b027312e874e508
-  kettle-ndjson (0.1.24) sha256=138b8710a29960e89233e0f5339ac5f2f2bcf6b95e69566b9baaf572f78ef736
-  kettle-rb (0.1.21) sha256=da48380788b274340f954b21b203073a72622869d8db9111ab34e52e7f902c04
-  kettle-test (2.0.30) sha256=9865770add5c9e93b83ab780fc9443a7a4a3fd27a258790e1f40021668170f1f
+  kettle-dev (3.1.36) sha256=1d72a6ff357755c8b74f2959436fbafd6c984a796d82ea4dcd7209627d6c0673
+  kettle-gha-pins (0.3.22) sha256=5ea0e34419c6da8b277ee44acc19afbe06ea64a56cfec8945fc7346f57bc7cf2
+  kettle-ndjson (0.1.25) sha256=a5dd239c1f4e1a5ddcf80ff9b09d6b6dd24d3df51461cfb0bca0b28080dbdff4
+  kettle-rb (0.1.22) sha256=ee456dfbddae0b32b0afc738d0634d4095119933f58aa017195f6c68c2b62bb9
+  kettle-test (2.0.31) sha256=e7d54080253f245db24104b41ccc7784888aacd89619809656992dfee5300c75
   logger (1.7.0) sha256=196edec7cc44b66cfb40f9755ce11b392f21f7967696af15d274dde7edff0203
   rake (13.4.2) sha256=cb825b2bd5f1f8e91ca37bddb4b9aaf345551b4731da62949be002fa89283701
   rake-compiler (1.3.3) sha256=8ed1a2cebd91ef02f2fd8285f85009d5b066ba219a1c03c5739c428ee84ceff9
@@ -174,7 +174,7 @@ CHECKSUMS
   sorbet-runtime (0.6.13728) sha256=90db0140031c7b06a5dca2ffe06d27872ebe56e39cdd8cba5835dec09e44cd7f
   stone_checksums (1.0.11) sha256=b9f2f188cb3b47375774cb77b57bf7477d7ae104e57c91ca48cecb472aa42d66
   strings-ansi (0.2.0) sha256=90262d760ea4a94cc2ae8d58205277a343409c288cbe7c29416b1826bd511c88
-  structuredmerge-core (0.3.0)
+  structuredmerge-core (0.4.0)
   thor (1.5.0) sha256=e3a9e55fe857e44859ce104a84675ab6e8cd59c650a49106a05f55f136425e73
   timecop (0.9.11) sha256=41284dc6e5041f2184f781ace766f942108c842f8d8c1386a26e6343decc7542
   timecop-rspec (1.0.3) sha256=005f14841bb606dcaefb060e321b5388e2e59537742bee8b3a9a9a40e598fab9
