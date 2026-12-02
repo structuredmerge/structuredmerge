@@ -702,10 +702,6 @@ files:
   # destination-preferred Gemfile merge preserves those constraints.
   Gemfile:
     strategy: keep_destination
-  # Preserve the complete SPDX license text; the current packaged merge
-  # collapses this destination file to a blank line.
-  AGPL-3.0-only.md:
-    strategy: keep_destination
   structuredmerge_core.gemspec:
     strategy: merge
     preference: destination
