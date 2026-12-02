@@ -22,7 +22,7 @@ gem "kettle-family", "~> 1.3", ">= 1.3.38"
 
 # Local workspace dependency wiring for *_local.gemfile overrides
 # ruby >= 3.2.0
-gem "nomono", "~> 1.1", ">= 1.1.18", require: false
+gem "nomono", "~> 1.1", ">= 1.1.19", require: false
 
 # Templating and the StructuredMerge family share this modular Gemfile.
 # kettle-jem needs StructuredMerge to template, and kettle-changelog needs it at
