@@ -93,8 +93,7 @@ ArtifactWorkspace.open(
     .to_h { |name| [name, File.join(original, name)] }
   files.merge!(
     "README.md" => File.join(workspace, "crates/structuredmerge-core/README.md"),
-    "AGPL-3.0-only.md" => File.join(workspace, "AGPL-3.0-only.md"),
-    "PolyForm-Small-Business-1.0.0.md" => File.join(workspace, "PolyForm-Small-Business-1.0.0.md")
+    "MIT.md" => File.join(workspace, "MIT.md")
   )
   files.each do |name, source|
     destination = File.join(package, name)

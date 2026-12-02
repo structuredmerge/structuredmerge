@@ -29,7 +29,7 @@ Gem::Specification.new do |spec|
   spec.summary = "💎 Native StructuredMerge kernel"
   spec.description = "💎 Typed polyglot StructuredMerge kernel"
   spec.homepage = "https://github.com/structuredmerge/structuredmerge"
-  spec.licenses = ["AGPL-3.0-only", "PolyForm-Small-Business-1.0.0"]
+  spec.licenses = ["MIT"]
   spec.required_ruby_version = ">= 3.4.0"
 
   # Linux distros often package gems and securely certify them independent

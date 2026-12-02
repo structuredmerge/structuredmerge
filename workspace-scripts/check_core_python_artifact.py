@@ -30,8 +30,8 @@ def inspect_wheel(root, wheel):
         metadata = email.parser.BytesParser().parsebytes(archive.read(metadata_files[0]))
         if metadata["Name"] != "structuredmerge-core":
             raise ValueError("unexpected wheel package")
-        if metadata["License-Expression"] != "AGPL-3.0-only OR PolyForm-Small-Business-1.0.0":
-            raise ValueError("missing dual-license metadata")
+        if metadata["License-Expression"] != "MIT":
+            raise ValueError("missing MIT license metadata")
         license_files = [name for name in names if name.endswith("/licenses/LICENSE")]
         if len(license_files) != 1 or archive.read(license_files[0]) != (root / "LICENSE").read_bytes():
             raise ValueError("wheel must contain the complete authoritative combined license text")

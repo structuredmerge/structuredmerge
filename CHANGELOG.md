@@ -6,6 +6,8 @@
 
 ### Changed
 
+- [kc] mit-relicense: Relicense the StructuredMerge core engine — every crate, the Ruby gem, the Python package, the Go package, and the `smorg` CLI — from dual `AGPL-3.0-only OR PolyForm-Small-Business-1.0.0` to plain MIT, per the locked 2026-10-03 licensing decision. The hosted control plane (`structuredmerge/api`) is unaffected and stays closed source. Published 0.3.0 artifacts retain their original dual license; the MIT terms take effect with the next release built from this tree.
+
 ### Deprecated
 
 ### Removed

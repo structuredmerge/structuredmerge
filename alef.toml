@@ -34,7 +34,7 @@ user_owned = [
 
 [workspace.scaffold]
 description = "Typed polyglot StructuredMerge kernel"
-license = "AGPL-3.0-only OR PolyForm-Small-Business-1.0.0"
+license = "MIT"
 repository = "https://github.com/structuredmerge/structuredmerge"
 authors = ["Peter Boling"]
 

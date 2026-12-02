@@ -1,6 +1,6 @@
 # 💎 ast-merge
 
-[![Source](https://img.shields.io/badge/source-github-238636.svg)](https://github.com/structuredmerge/structuredmerge) ![License](https://img.shields.io/badge/license-AGPL-3.0-only%20OR%20PolyForm-Small-Business-1.0.0-259D6C.svg)
+[![Source](https://img.shields.io/badge/source-github-238636.svg)](https://github.com/structuredmerge/structuredmerge) ![License](https://img.shields.io/badge/license-MIT-259D6C.svg)
 
 ## 🌻 Synopsis
 
@@ -48,7 +48,7 @@ This project follows semantic versioning for its public API where practical.
 
 ## 📄 License
 
-This project is made available under the following license expression: AGPL-3.0-only OR PolyForm-Small-Business-1.0.0.
+This project is made available under the MIT License (MIT).
 
 ## 🤑 A request for help
 

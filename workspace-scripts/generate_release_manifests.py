@@ -46,7 +46,7 @@ def render_homebrew(version: str, assets: dict[str, dict[str, str]]) -> str:
         "class Smorg < Formula",
         '  desc "StructuredMerge typed merge and diff CLI"',
         '  homepage "https://structuredmerge.org"',
-        '  license "AGPL-3.0-only OR PolyForm-Small-Business-1.0.0"',
+        '  license "MIT"',
         f'  version "{version}"',
         "",
     ]
@@ -88,7 +88,7 @@ def render_scoop(version: str, assets: dict[str, dict[str, str]]) -> str:
         "version": version,
         "description": "StructuredMerge typed merge and diff CLI",
         "homepage": "https://structuredmerge.org",
-        "license": "AGPL-3.0-only OR PolyForm-Small-Business-1.0.0",
+        "license": "MIT",
         "architecture": {
             name: {
                 "url": f"https://github.com/structuredmerge/structuredmerge/releases/download/v{version}/{asset['name']}",

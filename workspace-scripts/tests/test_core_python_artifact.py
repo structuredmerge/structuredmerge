@@ -166,7 +166,7 @@ class ArchiveValidationTest(unittest.TestCase):
                     "core.dist-info/METADATA",
                     "Metadata-Version: 2.4\n"
                     f"Name: {package}\nVersion: 0.2.0\n"
-                    "License-Expression: AGPL-3.0-only OR PolyForm-Small-Business-1.0.0\n",
+                    "License-Expression: MIT\n",
                 )
                 if license_bytes is not None:
                     archive.writestr("core.dist-info/licenses/LICENSE", license_bytes)

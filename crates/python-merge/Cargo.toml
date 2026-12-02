@@ -6,7 +6,7 @@ authors = ["Peter H. Boling"]
 description = "Rust-owned Python declaration merge over native LibCST facts"
 homepage = "https://structuredmerge.org"
 repository = "https://github.com/structuredmerge/structuredmerge"
-license = "AGPL-3.0-only OR PolyForm-Small-Business-1.0.0"
+license = "MIT"
 
 [dependencies]
 ast-merge = { version = "0.3.0", path = "../ast-merge" }

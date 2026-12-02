@@ -147,8 +147,7 @@ ArtifactWorkspace.open(
     "lib/structuredmerge_core/version_gem.rb" => File.join(package_root, "lib/structuredmerge_core/version_gem.rb"),
     "lib/structuredmerge_core_rb/#{abi}/#{extension}" => native_path,
     "README.md" => File.join(root, "crates/structuredmerge-core/README.md"),
-    "AGPL-3.0-only.md" => File.join(root, "AGPL-3.0-only.md"),
-    "PolyForm-Small-Business-1.0.0.md" => File.join(root, "PolyForm-Small-Business-1.0.0.md"),
+    "MIT.md" => File.join(root, "MIT.md"),
     "sig/structuredmerge_core.rbs" => File.join(package_root, "sig/structuredmerge_core.rbs"),
     "sig/types.rbs" => File.join(package_root, "sig/types.rbs")
   }

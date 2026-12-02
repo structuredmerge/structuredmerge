@@ -16,7 +16,7 @@ STRUCTUREDMERGE_REPOSITORY = "https://github.com/structuredmerge/structuredmerge
 # Already-published versions retain their original repository metadata.
 STRUCTUREDMERGE_PRE_SPLIT_REPOSITORY = "https://github.com/structuredmerge/structuredmerge-rust"
 STRUCTUREDMERGE_HOMEPAGE = "https://structuredmerge.org"
-STRUCTUREDMERGE_LICENSE = "AGPL-3.0-only OR PolyForm-Small-Business-1.0.0"
+STRUCTUREDMERGE_LICENSE = "MIT"
 PUBLISH_RETRY_BUFFER_SECONDS = 10
 # A fresh crate takes time to show up on crates.io and in its sparse index, so
 # registry waits back off exponentially instead of polling at a fixed rate. The

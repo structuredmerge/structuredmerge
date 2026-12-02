@@ -56,8 +56,7 @@ begin
   check.call(spec.required_ruby_version.satisfied_by?(Gem::Version.new(RUBY_VERSION)), "unsupported Ruby version")
   check.call(spec.extensions.empty? && spec.executables.empty?, "unexpected build step or executable")
   expected_files = [
-    "AGPL-3.0-only.md",
-    "PolyForm-Small-Business-1.0.0.md",
+    "MIT.md",
     "README.md",
     "lib/structuredmerge_core.rb",
     "lib/structuredmerge_core/native.rb",
