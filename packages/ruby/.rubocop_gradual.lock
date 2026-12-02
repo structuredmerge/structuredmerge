@@ -16,8 +16,9 @@
     [1, 1, 0, "Naming/FileName: The name of this source file (`vHEAD.gemfile`) should use snake_case.", 5381],
     [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177602]
   ],
-  "gemfiles/modular/changelog.gemfile:717790121": [
-    [38, 7, 528, "Metrics/BlockNesting: Avoid more than 3 levels of block nesting.", 2059279324]
+  "gemfiles/modular/changelog.gemfile:3653877285": [
+    [44, 7, 304, "Metrics/BlockNesting: Avoid more than 3 levels of block nesting.", 3618178640],
+    [48, 7, 528, "Metrics/BlockNesting: Avoid more than 3 levels of block nesting.", 2059279324]
   ],
   "gemfiles/modular/erb/r3/v5.0.gemfile:3888652802": [
     [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177602]
@@ -42,8 +43,14 @@
   "gemfiles/modular/ostruct/r4/v0.6.gemfile:3174668187": [
     [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177542]
   ],
-  "gemfiles/modular/rspec.gemfile:1847119889": [
-    [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177602]
+  "gemfiles/modular/rspec.gemfile:1166152054": [
+    [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177542]
+  ],
+  "gemfiles/modular/rspec_junit_formatter/r3/v0.8.gemfile:482921234": [
+    [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177542]
+  ],
+  "gemfiles/modular/rspec_junit_formatter/r4/v0.8.gemfile:482921234": [
+    [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177542]
   ],
   "gemfiles/modular/stringio/r3/v3.0.gemfile:3485866956": [
     [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177542]
@@ -55,10 +62,10 @@
     [1, 1, 0, "Naming/FileName: The name of this source file (`vHEAD.gemfile`) should use snake_case.", 5381],
     [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177542]
   ],
-  "gemfiles/modular/style_local.gemfile:2198756202": [
-    [57, 1, 886, "Metrics/AbcSize: Assignment Branch Condition size for `local_gem_satisfies?` is too high. [<6, 17, 12> 21.66/20]", 3025043918],
-    [57, 1, 886, "Metrics/CyclomaticComplexity: Cyclomatic complexity for `local_gem_satisfies?` is too high. [12/7]", 3025043918],
-    [57, 1, 886, "Metrics/PerceivedComplexity: Perceived complexity for `local_gem_satisfies?` is too high. [12/8]", 3025043918]
+  "gemfiles/modular/style_local.gemfile:211834560": [
+    [67, 1, 886, "Metrics/AbcSize: Assignment Branch Condition size for `local_gem_satisfies?` is too high. [<6, 17, 12> 21.66/20]", 3025043918],
+    [67, 1, 886, "Metrics/CyclomaticComplexity: Cyclomatic complexity for `local_gem_satisfies?` is too high. [12/7]", 3025043918],
+    [67, 1, 886, "Metrics/PerceivedComplexity: Perceived complexity for `local_gem_satisfies?` is too high. [12/8]", 3025043918]
   ],
   "gemfiles/modular/webrick/r4/v1.9.gemfile:295256425": [
     [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177602]
@@ -67,7 +74,7 @@
     [1, 1, 0, "Naming/FileName: The name of this source file (`vHEAD.gemfile`) should use snake_case.", 5381],
     [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177602]
   ],
-  "gemfiles/modular/x_std_libs.gemfile:757439994": [
+  "gemfiles/modular/x_std_libs.gemfile:3032445551": [
     [1, 1, 1, "Style/FrozenStringLiteralComment: Missing frozen string literal comment.", 177542]
   ],
   "gemfiles/modular/x_std_libs/r3/libs.gemfile:3085502169": [

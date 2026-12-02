@@ -106,6 +106,10 @@ Gem::Specification.new do |spec|
       *enumerate_package_files.call("exe")
     ])
     .grep_v(%r{/(?:target|tmp)/|\.(?:bundle|so|dylib|dll|o|a|log)\z|\.dSYM/})
+  # kettle-jem:freeze
+  # Keep locally built native binaries out of release packages.
+  spec.files.reject! { |path| path.end_with?(".bundle", ".so", ".dylib", ".dll", ".o", ".a") }
+  # kettle-jem:unfreeze
   spec.rdoc_options += [
     "--title",
     "#{spec.name} - #{spec.summary}",
@@ -144,7 +148,7 @@ Gem::Specification.new do |spec|
 
   # Dev, Test, & Release Tasks
   # ruby >= 3.4.0
-  spec.add_development_dependency("kettle-dev", "~> 3.1", ">= 3.1.29")
+  spec.add_development_dependency("kettle-dev", "~> 3.1", ">= 3.1.36")
 
   # Security
   # ruby >= 2.0.0
@@ -156,7 +160,7 @@ Gem::Specification.new do |spec|
 
   # Debugging
   # ruby >= 2.2.0
-  spec.add_development_dependency("require_bench", "~> 1.0", ">= 1.0.4")
+  spec.add_development_dependency("require_bench", "~> 1.0", ">= 1.0.5")
 
   # Testing
   # Loads version files in anonymous namespaces for coverage without constant redefinition warnings.
@@ -165,9 +169,9 @@ Gem::Specification.new do |spec|
   # ruby >= 1.8.7, for testing against multiple versions of dependencies
   spec.add_development_dependency("appraisal2", "~> 3.2", ">= 3.2.6")
   # ruby >= 3.4.0
-  spec.add_development_dependency("kettle-test", "~> 2.0", ">= 2.0.29")
+  spec.add_development_dependency("kettle-test", "~> 2.0", ">= 2.0.31")
   # ruby >= 2.4.0, default kettle-test runner
-  spec.add_development_dependency("turbo_tests2", "~> 4.0", ">= 4.0.0")
+  spec.add_development_dependency("turbo_tests2", "~> 4.0", ">= 4.0.2")
 
   # Releasing
   # ruby >= 0
@@ -181,7 +185,7 @@ Gem::Specification.new do |spec|
   # /opt/hostedtoolcache/Ruby/2.3.8/x64/lib/ruby/gems/2.3.0/gems/erb-2.2.2/lib/erb.rb:670:in `prepare_trim_mode': undefined method `match?' for "-":String (NoMethodError)
   # spec.add_development_dependency("erb", ">= 2.2")                                  # ruby >= 2.3.0, not SemVer, old rubies get dropped in a patch.
   # ruby >= 2.4
-  spec.add_development_dependency("gitmoji-regex", "~> 2.0", ">= 2.0.15")
+  spec.add_development_dependency("gitmoji-regex", "~> 2.0", ">= 2.0.17")
 
   # HTTP recording for deterministic specs
   # In Ruby 3.5 (HEAD) the CGI library has been pared down, so we also need to depend on gem "cgi" for ruby@head

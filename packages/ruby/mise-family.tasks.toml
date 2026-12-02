@@ -69,7 +69,7 @@ run = "bundle exec kettle-family clean-unreleased --execute"
 [pins]
 description = "Run family pins"
 raw = true
-run = "bundle exec kettle-family gha-sha-pins --execute --upgrade major"
+run = "env KETTLE_GHA_PINS_OFFLINE_FALLBACK=true bundle exec kettle-family gha-sha-pins --execute --upgrade major"
 
 [bex]
 description = "Run family bex"
@@ -115,6 +115,11 @@ run = "bundle exec kettle-family up --execute"
 description = "Run family sync"
 raw = true
 run = "bundle exec kettle-family sync --execute"
+
+[fix-remotes]
+description = "Run family fix-remotes"
+raw = true
+run = "bundle exec kettle-family fix-remotes --execute"
 
 [reset]
 description = "Run family reset"
