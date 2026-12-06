@@ -1,12 +1,12 @@
 [package]
 name = "kettle-rusty"
-version = "0.2.0"
+version = "0.4.0"
 repository = "https://github.com/structuredmerge/structuredmerge"
 homepage = "https://structuredmerge.org"
 authors = ["Peter H. Boling"]
 edition = "2024"
 description = "Rust crate recipe helpers for Structured Merge"
-license = "AGPL-3.0-only OR PolyForm-Small-Business-1.0.0"
+license = "MIT"
 
 [lib]
 path = "src/lib.rs"
