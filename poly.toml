@@ -28,6 +28,7 @@ exclude = [
   "**/artifacts/**",
   "**/dist/**",
   "/fixtures/**",
+  "/crates/kettle-rusty/tests/fixtures/**",
   "**/node_modules/**",
   "/readme_templates/**",
   "/schemas/**",
