@@ -170,9 +170,6 @@ jobs:
           - platform: macos-arm64
             runner: macos-15
             python: "3.14"
-          - platform: macos-x64
-            runner: macos-15-intel
-            python: "3.14"
           - platform: windows-x64
             runner: windows-2025
             python: "3.14"
@@ -233,9 +230,6 @@ jobs:
             ruby: "4.0"
           - platform: arm64-darwin
             runner: macos-15
-            ruby: "4.0"
-          - platform: x86_64-darwin
-            runner: macos-15-intel
             ruby: "4.0"
           - platform: x64-mingw-ucrt
             runner: windows-2025
