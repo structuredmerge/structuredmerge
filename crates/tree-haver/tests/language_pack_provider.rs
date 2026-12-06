@@ -53,6 +53,14 @@ fn registry() -> ParserRegistrySnapshot {
     registry.snapshot().unwrap()
 }
 
+fn library_file_name(language: &str) -> String {
+    format!(
+        "{}tree_sitter_{language}.{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_EXTENSION
+    )
+}
+
 fn isolated_cached_only(mode: &str, grammar: Option<&std::path::Path>) {
     use std::{
         fs,
@@ -67,7 +75,7 @@ fn isolated_cached_only(mode: &str, grammar: Option<&std::path::Path>) {
     let cache = dir.path().join("cache");
     fs::create_dir(&libs).unwrap();
     fs::create_dir(&cache).unwrap();
-    let library = libs.join(tree_sitter_language_pack::registry::library_file_name("json"));
+    let library = libs.join(library_file_name("json"));
     if let Some(grammar) = grammar {
         fs::copy(grammar, &library).unwrap();
     } else if mode == "corrupt" {
@@ -143,11 +151,7 @@ fn cached_only_isolated_child() {
     }
     assert!(probe.unwrap().available);
     let libs = std::env::var_os("TREE_SITTER_LANGUAGE_PACK_LIBS_DIR").unwrap();
-    std::fs::remove_file(
-        std::path::Path::new(&libs)
-            .join(tree_sitter_language_pack::registry::library_file_name("json")),
-    )
-    .unwrap();
+    std::fs::remove_file(std::path::Path::new(&libs).join(library_file_name("json"))).unwrap();
     let registry = ParserRegistry::default();
     registry.register(Arc::new(parser)).unwrap();
     let text = "{\r\n  \"é\": true\r\n}";

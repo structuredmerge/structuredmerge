@@ -80,21 +80,19 @@ impl LanguagePackProvider {
     }
 
     fn parser(&self, language: &str) -> Result<tree_sitter_language_pack::Parser, ProviderFault> {
-        crate::ensure_language_pack_language(language)
-            .map_err(|e| fault("parser.unavailable", e))?;
-        // TSLP 1.25.2's public has_parser never downloads. Success loads/pins the
-        // Language in its process registry; get_parser then uses that same
-        // cached Language. Cache-file removal/configure/clean_cache do not
-        // evict loaded Languages. Do not replace this with has_language (which
-        // also accepts known-but-uninstalled grammar names) or a file stat.
-        if self.cached_only && !tree_sitter_language_pack::has_parser(language) {
+        let pack = crate::language_pack().map_err(|e| fault("parser.unavailable", e))?;
+        // TSLP's Pack::has_parser never downloads. Success loads/pins the
+        // Language in its registry; Pack::parser then uses that same cached
+        // Language. Cache-file removal/clean_cache do not evict loaded
+        // Languages. Do not replace this with has_language (which also accepts
+        // known-but-uninstalled grammar names) or a file stat.
+        if self.cached_only && !pack.has_parser(language) {
             return Err(fault(
                 "parser.local_unavailable",
                 "no usable local grammar; cached-only policy forbids acquisition",
             ));
         }
-        tree_sitter_language_pack::get_parser(language)
-            .map_err(|e| fault("parser.unavailable", e.to_string()))
+        pack.parser(language).map_err(|e| fault("parser.unavailable", e.to_string()))
     }
 
     fn parse(
