@@ -978,6 +978,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kettle-rusty"
+version = "0.2.0"
+dependencies = [
+ "ast-merge",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "toml",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

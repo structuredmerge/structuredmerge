@@ -6,9 +6,8 @@ components.
 
 The workspace includes the core AST/review contracts, parser substrate support,
 format-specific merge crates, binary/ZIP planning helpers, provider adapters,
-and generated host bindings. Rust project tooling, including
-[`kettle-rusty`][rust-kettle-rusty], lives in the separate
-[Rust native-layer repository](https://github.com/structuredmerge/structuredmerge-rust).
+generated host bindings, and the Rust project tooling crate
+[`kettle-rusty`][rust-kettle-rusty].
 
 Project links:
 
@@ -93,7 +92,7 @@ The family is intentionally layered:
 [rust-yaml-serde-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-serde-merge
 [rust-pest-toml-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/pest-toml-merge
 [rust-pulldown-cmark-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/pulldown-cmark-merge
-[rust-kettle-rusty]: https://github.com/structuredmerge/structuredmerge-rust/tree/main/crates/kettle-rusty
+[rust-kettle-rusty]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/kettle-rusty
 [tree-sitter-language-pack]: https://github.com/kreuzberg-dev/tree-sitter-language-pack
 [serde-yaml]: https://docs.rs/serde_yaml
 [pest]: https://pest.rs/
