@@ -12,6 +12,9 @@ if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
 fi
 
 case "$alef_version" in
+  0.134.17)
+    alef_sha256=08a34425a871ca5003fd69dc64db0c708da5da18e64b9e22c7e0dd7d1c549b28
+    ;;
   0.132.8)
     alef_sha256=167c2ebafaa5e886bf630f5085245a50585fef1df95262a158b7fb2c837118eb
     ;;

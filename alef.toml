@@ -1,5 +1,5 @@
 [workspace]
-alef_version = "0.132.8"
+alef_version = "0.134.17"
 languages = ["ruby", "python", "ffi", "go"]
 
 [workspace.ownership]
