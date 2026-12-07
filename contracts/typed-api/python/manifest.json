@@ -1,9 +1,9 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "python",
-  "review_reason": "0.4.0: version-string and license-metadata change on top of the reviewed 0.3.0 API; no signature changed",
+  "review_reason": "0.5.0 version bump (TSLP 2.0.0)",
   "files": {
-    "structuredmerge_core/__init__.py": "695bf7f8e8ab4422df35ef2d8876bb256e6b2764683fadf54623e12d8c04d571",
+    "structuredmerge_core/__init__.py": "f74d091bfbed946bebc4a829a5b53cd0e0905d4f033be942689648a09f4a888e",
     "structuredmerge_core/_native.pyi": "cec34fe0544946e2b4abd2255028fb3cf5e567e5b59dfa7ca986fe90cb0e5612",
     "structuredmerge_core/api.py": "97f252abf33d8eb953a8ff0884a96c9a497239a3d7bf45531b07d9f4ebd2d6aa",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
