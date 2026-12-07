@@ -14,6 +14,20 @@
 
 ### Security
 
+## [0.5.0] - 2026-12-06
+
+### Added
+
+- [kc] kettle-rusty-workspace: Move the `kettle-rusty` crate into the `structuredmerge` workspace, relicense it to MIT, and add it to the release inventory.
+
+### Changed
+
+- [kc] tree-sitter-language-pack-2-0-0: Upgrade the Rust Tree-sitter Language Pack to `2.0.0` (pinned `=2.0.0`), adapt `tree-haver` to TSLP 2.0.0's explicit `Pack` API (`Pack::with_config`, `Pack::has_parser`, `Pack::parser`, `Pack::process`), and bump `polylint` to `0.37.1`.
+
+### Removed
+
+- [kc] drop-intel-macos: Drop Intel macOS (`x86_64-darwin` / `macos-15-intel`) from CI and release workflows because `tree-sitter-language-pack` `2.0.0` no longer publishes prebuilt Intel macOS grammar bundles.
+
 ## [0.4.0] - 2026-12-02
 
 ### Changed
