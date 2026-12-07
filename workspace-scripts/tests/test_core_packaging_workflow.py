@@ -265,13 +265,12 @@ class CorePackagingWorkflowTest(unittest.TestCase):
         # EOL Ruby (3.2) is deliberately unsupported: rb-sys cannot bind its
         # headers and nothing ever validated the claim. Only supported,
         # tested rubies appear in the matrix.
-        assert len(matrix) == 5
+        assert len(matrix) == 4
         assert {row["ruby"] for row in matrix} == {"4.0"}
         assert {row["platform"] for row in matrix} == {
             "x86_64-linux",
             "aarch64-linux",
             "arm64-darwin",
-            "x86_64-darwin",
             "x64-mingw-ucrt",
         }
         assert not job["strategy"]["fail-fast"]
@@ -297,11 +296,10 @@ class CorePackagingWorkflowTest(unittest.TestCase):
     def test_python_installed_matrix_covers_planned_architectures(self):
         job = self.jobs["typed-core-python-artifact"]
         matrix = job["strategy"]["matrix"]["include"]
-        assert len(matrix) == 7
+        assert len(matrix) == 6
         assert {row["platform"] for row in matrix} == {
             "linux-x64",
             "linux-arm64",
-            "macos-x64",
             "macos-arm64",
             "windows-x64",
             "windows-arm64",

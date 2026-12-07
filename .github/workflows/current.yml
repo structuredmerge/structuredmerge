@@ -97,7 +97,7 @@ jobs:
         # The explicit bounded preparation step loads JSON through TSLP's
         # normal public loader. These checks neither acquire nor infer a path.
         env:
-          SMORG_TEST_GRAMMAR: ${{ github.workspace }}/tmp/typed-tslp-cache/tree-sitter-language-pack/v1.28.0/libs/libtree_sitter_json.so
+          SMORG_TEST_GRAMMAR: ${{ github.workspace }}/tmp/typed-tslp-cache/tree-sitter-language-pack/v2.0.0/libs/libtree_sitter_json.so
           SMORG_TEST_ARTIFACT: ${{ github.workspace }}/tmp/cli-install/bin/smorg
         shell: bash
         run: |
@@ -108,12 +108,12 @@ jobs:
         run: >-
           python workspace-scripts/check_installed_cli_git.py tmp/cli-install/bin/smorg
           --typed --fixtures ../fixtures/conformance/cli-v1/typed-git.json
-          --grammar-library tmp/typed-tslp-cache/tree-sitter-language-pack/v1.28.0/libs/libtree_sitter_json.so
+          --grammar-library tmp/typed-tslp-cache/tree-sitter-language-pack/v2.0.0/libs/libtree_sitter_json.so
       - name: Verify installed typed compatibility merge and diff through real Git
         run: >-
           python workspace-scripts/check_installed_cli_git.py tmp/cli-install/bin/smorg-rs
           --typed --fixtures ../fixtures/conformance/cli-v1/typed-git.json
-          --grammar-library tmp/typed-tslp-cache/tree-sitter-language-pack/v1.28.0/libs/libtree_sitter_json.so
+          --grammar-library tmp/typed-tslp-cache/tree-sitter-language-pack/v2.0.0/libs/libtree_sitter_json.so
       - name: Retain Git gate evidence even on failure
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -169,9 +169,6 @@ jobs:
             python: "3.14"
           - platform: macos-arm64
             runner: macos-15
-            python: "3.14"
-          - platform: macos-x64
-            runner: macos-15-intel
             python: "3.14"
           - platform: windows-x64
             runner: windows-2025
@@ -233,9 +230,6 @@ jobs:
             ruby: "4.0"
           - platform: arm64-darwin
             runner: macos-15
-            ruby: "4.0"
-          - platform: x86_64-darwin
-            runner: macos-15-intel
             ruby: "4.0"
           - platform: x64-mingw-ucrt
             runner: windows-2025
@@ -310,7 +304,7 @@ jobs:
       - name: Verify typed Rust language-pack parser service
         env:
           TREE_HAVER_LANGUAGE_PACK_CACHE_DIR: ${{ github.workspace }}/tmp/typed-tslp-cache
-          TREE_HAVER_CACHED_JSON_LIBRARY: ${{ github.workspace }}/tmp/typed-tslp-cache/tree-sitter-language-pack/v1.28.0/libs/libtree_sitter_json.so
+          TREE_HAVER_CACHED_JSON_LIBRARY: ${{ github.workspace }}/tmp/typed-tslp-cache/tree-sitter-language-pack/v2.0.0/libs/libtree_sitter_json.so
         run: mise exec -- cargo test -p tree-haver --test language_pack_provider --locked -- --include-ignored
       - name: Setup Ruby for native parser integration
         uses: ruby/setup-ruby@78c62f2208e480ce3d5ae4dfd9b9e181acf48b63 # v1.344.0
@@ -390,7 +384,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv tmp/alef-tools
-          tmp/alef-tools/bin/python -m pip install 'polylint==0.36.1'
+          tmp/alef-tools/bin/python -m pip install 'polylint==0.37.1'
           archive="tmp/cargo-sort-x86_64-unknown-linux-gnu.tar.gz"
           curl --fail --location --silent --show-error \
             https://github.com/DevinR528/cargo-sort/releases/download/v2.1.4/cargo-sort-x86_64-unknown-linux-gnu.tar.gz \

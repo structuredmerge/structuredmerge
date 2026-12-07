@@ -1,12 +1,12 @@
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use serde::{Deserialize, Serialize};
-use tree_sitter_language_pack::{PackConfig, ProcessConfig, configure, get_parser, process};
+use tree_sitter_language_pack::{Pack, PackConfig, ProcessConfig};
 
 pub const PACKAGE_NAME: &str = "tree-haver";
 
@@ -1331,10 +1331,11 @@ pub fn parse_normalized_with_language_pack(request: &ParserRequest) -> Normalize
         metadata: BTreeMap::new(),
     };
 
-    if let Err(error) = ensure_language_pack_language(&request.language) {
-        return failure(error);
-    }
-    let tree = match get_parser(&request.language).and_then(|mut parser| {
+    let pack = match language_pack() {
+        Ok(pack) => pack,
+        Err(error) => return failure(error),
+    };
+    let tree = match pack.parser(&request.language).and_then(|mut parser| {
         parser.parse(&request.source).ok_or_else(|| {
             tree_sitter_language_pack::Error::ParserSetup("parser returned no tree".to_string())
         })
@@ -1388,22 +1389,27 @@ pub fn parse_normalized_with_language_pack(request: &ParserRequest) -> Normalize
     }
 }
 
-fn ensure_language_pack_language(language: &str) -> Result<(), String> {
-    static INITIALIZED_LANGUAGES: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    let initialized_languages = INITIALIZED_LANGUAGES.get_or_init(|| Mutex::new(HashSet::new()));
-    let mut initialized_languages = initialized_languages
-        .lock()
-        .map_err(|_| "language-pack initialization lock poisoned".to_string())?;
+pub(crate) fn language_pack() -> Result<Arc<Pack>, String> {
+    static PACKS: OnceLock<Mutex<HashMap<Option<PathBuf>, Arc<Pack>>>> = OnceLock::new();
+    let cache_dir = language_pack_cache_dir();
+    let packs = PACKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut packs =
+        packs.lock().map_err(|_| "language-pack initialization lock poisoned".to_string())?;
 
-    if initialized_languages.contains(language) {
-        return Ok(());
+    if let Some(pack) = packs.get(&cache_dir) {
+        return Ok(Arc::clone(pack));
     }
 
-    configure(&PackConfig { cache_dir: language_pack_cache_dir(), languages: None, groups: None })
-        .map_err(|error| error.to_string())?;
-
-    initialized_languages.insert(language.to_string());
-    Ok(())
+    let pack = Arc::new(
+        Pack::with_config(PackConfig {
+            cache_dir: cache_dir.clone(),
+            languages: None,
+            groups: None,
+        })
+        .map_err(|error| error.to_string())?,
+    );
+    packs.insert(cache_dir, Arc::clone(&pack));
+    Ok(pack)
 }
 
 fn language_pack_cache_dir() -> Option<PathBuf> {
@@ -1416,21 +1422,24 @@ fn language_pack_cache_dir() -> Option<PathBuf> {
 }
 
 pub fn parse_with_language_pack(request: &ParserRequest) -> ParseResult<LanguagePackAnalysis> {
-    if let Err(error) = ensure_language_pack_language(&request.language) {
-        return ParseResult {
-            ok: false,
-            diagnostics: vec![Diagnostic {
-                severity: DiagnosticSeverity::Error,
-                category: DiagnosticCategory::UnsupportedFeature,
-                message: error,
-                path: None,
-            }],
-            analysis: None,
-            policies: vec![],
-        };
-    }
+    let pack = match language_pack() {
+        Ok(pack) => pack,
+        Err(error) => {
+            return ParseResult {
+                ok: false,
+                diagnostics: vec![Diagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    category: DiagnosticCategory::UnsupportedFeature,
+                    message: error,
+                    path: None,
+                }],
+                analysis: None,
+                policies: vec![],
+            };
+        }
+    };
 
-    match get_parser(&request.language).and_then(|mut parser| {
+    match pack.parser(&request.language).and_then(|mut parser| {
         parser.parse(&request.source).ok_or_else(|| {
             tree_sitter_language_pack::Error::ParserSetup("parser returned no tree".to_string())
         })
@@ -1617,21 +1626,24 @@ fn diagnostic_severity_name(severity: &tree_sitter_language_pack::DiagnosticSeve
 pub fn process_with_language_pack(
     request: &ProcessRequest,
 ) -> ParseResult<LanguagePackProcessAnalysis> {
-    if let Err(error) = ensure_language_pack_language(&request.language) {
-        return ParseResult {
-            ok: false,
-            diagnostics: vec![Diagnostic {
-                severity: DiagnosticSeverity::Error,
-                category: DiagnosticCategory::UnsupportedFeature,
-                message: error,
-                path: None,
-            }],
-            analysis: None,
-            policies: vec![],
-        };
-    }
+    let pack = match language_pack() {
+        Ok(pack) => pack,
+        Err(error) => {
+            return ParseResult {
+                ok: false,
+                diagnostics: vec![Diagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    category: DiagnosticCategory::UnsupportedFeature,
+                    message: error,
+                    path: None,
+                }],
+                analysis: None,
+                policies: vec![],
+            };
+        }
+    };
 
-    match process(&request.source, &ProcessConfig::new(&request.language).all()) {
+    match pack.process(&request.source, &ProcessConfig::new(&request.language).all()) {
         Ok(result) => ParseResult {
             ok: true,
             diagnostics: vec![],
