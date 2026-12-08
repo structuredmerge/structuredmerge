@@ -31,12 +31,11 @@ def render(version: str, release_tag: str, source_revision: str, inventory: dict
     if not isinstance(assets, dict) or set(assets) != {
         "linux-x86_64",
         "linux-aarch64",
-        "macos-x86_64",
         "macos-arm64",
         "windows-x86_64",
         "windows-arm64",
     }:
-        raise ValueError("asset inventory must contain exactly six platform assets")
+        raise ValueError("asset inventory must contain exactly five platform assets")
     return {
         "schema": "structuredmerge.release-evidence/v1",
         "version": version,
