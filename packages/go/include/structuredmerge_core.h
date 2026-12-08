@@ -573,6 +573,16 @@ SMCAlefHandle smc_capability_manifest_parsers(SMCAlefHandle handle);
 char *smc_capability_manifest_observations(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `observations` list as an owned `CapabilityObservation` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_capability_observation_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_capability_manifest_observations_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `CapabilityObservation` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -830,6 +840,16 @@ SMCAlefHandle smc_conflict_alternative_state(SMCAlefHandle handle);
 char *smc_conflict_alternative_regions(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `regions` list as an owned `OwnedSourceRegion` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_owned_source_region_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_conflict_alternative_regions_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `ConflictClassification` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -946,6 +966,16 @@ int32_t smc_conflict_localization_verified(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_conflict_localization_output_regions(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `output_regions` list as an owned `ExactConflictRegion` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_exact_conflict_region_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_conflict_localization_output_regions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `extra` field from a `ConflictLocalization`.
@@ -1100,6 +1130,16 @@ char *smc_conflict_source_alternative_source_id(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_conflict_source_alternative_regions(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `regions` list as an owned `ExactConflictRegion` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_exact_conflict_region_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_conflict_source_alternative_regions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `change_ids` field from a `ConflictSourceAlternative`.
@@ -1365,6 +1405,17 @@ char *smc_crispr_batch_operation_report_operation_kinds(SMCAlefHandle handle);
 char *smc_crispr_batch_operation_report_operation_profiles(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `operation_profiles` list as an owned `CrisprOperationReport` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_crispr_operation_report_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_crispr_batch_operation_report_operation_profiles_get(SMCAlefHandle handle,
+                                                                       uintptr_t index);
+
+/**
  * Create a `CrisprBoundaryImplementation` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -1608,6 +1659,16 @@ SMCAlefHandle smc_crispr_boundary_report_relationship(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_crispr_boundary_report_implementations(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `implementations` list as an owned `CrisprBoundaryImplementation` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_crispr_boundary_implementation_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_crispr_boundary_report_implementations_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `initial_exports` field from a `CrisprBoundaryReport`.
@@ -3061,6 +3122,16 @@ SMCAlefHandle smc_directory_session_profile_default_strategy(SMCAlefHandle handl
 char *smc_directory_session_profile_overrides(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `overrides` list as an owned `TemplateStrategyOverride` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_template_strategy_override_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_directory_session_profile_overrides_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `replacements` field from a `DirectorySessionProfile`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -3310,6 +3381,16 @@ char *smc_merge_conflict_message(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_merge_conflict_alternatives(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `alternatives` list as an owned `ConflictAlternative` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_conflict_alternative_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_merge_conflict_alternatives_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `MergeParserRequirements` from a JSON string. Returns null on failure.
@@ -3581,6 +3662,16 @@ char *smc_merge_provider_descriptor_metadata(SMCAlefHandle handle);
 char *smc_merge_provider_descriptor_extensions(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `extensions` list as an owned `NativeExtension` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_extension_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_merge_provider_descriptor_extensions_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `MergeProviderInventory` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -3636,6 +3727,16 @@ char *smc_merge_provider_inventory_descriptor_digest(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_merge_provider_inventory_providers(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `providers` list as an owned `MergeProviderDescriptor` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_merge_provider_descriptor_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_merge_provider_inventory_providers_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `MergeProviderSelection` from a JSON string. Returns null on failure.
@@ -3868,6 +3969,16 @@ char *smc_merge_selection_report_parser_digest(SMCAlefHandle handle);
 char *smc_merge_selection_report_candidates(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `candidates` list as an owned `MergeSelectionCandidate` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_merge_selection_candidate_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_merge_selection_report_candidates_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `selected_provider` field from a `MergeSelectionReport`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -4090,6 +4201,16 @@ char *smc_native_diff_request_profile_id(SMCAlefHandle handle);
 char *smc_native_diff_request_parses(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `parses` list as an owned `ParseRequest` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parse_request_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_diff_request_parses_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `NativeDiffResult` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -4147,6 +4268,16 @@ int32_t smc_native_diff_result_ok(SMCAlefHandle handle);
 char *smc_native_diff_result_sources(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_source_descriptor_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_diff_result_sources_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `diff` field from a `NativeDiffResult`.
  * A non-null returned handle is owned by the caller.
  * It must be freed with `smc_owner_diff_free`.
@@ -4165,6 +4296,16 @@ SMCAlefHandle smc_native_diff_result_diff(SMCAlefHandle handle);
 char *smc_native_diff_result_diagnostics(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `diagnostics` list as an owned `Diagnostic` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_diagnostic_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_diff_result_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `input_parses` field from a `NativeDiffResult`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -4172,6 +4313,16 @@ char *smc_native_diff_result_diagnostics(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_native_diff_result_input_parses(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `input_parses` list as an owned `CoreParseResult` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_core_parse_result_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_diff_result_input_parses_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `input_failure` field from a `NativeDiffResult`.
@@ -4190,6 +4341,16 @@ SMCAlefHandle smc_native_diff_result_input_failure(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_native_diff_result_analysis_rejections(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `analysis_rejections` list as an owned `NativeAnalysisRejection` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_analysis_rejection_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_diff_result_analysis_rejections_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `NativeExtension` from a JSON string. Returns null on failure.
@@ -4446,6 +4607,16 @@ SMCAlefHandle smc_native_merge_result_outcome(SMCAlefHandle handle);
 char *smc_native_merge_result_diagnostics(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `diagnostics` list as an owned `Diagnostic` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_diagnostic_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_merge_result_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `conflicts` field from a `NativeMergeResult`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -4453,6 +4624,16 @@ char *smc_native_merge_result_diagnostics(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_native_merge_result_conflicts(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `conflicts` list as an owned `MergeConflict` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_merge_conflict_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_merge_result_conflicts_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `output` field from a `NativeMergeResult`.
@@ -4473,6 +4654,16 @@ char *smc_native_merge_result_output(SMCAlefHandle handle);
 char *smc_native_merge_result_policies(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `policies` list as an owned `PolicyReference` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_policy_reference_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_merge_result_policies_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `rejected_parse` field from a `NativeMergeResult`.
  * A non-null returned handle is owned by the caller.
  * It must be freed with `smc_core_parse_result_free`.
@@ -4489,6 +4680,16 @@ SMCAlefHandle smc_native_merge_result_rejected_parse(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_native_merge_result_input_parses(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `input_parses` list as an owned `CoreParseResult` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_core_parse_result_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_merge_result_input_parses_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `output_parse` field from a `NativeMergeResult`.
@@ -4527,6 +4728,17 @@ SMCAlefHandle smc_native_merge_result_input_failure(SMCAlefHandle handle);
 char *smc_native_merge_result_analysis_rejections(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `analysis_rejections` list as an owned `NativeAnalysisRejection` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_analysis_rejection_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_merge_result_analysis_rejections_get(SMCAlefHandle handle,
+                                                              uintptr_t index);
+
+/**
  * Get the `sources` field from a `NativeMergeResult`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -4534,6 +4746,16 @@ char *smc_native_merge_result_analysis_rejections(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_native_merge_result_sources(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_source_descriptor_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_merge_result_sources_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `output_source` field from a `NativeMergeResult`.
@@ -4552,6 +4774,16 @@ SMCAlefHandle smc_native_merge_result_output_source(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_native_merge_result_source_segments(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `source_segments` list as an owned `RetainedSourceSegment` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_retained_source_segment_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_native_merge_result_source_segments_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Free a `OperationControl` handle.
@@ -4691,6 +4923,16 @@ char *smc_operation_profile_catalog_schema(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_operation_profile_catalog_profiles(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `profiles` list as an owned `OperationProfileDeclaration` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_operation_profile_declaration_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_operation_profile_catalog_profiles_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `OperationProfileDeclaration` from a JSON string. Returns null on failure.
@@ -4935,6 +5177,16 @@ char *smc_operation_request_path_name(SMCAlefHandle handle);
 char *smc_operation_request_extensions(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `extensions` list as an owned `NativeExtension` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_extension_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_operation_request_extensions_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `metadata` field from a `OperationRequest`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -5046,6 +5298,16 @@ char *smc_operation_result_diagnostics(SMCAlefHandle handle);
 char *smc_operation_result_changes(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `changes` list as an owned `ResultChange` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_result_change_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_operation_result_changes_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `conflicts` field from a `OperationResult`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -5125,6 +5387,16 @@ char *smc_operation_result_conflicted_output(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_operation_result_extensions(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `extensions` list as an owned `NativeExtension` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_extension_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_operation_result_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `OperationResult`.
@@ -5483,6 +5755,16 @@ void smc_owner_diff_free(SMCAlefHandle handle);
 char *smc_owner_diff_sources(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_source_descriptor_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_owner_diff_sources_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `changes` field from a `OwnerDiff`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -5490,6 +5772,16 @@ char *smc_owner_diff_sources(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_owner_diff_changes(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `changes` list as an owned `OwnerChange` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_owner_change_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_owner_diff_changes_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `before_owner_order` field from a `OwnerDiff`.
@@ -5519,6 +5811,16 @@ char *smc_owner_diff_after_owner_order(SMCAlefHandle handle);
 char *smc_owner_diff_before_layout(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `before_layout` list as an owned `DiffSourceRegion` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_diff_source_region_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_owner_diff_before_layout_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `after_layout` field from a `OwnerDiff`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -5526,6 +5828,16 @@ char *smc_owner_diff_before_layout(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_owner_diff_after_layout(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `after_layout` list as an owned `DiffSourceRegion` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_diff_source_region_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_owner_diff_after_layout_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ParseBatchRequest` from a JSON string. Returns null on failure.
@@ -5560,6 +5872,16 @@ void smc_parse_batch_request_free(SMCAlefHandle handle);
 char *smc_parse_batch_request_items(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `items` list as an owned `ParseRequest` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parse_request_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parse_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `ParseBatchResult` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -5590,6 +5912,16 @@ void smc_parse_batch_result_free(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_parse_batch_result_items(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `items` list as an owned `ParseOutput` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parse_output_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parse_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ParseComment` from a JSON string. Returns null on failure.
@@ -5958,6 +6290,16 @@ char *smc_parse_node_parent_id(SMCAlefHandle handle);
 char *smc_parse_node_children(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `children` list as an owned `ChildEdge` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_child_edge_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parse_node_children_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `semantic_roles` field from a `ParseNode`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -5983,6 +6325,16 @@ char *smc_parse_node_unsupported_features(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_parse_node_extensions(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `extensions` list as an owned `NativeExtension` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_extension_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parse_node_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `ParseNode`.
@@ -6120,6 +6472,16 @@ char *smc_parse_output_root_id(SMCAlefHandle handle);
 char *smc_parse_output_nodes(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `nodes` list as an owned `ParseNode` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parse_node_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parse_output_nodes_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `comments` field from a `ParseOutput`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -6127,6 +6489,16 @@ char *smc_parse_output_nodes(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_parse_output_comments(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `comments` list as an owned `ParseComment` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parse_comment_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parse_output_comments_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `diagnostics` field from a `ParseOutput`.
@@ -6138,6 +6510,16 @@ char *smc_parse_output_comments(SMCAlefHandle handle);
 char *smc_parse_output_diagnostics(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `diagnostics` list as an owned `ParseDiagnostic` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parse_diagnostic_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parse_output_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `extensions` field from a `ParseOutput`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -6145,6 +6527,16 @@ char *smc_parse_output_diagnostics(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_parse_output_extensions(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `extensions` list as an owned `NativeExtension` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_extension_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parse_output_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `ParseOutput`.
@@ -6751,6 +7143,16 @@ char *smc_parser_provider_descriptor_metadata(SMCAlefHandle handle);
 char *smc_parser_provider_descriptor_extensions(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `extensions` list as an owned `NativeExtension` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_extension_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parser_provider_descriptor_extensions_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `ParserRegistryInventory` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -6806,6 +7208,16 @@ char *smc_parser_registry_inventory_descriptor_digest(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_parser_registry_inventory_providers(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `providers` list as an owned `ParserProviderDescriptor` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parser_provider_descriptor_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_parser_registry_inventory_providers_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ParserSelection` from a JSON string. Returns null on failure.
@@ -7062,6 +7474,16 @@ char *smc_portable_conflict_roles(SMCAlefHandle handle);
 char *smc_portable_conflict_alternatives(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `alternatives` list as an owned `ConflictSourceAlternative` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_conflict_source_alternative_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_portable_conflict_alternatives_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `classification` field from a `PortableConflict`.
  * A non-null returned handle is owned by the caller.
  * It must be freed with `smc_conflict_classification_free`.
@@ -7132,6 +7554,16 @@ char *smc_portable_conflict_render_fragment_ids(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_portable_conflict_extensions(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `extensions` list as an owned `NativeExtension` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_extension_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_portable_conflict_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `PortableConflict`.
@@ -7270,6 +7702,16 @@ char *smc_portable_diagnostic_request_id(SMCAlefHandle handle);
 char *smc_portable_diagnostic_source_refs(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `source_refs` list as an owned `DiagnosticSourceRef` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_diagnostic_source_ref_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_portable_diagnostic_source_refs_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `subject_refs` field from a `PortableDiagnostic`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -7324,6 +7766,16 @@ char *smc_portable_diagnostic_data(SMCAlefHandle handle);
 char *smc_portable_diagnostic_extensions(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `extensions` list as an owned `NativeExtension` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_native_extension_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_portable_diagnostic_extensions_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `metadata` field from a `PortableDiagnostic`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -7374,6 +7826,16 @@ void smc_prepared_workflow_batch_free(SMCAlefHandle handle);
 char *smc_prepared_workflow_batch_items(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `items` list as an owned `PreparedWorkflowOperation` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_prepared_workflow_operation_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_prepared_workflow_batch_items_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `PreparedWorkflowOperation` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -7413,6 +7875,16 @@ SMCAlefHandle smc_prepared_workflow_operation_operation(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_prepared_workflow_operation_parses(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `parses` list as an owned `CoreParseResult` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_core_parse_result_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_prepared_workflow_operation_parses_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `selection` field from a `PreparedWorkflowOperation`.
@@ -7513,6 +7985,16 @@ void smc_probe_batch_request_free(SMCAlefHandle handle);
 char *smc_probe_batch_request_items(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `items` list as an owned `ParserProbeRequest` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parser_probe_request_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_probe_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `ProbeBatchResult` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -7543,6 +8025,16 @@ void smc_probe_batch_result_free(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_probe_batch_result_items(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `items` list as an owned `ParserProbeResult` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parser_probe_result_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_probe_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ResultAnalysis` from a JSON string. Returns null on failure.
@@ -7756,6 +8248,16 @@ char *smc_result_conflict_roles(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_result_conflict_source_regions(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `source_regions` list as an owned `ResultSourceRegion` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_result_source_region_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_result_conflict_source_regions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `localized` field from a `ResultConflict`.
@@ -8710,6 +9212,16 @@ char *smc_selection_report_digest(SMCAlefHandle handle);
 char *smc_selection_report_candidates(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `candidates` list as an owned `ParserCandidate` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_parser_candidate_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_selection_report_candidates_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `selected_backend` field from a `SelectionReport`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -8979,6 +9491,16 @@ SMCAlefHandle smc_source_edit_request_source(SMCAlefHandle handle);
 char *smc_source_edit_request_edits(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `edits` list as an owned `ExplicitSourceEdit` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_explicit_source_edit_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_source_edit_request_edits_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `SourceEditResult` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -9237,6 +9759,17 @@ void smc_template_directory_apply_report_free(SMCAlefHandle handle);
 char *smc_template_directory_apply_report_entries(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `entries` list as an owned `TemplateDirectoryApplyReportEntry` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_template_directory_apply_report_entry_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_template_directory_apply_report_entries_get(SMCAlefHandle handle,
+                                                              uintptr_t index);
+
+/**
  * Get the `summary` field from a `TemplateDirectoryApplyReport`.
  * A non-null returned handle is owned by the caller.
  * It must be freed with `smc_template_directory_apply_report_summary_free`.
@@ -9416,6 +9949,16 @@ void smc_template_directory_plan_report_free(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_template_directory_plan_report_entries(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `entries` list as an owned `TemplateDirectoryPlanReportEntry` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_template_directory_plan_report_entry_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_template_directory_plan_report_entries_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `summary` field from a `TemplateDirectoryPlanReport`.
@@ -9832,6 +10375,16 @@ SMCAlefHandle smc_template_session_options_default_strategy(SMCAlefHandle handle
 char *smc_template_session_options_overrides(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `overrides` list as an owned `TemplateStrategyOverride` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_template_strategy_override_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_template_session_options_overrides_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `replacements` field from a `TemplateSessionOptions`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -9964,6 +10517,17 @@ int32_t smc_template_session_request_report_ready(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_template_session_request_report_diagnostics(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `diagnostics` list as an owned `SessionDiagnostic` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_session_diagnostic_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_template_session_request_report_diagnostics_get(SMCAlefHandle handle,
+                                                                  uintptr_t index);
 
 /**
  * Get the `resolved_options` field from a `TemplateSessionRequestReport`.
@@ -10132,6 +10696,16 @@ void smc_template_tree_run_report_free(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_template_tree_run_report_entries(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `entries` list as an owned `TemplateTreeRunReportEntry` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_template_tree_run_report_entry_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_template_tree_run_report_entries_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `summary` field from a `TemplateTreeRunReport`.
@@ -10380,6 +10954,16 @@ void smc_workflow_batch_request_free(SMCAlefHandle handle);
 char *smc_workflow_batch_request_items(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `items` list as an owned `WorkflowOperation` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_workflow_operation_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_workflow_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Create a `WorkflowBatchResult` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -10410,6 +10994,16 @@ void smc_workflow_batch_result_free(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_workflow_batch_result_items(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `items` list as an owned `OperationResult` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_operation_result_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_workflow_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `WorkflowExecution` from a JSON string. Returns null on failure.
@@ -10469,6 +11063,16 @@ int32_t smc_workflow_execution_approved_as_default(SMCAlefHandle handle);
 char *smc_workflow_execution_selections(SMCAlefHandle handle);
 
 /**
+ * Get one element of the `selections` list as an owned `MergeSelectionReport` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_merge_selection_report_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_workflow_execution_selections_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `results` field from a `WorkflowExecution`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -10476,6 +11080,16 @@ char *smc_workflow_execution_selections(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_workflow_execution_results(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `results` list as an owned `OperationResult` handle.
+ *
+ * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
+ * freed with `smc_operation_result_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_workflow_execution_results_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `WorkflowLimits` from a JSON string. Returns null on failure.
