@@ -1,5 +1,6 @@
 import hashlib
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -35,9 +36,29 @@ class ReleaseManifestTest(unittest.TestCase):
             assert set(inventory["assets"]) == set(manifests.PLATFORMS)
             assert 'bin "smorg"' in formula
             assert "smorg-0.2.1-macos-arm64.tar.gz" in formula
+            assert "macos-x86_64" not in formula
             assert formula.count("class Smorg < Formula") == 1
             assert formula.count("\nend\n") == 1
             assert formula.index('  bin "smorg"') < formula.rindex("\nend\n")
+
+    def test_platforms_match_publish_workflow_release_binaries_matrix(self):
+        root = Path(__file__).resolve().parents[2]
+        completed = subprocess.run(
+            [
+                "ruby",
+                "-ryaml",
+                "-rjson",
+                "-e",
+                "puts JSON.generate(YAML.load_file(ARGV.fetch(0)))",
+                str(root / ".github/workflows/publish.yml"),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        workflow = json.loads(completed.stdout)
+        matrix = workflow["jobs"]["release-binaries"]["strategy"]["matrix"]["include"]
+        assert set(manifests.PLATFORMS) == {entry["platform"] for entry in matrix}
 
     def test_missing_platform_asset_fails_closed(self):
         with tempfile.TemporaryDirectory() as root:

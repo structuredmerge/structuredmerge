@@ -16,7 +16,6 @@ class ReleaseEvidenceTest(unittest.TestCase):
                 for platform in (
                     "linux-x86_64",
                     "linux-aarch64",
-                    "macos-x86_64",
                     "macos-arm64",
                     "windows-x86_64",
                     "windows-arm64",
