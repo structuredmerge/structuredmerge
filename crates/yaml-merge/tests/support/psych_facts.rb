@@ -8,7 +8,8 @@ require "psych"
 
 def project(request)
   source = request.fetch("source")
-  text = source.fetch("bytes").pack("C*").force_encoding(Encoding::UTF_8)
+  raw_bytes = source.fetch("bytes")
+  text = (raw_bytes.is_a?(String) ? raw_bytes.dup : raw_bytes.pack("C*")).force_encoding(Encoding::UTF_8)
   if source.fetch("descriptor").fetch("line_endings").fetch("bare_cr").positive?
     raise "test adapter does not yet support bare CR line coordinates"
   end
