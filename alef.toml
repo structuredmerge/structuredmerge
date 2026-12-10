@@ -1,5 +1,5 @@
 [workspace]
-alef_version = "0.135.4"
+alef_version = "0.135.12"
 languages = ["ruby", "python", "ffi", "go"]
 
 [workspace.ownership]
@@ -30,10 +30,6 @@ user_owned = [
   "packages/ruby/lib/structuredmerge_core.rb",
   "packages/ruby/lib/structuredmerge_core/version.rb",
   "packages/ruby/structuredmerge_core.gemspec",
-  # Alef 0.135.4 emits `clippy::useless_format` and deprecated `magnus::RString::from_slice`
-  # in generated `packages/ruby/ext/structuredmerge_core_rb/src/lib.rs`; allow those two
-  # lints locally until upstream Alef fixes its Ruby generator.
-  "packages/ruby/ext/structuredmerge_core_rb/native/Cargo.toml",
 ]
 
 [workspace.scaffold]

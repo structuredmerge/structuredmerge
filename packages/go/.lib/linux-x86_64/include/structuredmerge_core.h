@@ -573,10 +573,17 @@ SMCAlefHandle smc_capability_manifest_parsers(SMCAlefHandle handle);
 char *smc_capability_manifest_observations(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `observations` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_capability_manifest_observations_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `observations` list as an owned `CapabilityObservation` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_capability_observation_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_capability_observation_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -840,10 +847,17 @@ SMCAlefHandle smc_conflict_alternative_state(SMCAlefHandle handle);
 char *smc_conflict_alternative_regions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `regions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_conflict_alternative_regions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `regions` list as an owned `OwnedSourceRegion` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_owned_source_region_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_owned_source_region_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -968,10 +982,17 @@ int32_t smc_conflict_localization_verified(SMCAlefHandle handle);
 char *smc_conflict_localization_output_regions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `output_regions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_conflict_localization_output_regions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `output_regions` list as an owned `ExactConflictRegion` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_exact_conflict_region_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_exact_conflict_region_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -1132,10 +1153,17 @@ char *smc_conflict_source_alternative_source_id(SMCAlefHandle handle);
 char *smc_conflict_source_alternative_regions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `regions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_conflict_source_alternative_regions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `regions` list as an owned `ExactConflictRegion` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_exact_conflict_region_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_exact_conflict_region_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -1405,10 +1433,17 @@ char *smc_crispr_batch_operation_report_operation_kinds(SMCAlefHandle handle);
 char *smc_crispr_batch_operation_report_operation_profiles(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `operation_profiles` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_crispr_batch_operation_report_operation_profiles_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `operation_profiles` list as an owned `CrisprOperationReport` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_crispr_operation_report_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_crispr_operation_report_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -1661,10 +1696,17 @@ SMCAlefHandle smc_crispr_boundary_report_relationship(SMCAlefHandle handle);
 char *smc_crispr_boundary_report_implementations(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `implementations` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_crispr_boundary_report_implementations_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `implementations` list as an owned `CrisprBoundaryImplementation` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_crispr_boundary_implementation_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_crispr_boundary_implementation_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -1993,6 +2035,23 @@ void smc_crispr_limit_request_free(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_crispr_limit_request_constraints(SMCAlefHandle handle);
+
+/**
+ * Number of elements in the `constraints` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_crispr_limit_request_constraints_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `constraints` list as an owned `CrisprLimitConstraint` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_crispr_limit_constraint_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_crispr_limit_request_constraints_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `counts` field from a `CrisprLimitRequest`.
@@ -3122,10 +3181,17 @@ SMCAlefHandle smc_directory_session_profile_default_strategy(SMCAlefHandle handl
 char *smc_directory_session_profile_overrides(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `overrides` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_directory_session_profile_overrides_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `overrides` list as an owned `TemplateStrategyOverride` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_template_strategy_override_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_template_strategy_override_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -3383,10 +3449,17 @@ char *smc_merge_conflict_message(SMCAlefHandle handle);
 char *smc_merge_conflict_alternatives(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `alternatives` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_merge_conflict_alternatives_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `alternatives` list as an owned `ConflictAlternative` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_conflict_alternative_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_conflict_alternative_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -3662,10 +3735,17 @@ char *smc_merge_provider_descriptor_metadata(SMCAlefHandle handle);
 char *smc_merge_provider_descriptor_extensions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_merge_provider_descriptor_extensions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_extension_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_extension_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -3729,10 +3809,17 @@ char *smc_merge_provider_inventory_descriptor_digest(SMCAlefHandle handle);
 char *smc_merge_provider_inventory_providers(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `providers` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_merge_provider_inventory_providers_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `providers` list as an owned `MergeProviderDescriptor` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_merge_provider_descriptor_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_merge_provider_descriptor_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -3969,10 +4056,17 @@ char *smc_merge_selection_report_parser_digest(SMCAlefHandle handle);
 char *smc_merge_selection_report_candidates(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `candidates` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_merge_selection_report_candidates_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `candidates` list as an owned `MergeSelectionCandidate` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_merge_selection_candidate_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_merge_selection_candidate_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4201,10 +4295,17 @@ char *smc_native_diff_request_profile_id(SMCAlefHandle handle);
 char *smc_native_diff_request_parses(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `parses` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_diff_request_parses_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `parses` list as an owned `ParseRequest` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parse_request_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parse_request_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4268,10 +4369,17 @@ int32_t smc_native_diff_result_ok(SMCAlefHandle handle);
 char *smc_native_diff_result_sources(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `sources` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_diff_result_sources_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_source_descriptor_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_source_descriptor_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4296,10 +4404,17 @@ SMCAlefHandle smc_native_diff_result_diff(SMCAlefHandle handle);
 char *smc_native_diff_result_diagnostics(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_diff_result_diagnostics_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `diagnostics` list as an owned `Diagnostic` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_diagnostic_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_diagnostic_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4315,10 +4430,17 @@ SMCAlefHandle smc_native_diff_result_diagnostics_get(SMCAlefHandle handle, uintp
 char *smc_native_diff_result_input_parses(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `input_parses` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_diff_result_input_parses_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `input_parses` list as an owned `CoreParseResult` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_core_parse_result_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_core_parse_result_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4343,10 +4465,17 @@ SMCAlefHandle smc_native_diff_result_input_failure(SMCAlefHandle handle);
 char *smc_native_diff_result_analysis_rejections(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `analysis_rejections` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_diff_result_analysis_rejections_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `analysis_rejections` list as an owned `NativeAnalysisRejection` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_analysis_rejection_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_analysis_rejection_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4607,10 +4736,17 @@ SMCAlefHandle smc_native_merge_result_outcome(SMCAlefHandle handle);
 char *smc_native_merge_result_diagnostics(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_merge_result_diagnostics_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `diagnostics` list as an owned `Diagnostic` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_diagnostic_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_diagnostic_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4626,10 +4762,17 @@ SMCAlefHandle smc_native_merge_result_diagnostics_get(SMCAlefHandle handle, uint
 char *smc_native_merge_result_conflicts(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `conflicts` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_merge_result_conflicts_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `conflicts` list as an owned `MergeConflict` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_merge_conflict_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_merge_conflict_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4654,10 +4797,17 @@ char *smc_native_merge_result_output(SMCAlefHandle handle);
 char *smc_native_merge_result_policies(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `policies` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_merge_result_policies_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `policies` list as an owned `PolicyReference` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_policy_reference_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_policy_reference_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4682,10 +4832,17 @@ SMCAlefHandle smc_native_merge_result_rejected_parse(SMCAlefHandle handle);
 char *smc_native_merge_result_input_parses(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `input_parses` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_merge_result_input_parses_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `input_parses` list as an owned `CoreParseResult` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_core_parse_result_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_core_parse_result_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4728,10 +4885,17 @@ SMCAlefHandle smc_native_merge_result_input_failure(SMCAlefHandle handle);
 char *smc_native_merge_result_analysis_rejections(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `analysis_rejections` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_merge_result_analysis_rejections_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `analysis_rejections` list as an owned `NativeAnalysisRejection` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_analysis_rejection_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_analysis_rejection_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4748,10 +4912,17 @@ SMCAlefHandle smc_native_merge_result_analysis_rejections_get(SMCAlefHandle hand
 char *smc_native_merge_result_sources(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `sources` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_merge_result_sources_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_source_descriptor_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_source_descriptor_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4776,10 +4947,17 @@ SMCAlefHandle smc_native_merge_result_output_source(SMCAlefHandle handle);
 char *smc_native_merge_result_source_segments(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `source_segments` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_native_merge_result_source_segments_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `source_segments` list as an owned `RetainedSourceSegment` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_retained_source_segment_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_retained_source_segment_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -4925,10 +5103,17 @@ char *smc_operation_profile_catalog_schema(SMCAlefHandle handle);
 char *smc_operation_profile_catalog_profiles(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `profiles` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_operation_profile_catalog_profiles_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `profiles` list as an owned `OperationProfileDeclaration` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_operation_profile_declaration_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_operation_profile_declaration_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5177,10 +5362,17 @@ char *smc_operation_request_path_name(SMCAlefHandle handle);
 char *smc_operation_request_extensions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_operation_request_extensions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_extension_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_extension_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5298,10 +5490,17 @@ char *smc_operation_result_diagnostics(SMCAlefHandle handle);
 char *smc_operation_result_changes(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `changes` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_operation_result_changes_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `changes` list as an owned `ResultChange` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_result_change_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_result_change_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5389,10 +5588,17 @@ char *smc_operation_result_conflicted_output(SMCAlefHandle handle);
 char *smc_operation_result_extensions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_operation_result_extensions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_extension_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_extension_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5755,10 +5961,17 @@ void smc_owner_diff_free(SMCAlefHandle handle);
 char *smc_owner_diff_sources(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `sources` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_owner_diff_sources_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_source_descriptor_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_source_descriptor_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5774,10 +5987,17 @@ SMCAlefHandle smc_owner_diff_sources_get(SMCAlefHandle handle, uintptr_t index);
 char *smc_owner_diff_changes(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `changes` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_owner_diff_changes_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `changes` list as an owned `OwnerChange` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_owner_change_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_owner_change_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5811,10 +6031,17 @@ char *smc_owner_diff_after_owner_order(SMCAlefHandle handle);
 char *smc_owner_diff_before_layout(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `before_layout` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_owner_diff_before_layout_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `before_layout` list as an owned `DiffSourceRegion` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_diff_source_region_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_diff_source_region_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5830,10 +6057,17 @@ SMCAlefHandle smc_owner_diff_before_layout_get(SMCAlefHandle handle, uintptr_t i
 char *smc_owner_diff_after_layout(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `after_layout` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_owner_diff_after_layout_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `after_layout` list as an owned `DiffSourceRegion` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_diff_source_region_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_diff_source_region_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5872,10 +6106,17 @@ void smc_parse_batch_request_free(SMCAlefHandle handle);
 char *smc_parse_batch_request_items(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parse_batch_request_items_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `items` list as an owned `ParseRequest` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parse_request_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parse_request_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -5914,10 +6155,17 @@ void smc_parse_batch_result_free(SMCAlefHandle handle);
 char *smc_parse_batch_result_items(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parse_batch_result_items_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `items` list as an owned `ParseOutput` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parse_output_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parse_output_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -6290,10 +6538,17 @@ char *smc_parse_node_parent_id(SMCAlefHandle handle);
 char *smc_parse_node_children(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `children` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parse_node_children_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `children` list as an owned `ChildEdge` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_child_edge_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_child_edge_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -6327,10 +6582,17 @@ char *smc_parse_node_unsupported_features(SMCAlefHandle handle);
 char *smc_parse_node_extensions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parse_node_extensions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_extension_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_extension_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -6472,10 +6734,17 @@ char *smc_parse_output_root_id(SMCAlefHandle handle);
 char *smc_parse_output_nodes(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `nodes` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parse_output_nodes_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `nodes` list as an owned `ParseNode` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parse_node_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parse_node_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -6491,10 +6760,17 @@ SMCAlefHandle smc_parse_output_nodes_get(SMCAlefHandle handle, uintptr_t index);
 char *smc_parse_output_comments(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `comments` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parse_output_comments_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `comments` list as an owned `ParseComment` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parse_comment_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parse_comment_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -6510,10 +6786,17 @@ SMCAlefHandle smc_parse_output_comments_get(SMCAlefHandle handle, uintptr_t inde
 char *smc_parse_output_diagnostics(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parse_output_diagnostics_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `diagnostics` list as an owned `ParseDiagnostic` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parse_diagnostic_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parse_diagnostic_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -6529,10 +6812,17 @@ SMCAlefHandle smc_parse_output_diagnostics_get(SMCAlefHandle handle, uintptr_t i
 char *smc_parse_output_extensions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parse_output_extensions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_extension_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_extension_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7143,10 +7433,17 @@ char *smc_parser_provider_descriptor_metadata(SMCAlefHandle handle);
 char *smc_parser_provider_descriptor_extensions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parser_provider_descriptor_extensions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_extension_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_extension_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7210,10 +7507,17 @@ char *smc_parser_registry_inventory_descriptor_digest(SMCAlefHandle handle);
 char *smc_parser_registry_inventory_providers(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `providers` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_parser_registry_inventory_providers_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `providers` list as an owned `ParserProviderDescriptor` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parser_provider_descriptor_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parser_provider_descriptor_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7474,10 +7778,17 @@ char *smc_portable_conflict_roles(SMCAlefHandle handle);
 char *smc_portable_conflict_alternatives(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `alternatives` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_portable_conflict_alternatives_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `alternatives` list as an owned `ConflictSourceAlternative` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_conflict_source_alternative_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_conflict_source_alternative_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7556,10 +7867,17 @@ char *smc_portable_conflict_render_fragment_ids(SMCAlefHandle handle);
 char *smc_portable_conflict_extensions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_portable_conflict_extensions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_extension_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_extension_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7702,10 +8020,17 @@ char *smc_portable_diagnostic_request_id(SMCAlefHandle handle);
 char *smc_portable_diagnostic_source_refs(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `source_refs` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_portable_diagnostic_source_refs_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `source_refs` list as an owned `DiagnosticSourceRef` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_diagnostic_source_ref_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_diagnostic_source_ref_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7719,6 +8044,23 @@ SMCAlefHandle smc_portable_diagnostic_source_refs_get(SMCAlefHandle handle, uint
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_portable_diagnostic_subject_refs(SMCAlefHandle handle);
+
+/**
+ * Number of elements in the `subject_refs` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_portable_diagnostic_subject_refs_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `subject_refs` list as an owned `DiagnosticSubjectRef` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_diagnostic_subject_ref_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_portable_diagnostic_subject_refs_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `cause_ids` field from a `PortableDiagnostic`.
@@ -7766,10 +8108,17 @@ char *smc_portable_diagnostic_data(SMCAlefHandle handle);
 char *smc_portable_diagnostic_extensions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_portable_diagnostic_extensions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_native_extension_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_native_extension_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7826,10 +8175,17 @@ void smc_prepared_workflow_batch_free(SMCAlefHandle handle);
 char *smc_prepared_workflow_batch_items(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_prepared_workflow_batch_items_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `items` list as an owned `PreparedWorkflowOperation` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_prepared_workflow_operation_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_prepared_workflow_operation_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7877,10 +8233,17 @@ SMCAlefHandle smc_prepared_workflow_operation_operation(SMCAlefHandle handle);
 char *smc_prepared_workflow_operation_parses(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `parses` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_prepared_workflow_operation_parses_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `parses` list as an owned `CoreParseResult` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_core_parse_result_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_core_parse_result_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -7985,10 +8348,17 @@ void smc_probe_batch_request_free(SMCAlefHandle handle);
 char *smc_probe_batch_request_items(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_probe_batch_request_items_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `items` list as an owned `ParserProbeRequest` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parser_probe_request_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parser_probe_request_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -8027,10 +8397,17 @@ void smc_probe_batch_result_free(SMCAlefHandle handle);
 char *smc_probe_batch_result_items(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_probe_batch_result_items_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `items` list as an owned `ParserProbeResult` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parser_probe_result_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parser_probe_result_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -8250,10 +8627,17 @@ char *smc_result_conflict_roles(SMCAlefHandle handle);
 char *smc_result_conflict_source_regions(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `source_regions` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_result_conflict_source_regions_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `source_regions` list as an owned `ResultSourceRegion` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_result_source_region_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_result_source_region_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -8651,6 +9035,23 @@ char *smc_result_provider_family(SMCAlefHandle handle);
 char *smc_result_provider_delegation(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `delegation` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_result_provider_delegation_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `delegation` list as an owned `ResultProvider` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_result_provider_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_result_provider_delegation_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `extra` field from a `ResultProvider`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -8974,6 +9375,23 @@ int32_t smc_result_verification_has_structural_equivalence(SMCAlefHandle handle)
 char *smc_result_verification_preservation(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `preservation` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_result_verification_preservation_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `preservation` list as an owned `PreservationProperty` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_preservation_property_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_result_verification_preservation_get(SMCAlefHandle handle, uintptr_t index);
+
+/**
  * Get the `retained_source_regions` field from a `ResultVerification`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -8981,6 +9399,23 @@ char *smc_result_verification_preservation(SMCAlefHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_result_verification_retained_source_regions(SMCAlefHandle handle);
+
+/**
+ * Number of elements in the `retained_source_regions` list. Returns 0 for `None` or an invalid
+ * handle. # Safety `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_result_verification_retained_source_regions_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `retained_source_regions` list as an owned `ResultSourceRegion` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_result_source_region_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_result_verification_retained_source_regions_get(SMCAlefHandle handle,
+                                                                  uintptr_t index);
 
 /**
  * Get the `extra` field from a `ResultVerification`.
@@ -9212,10 +9647,17 @@ char *smc_selection_report_digest(SMCAlefHandle handle);
 char *smc_selection_report_candidates(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `candidates` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_selection_report_candidates_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `candidates` list as an owned `ParserCandidate` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_parser_candidate_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_parser_candidate_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -9491,10 +9933,17 @@ SMCAlefHandle smc_source_edit_request_source(SMCAlefHandle handle);
 char *smc_source_edit_request_edits(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `edits` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_source_edit_request_edits_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `edits` list as an owned `ExplicitSourceEdit` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_explicit_source_edit_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_explicit_source_edit_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -9759,10 +10208,17 @@ void smc_template_directory_apply_report_free(SMCAlefHandle handle);
 char *smc_template_directory_apply_report_entries(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `entries` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_template_directory_apply_report_entries_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `entries` list as an owned `TemplateDirectoryApplyReportEntry` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_template_directory_apply_report_entry_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_template_directory_apply_report_entry_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -9951,10 +10407,17 @@ void smc_template_directory_plan_report_free(SMCAlefHandle handle);
 char *smc_template_directory_plan_report_entries(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `entries` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_template_directory_plan_report_entries_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `entries` list as an owned `TemplateDirectoryPlanReportEntry` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_template_directory_plan_report_entry_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_template_directory_plan_report_entry_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -10375,10 +10838,17 @@ SMCAlefHandle smc_template_session_options_default_strategy(SMCAlefHandle handle
 char *smc_template_session_options_overrides(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `overrides` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_template_session_options_overrides_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `overrides` list as an owned `TemplateStrategyOverride` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_template_strategy_override_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_template_strategy_override_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -10519,10 +10989,17 @@ int32_t smc_template_session_request_report_ready(SMCAlefHandle handle);
 char *smc_template_session_request_report_diagnostics(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_template_session_request_report_diagnostics_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `diagnostics` list as an owned `SessionDiagnostic` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_session_diagnostic_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_session_diagnostic_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -10698,10 +11175,17 @@ void smc_template_tree_run_report_free(SMCAlefHandle handle);
 char *smc_template_tree_run_report_entries(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `entries` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_template_tree_run_report_entries_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `entries` list as an owned `TemplateTreeRunReportEntry` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_template_tree_run_report_entry_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_template_tree_run_report_entry_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -10954,10 +11438,17 @@ void smc_workflow_batch_request_free(SMCAlefHandle handle);
 char *smc_workflow_batch_request_items(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_workflow_batch_request_items_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `items` list as an owned `WorkflowOperation` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_workflow_operation_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_workflow_operation_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -10996,10 +11487,17 @@ void smc_workflow_batch_result_free(SMCAlefHandle handle);
 char *smc_workflow_batch_result_items(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_workflow_batch_result_items_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `items` list as an owned `OperationResult` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_operation_result_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_operation_result_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -11063,10 +11561,17 @@ int32_t smc_workflow_execution_approved_as_default(SMCAlefHandle handle);
 char *smc_workflow_execution_selections(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `selections` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_workflow_execution_selections_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `selections` list as an owned `MergeSelectionReport` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_merge_selection_report_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_merge_selection_report_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
@@ -11082,10 +11587,17 @@ SMCAlefHandle smc_workflow_execution_selections_get(SMCAlefHandle handle, uintpt
 char *smc_workflow_execution_results(SMCAlefHandle handle);
 
 /**
+ * Number of elements in the `results` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_workflow_execution_results_len(SMCAlefHandle handle);
+
+/**
  * Get one element of the `results` list as an owned `OperationResult` handle.
  *
- * Returns 0 when `index` is out of range or `handle` is invalid. The returned handle must be
- * freed with `smc_operation_result_free`.
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_operation_result_free`.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
