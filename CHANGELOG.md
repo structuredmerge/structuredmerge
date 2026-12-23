@@ -4,7 +4,7 @@
 
 ### Added
 
-- Add experimental `smorg impact` to compare dependency versions against Ruby, Rust and TypeScript consumers and report affected calls and analysis gaps in text or JSON.
+- Add experimental `smorg impact` to compare dependency versions against Ruby, Rust and TypeScript consumers and report affected calls and analysis gaps in text or JSON. The Ruby model resolves constants, inheritance, mixins, aliases, visibility and generated methods, follows changes through helper calls, and shares its report format and contract cases with `smorg-rb impact`. Rust and TypeScript support is syntactic.
 
 ### Changed
 

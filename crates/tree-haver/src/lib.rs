@@ -576,6 +576,9 @@ impl<'a> NormalizedTreeIndex<'a> {
     /// Produce a deterministic, comment-free, span-free canonical S-expression
     /// for `node` and its subtree. Useful for semantic equivalence checks and
     /// AST-level diffing without formatting or comment noise.
+    ///
+    /// Comments and layout-only tokens (statement separators, commas and
+    /// parentheses, whose grouping the tree already encodes) are left out.
     pub fn canonical_ast_sexp(&self, node: &NormalizedTreeNode) -> String {
         let mut out = String::new();
         self.write_canonical_sexp(node, &mut out);
@@ -589,7 +592,7 @@ impl<'a> NormalizedTreeIndex<'a> {
     }
 
     fn write_canonical_sexp(&self, node: &NormalizedTreeNode, out: &mut String) {
-        if is_comment_node(node) {
+        if is_layout_node(node) {
             return;
         }
         out.push('(');
@@ -598,28 +601,34 @@ impl<'a> NormalizedTreeIndex<'a> {
             out.push(':');
         }
         out.push_str(&node.kind);
-        let non_comment_children: Vec<_> =
-            self.children(node).into_iter().filter(|child| !is_comment_node(child)).collect();
         if node.child_ids.is_empty() {
             out.push(' ');
-            let trimmed = node.source_fragment.as_str();
-            out.push_str(&serde_json::to_string(trimmed).unwrap_or_else(|_| "\"\"".to_string()));
+            out.push_str(
+                &serde_json::to_string(&node.source_fragment)
+                    .unwrap_or_else(|_| "\"\"".to_string()),
+            );
         } else {
-            for child in non_comment_children {
-                out.push(' ');
-                self.write_canonical_sexp(child, out);
+            for child in self.children(node) {
+                if !is_layout_node(child) {
+                    out.push(' ');
+                    self.write_canonical_sexp(child, out);
+                }
             }
         }
         out.push(')');
     }
 }
 
-fn is_comment_node(node: &NormalizedTreeNode) -> bool {
+/// Comments and tokens that only separate or group what the tree already structures.
+fn is_layout_node(node: &NormalizedTreeNode) -> bool {
     node.role == NodeRole::Comment
         || matches!(
             node.kind.as_str(),
             "comment" | "line_comment" | "block_comment" | "doc_comment"
         )
+        || (node.anonymous
+            && node.child_ids.is_empty()
+            && matches!(node.kind.as_str(), ";" | "," | "(" | ")"))
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

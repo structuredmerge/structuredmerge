@@ -1,68 +1,200 @@
 //! Language-agnostic symbol-level impact analysis over SM-extracted `FileFacts`.
 //!
-//! Family crates (`ruby-merge`, `rust-merge`, `typescript-merge`, etc.) extract
-//! `FileFacts` from `tree-haver` normalized trees using `canonical_ast_fingerprint`.
-//! This module owns symbol diffing, transitive callee propagation, consumer
-//! call-site matching, and verdict classification.
+//! Family crates (`ruby-merge`, `rust-merge`, `typescript-merge`) extract
+//! `FileFacts`: declared symbols, declared scopes (classes, modules, impl
+//! targets) with their ancestry, call sites with what is statically known about
+//! their receiver, and the constructs the static model cannot follow.
+//!
+//! This module owns constant and method resolution, symbol diffing, call-graph
+//! propagation, consumer call-site matching, and verdict classification. The
+//! JSON shape of [`ImpactReport`] is shared with the Ruby implementation in
+//! `Ast::Merge::Impact`.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// Positional count and keyword names supplied at a call site.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CallShape {
     pub positional: usize,
     pub keywords: Vec<String>,
 }
 
+/// Arity model of a callable. [`CallableSignature::canonical`] is the signature string.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CallableSignature {
     pub required: usize,
     pub optional: usize,
+    pub rest: bool,
     pub required_keywords: Vec<String>,
     pub optional_keywords: Vec<String>,
+    pub keyword_rest: bool,
 }
 
 impl CallableSignature {
-    fn accepts(&self, call: &CallShape) -> bool {
-        (self.required..=self.required + self.optional).contains(&call.positional)
-            && self.required_keywords.iter().all(|key| call.keywords.contains(key))
-            && call.keywords.iter().all(|key| {
+    pub fn arity(required: usize, optional: usize) -> Self {
+        Self { required, optional, ..Self::default() }
+    }
+
+    pub fn accepts(&self, call: &CallShape) -> bool {
+        let mut positional = call.positional;
+        let mut keys: &[String] = &call.keywords;
+        if !keys.is_empty()
+            && self.required_keywords.is_empty()
+            && self.optional_keywords.is_empty()
+            && !self.keyword_rest
+        {
+            // Keywords passed to a callable without keyword parameters become one positional hash.
+            positional += 1;
+            keys = &[];
+        }
+        if positional < self.required || (!self.rest && positional > self.required + self.optional)
+        {
+            return false;
+        }
+        if !self.required_keywords.iter().all(|key| keys.contains(key)) {
+            return false;
+        }
+        self.keyword_rest
+            || keys.iter().all(|key| {
                 self.required_keywords.contains(key) || self.optional_keywords.contains(key)
             })
     }
+
+    pub fn canonical(&self) -> String {
+        let mut parts = vec!["_".to_string(); self.required];
+        parts.extend(vec!["_=?".to_string(); self.optional]);
+        if self.rest {
+            parts.push("*".into());
+        }
+        let mut required = self.required_keywords.clone();
+        required.sort();
+        parts.extend(required.iter().map(|key| format!("{key}:")));
+        let mut optional = self.optional_keywords.clone();
+        optional.sort();
+        parts.extend(optional.iter().map(|key| format!("{key}:?")));
+        if self.keyword_rest {
+            parts.push("**".into());
+        }
+        format!("({})", parts.join(", "))
+    }
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// A declared callable, constant or alias.
+///
+/// `owner` is the id of the enclosing scope (empty at the top level),
+/// `singleton` tells type-level from instance-level callables, `parameters` is
+/// `None` when the arity is not statically modelled, and `alias_of` is the id
+/// the forwarded-to callable would have in the same scope.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SymbolRecord {
-    pub parameters: Option<CallableSignature>,
     pub id: String,
     pub name: String,
     pub kind: String,
+    pub owner: String,
+    pub singleton: bool,
     pub signature: String,
+    pub parameters: Option<CallableSignature>,
     pub body_fingerprint: String,
-    pub callees: Vec<String>,
     pub exported: bool,
+    pub file: String,
+    pub line: usize,
+    pub alias_of: Option<String>,
+}
+
+impl SymbolRecord {
+    fn is_callable(&self) -> bool {
+        !matches!(self.kind.as_str(), "constant" | "class" | "module")
+    }
+}
+
+/// A class, module or other type scope. Ancestry entries are unresolved
+/// constant paths; `nesting` is the lexical nesting outside the declaration.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ScopeRecord {
+    pub id: String,
+    pub kind: String,
+    pub superclass: Option<String>,
+    pub includes: Vec<String>,
+    pub extends: Vec<String>,
+    pub prepends: Vec<String>,
+    pub nesting: Vec<String>,
     pub file: String,
     pub line: usize,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Dispatch {
+    #[default]
+    Method,
+    Constant,
+    Super,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReceiverKind {
+    /// A type or module named by a constant path.
+    Const,
+    /// An instance of the type named by a constant path.
+    New,
+    /// The implicit or explicit current object.
+    #[serde(rename = "self")]
+    Current,
+    /// A literal, which can never be a dependency object.
+    Literal,
+    #[default]
+    Unknown,
+}
+
+/// A call or constant reference. Only the first seven fields are part of the
+/// report; the rest is resolution context for the analysis.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CallSite {
-    pub arguments: Option<CallShape>,
-    pub offset: usize,
-    pub target: Option<String>,
     pub name: String,
     pub qualifier: Option<String>,
     pub file: String,
     pub line: usize,
+    pub offset: usize,
+    pub target: Option<String>,
+    pub arguments: Option<CallShape>,
+    #[serde(skip)]
+    pub dispatch: Dispatch,
+    #[serde(skip)]
+    pub receiver_kind: ReceiverKind,
+    #[serde(skip)]
+    pub receiver_path: Option<String>,
+    /// Lexical nesting at the call, innermost last.
+    #[serde(skip)]
+    pub nesting: Vec<String>,
+    /// Id of the enclosing callable.
+    #[serde(skip)]
+    pub owner: Option<String>,
+    /// Id of the scope whose instance (or the scope itself) is the current object.
+    #[serde(skip)]
+    pub self_scope: Option<String>,
+    #[serde(skip)]
+    pub self_singleton: bool,
+    #[serde(skip)]
+    pub in_block: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// A construct the static model cannot follow. `call` carries the receiver of
+/// the dynamic call, `owner` the enclosing callable and `scope` the enclosing
+/// type scope.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct DynamicEscape {
     pub kind: String,
     pub file: String,
     pub line: usize,
     pub snippet: String,
+    #[serde(skip)]
+    pub owner: Option<String>,
+    #[serde(skip)]
+    pub scope: Option<String>,
+    #[serde(skip)]
+    pub call: Option<CallSite>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -73,6 +205,8 @@ pub struct FileFacts {
     pub calls: Vec<CallSite>,
     pub dynamic_escapes: Vec<DynamicEscape>,
     pub parse_errors: Vec<String>,
+    #[serde(default)]
+    pub scopes: Vec<ScopeRecord>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -80,21 +214,24 @@ pub struct FileFacts {
 pub enum ChangeKind {
     Removed,
     SignatureChanged,
+    VisibilityRestricted,
     BodyChanged,
     TransitiveBodyChanged,
 }
 
 impl ChangeKind {
-    pub fn severity(self) -> u8 {
-        match self {
-            Self::Removed => 3,
-            Self::SignatureChanged => 2,
-            Self::BodyChanged | Self::TransitiveBodyChanged => 1,
-        }
+    pub fn is_breaking(self) -> bool {
+        matches!(self, Self::Removed | Self::SignatureChanged | Self::VisibilityRestricted)
     }
 
-    pub fn is_breaking(self) -> bool {
-        matches!(self, Self::Removed | Self::SignatureChanged)
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Removed => "removed",
+            Self::SignatureChanged => "signature_changed",
+            Self::VisibilityRestricted => "visibility_restricted",
+            Self::BodyChanged => "body_changed",
+            Self::TransitiveBodyChanged => "transitive_body_changed",
+        }
     }
 }
 
@@ -113,6 +250,7 @@ pub struct SymbolChange {
 pub struct AffectedCall {
     pub call: CallSite,
     pub change: SymbolChange,
+    /// "direct", "inherited", "constructor", "constant", "super" or "receiver".
     pub matched_by: String,
 }
 
@@ -147,116 +285,911 @@ impl Verdict {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ImpactReport {
-    pub uncertainties: Vec<String>,
-    pub coverage: String,
     pub verdict: Verdict,
     pub summary: String,
+    pub coverage: String,
+    pub uncertainties: Vec<String>,
     pub changed_symbols: Vec<SymbolChange>,
     pub affected_calls: Vec<AffectedCall>,
     pub dynamic_escapes: Vec<DynamicEscape>,
     pub parse_errors: Vec<String>,
 }
 
-/// Diff extracted `FileFacts` between two dependency versions, including
-/// fixed-point transitive callee propagation inside the dependency.
-pub fn diff_symbol_facts(before: &[FileFacts], after: &[FileFacts]) -> Vec<SymbolChange> {
-    let mut before_map: BTreeMap<&str, &SymbolRecord> = BTreeMap::new();
-    for facts in before {
-        for sym in &facts.symbols {
-            before_map.insert(sym.id.as_str(), sym);
+/// How a language spells symbol ids and what the analysis may assume about it.
+#[derive(Clone, Copy, Debug)]
+struct Conventions {
+    /// Separator between a scope and a type-level callable.
+    singleton: &'static str,
+    /// Separator between a scope and an instance-level callable.
+    instance: &'static str,
+    /// Whether `CallableSignature` decides call compatibility. Without it any
+    /// signature change at a matched call is breaking.
+    arity_model: bool,
+    /// Whether a qualified path may name a symbol by any of its suffixes
+    /// (`crate::a::Type::f` for `Type::f`).
+    suffix_paths: bool,
+}
+
+fn conventions(language: &str) -> Conventions {
+    match language {
+        "rust" => {
+            Conventions { singleton: "::", instance: "::", arity_model: false, suffix_paths: true }
         }
-    }
-
-    let mut after_map: BTreeMap<&str, &SymbolRecord> = BTreeMap::new();
-    for facts in after {
-        for sym in &facts.symbols {
-            after_map.insert(sym.id.as_str(), sym);
+        "typescript" | "tsx" => {
+            Conventions { singleton: ".", instance: ".", arity_model: false, suffix_paths: false }
         }
+        _ => Conventions { singleton: ".", instance: "#", arity_model: true, suffix_paths: false },
     }
+}
 
-    let mut changes: BTreeMap<String, SymbolChange> = BTreeMap::new();
+type ConstRef = (String, Vec<String>);
 
-    for (id, before_sym) in &before_map {
-        match after_map.get(id) {
-            None => {
-                changes.insert(
-                    (*id).to_string(),
-                    SymbolChange {
-                        symbol_id: before_sym.id.clone(),
-                        name: before_sym.name.clone(),
-                        kind: ChangeKind::Removed,
-                        file: before_sym.file.clone(),
-                        before_signature: Some(before_sym.signature.clone()),
-                        after_signature: None,
-                        via: None,
-                    },
-                );
-            }
-            Some(after_sym) => {
-                if before_sym.signature != after_sym.signature
-                    || (before_sym.exported && !after_sym.exported)
-                {
-                    changes.insert(
-                        (*id).to_string(),
-                        SymbolChange {
-                            symbol_id: after_sym.id.clone(),
-                            name: after_sym.name.clone(),
-                            kind: ChangeKind::SignatureChanged,
-                            file: after_sym.file.clone(),
-                            before_signature: Some(before_sym.signature.clone()),
-                            after_signature: Some(after_sym.signature.clone()),
-                            via: None,
-                        },
-                    );
-                } else if before_sym.body_fingerprint != after_sym.body_fingerprint {
-                    changes.insert(
-                        (*id).to_string(),
-                        SymbolChange {
-                            symbol_id: after_sym.id.clone(),
-                            name: after_sym.name.clone(),
-                            kind: ChangeKind::BodyChanged,
-                            file: after_sym.file.clone(),
-                            before_signature: Some(before_sym.signature.clone()),
-                            after_signature: Some(after_sym.signature.clone()),
-                            via: None,
-                        },
-                    );
+#[derive(Clone, Debug, Default)]
+struct Scope {
+    kind: String,
+    dependency: bool,
+    superclasses: Vec<ConstRef>,
+    includes: Vec<ConstRef>,
+    extends: Vec<ConstRef>,
+    prepends: Vec<ConstRef>,
+    file: String,
+    line: usize,
+}
+
+#[derive(Clone, Debug)]
+struct Entry {
+    record: SymbolRecord,
+    dependency: bool,
+}
+
+struct Resolution {
+    entry: Option<Entry>,
+    matched_by: &'static str,
+    scope: Option<String>,
+}
+
+/// One version of the dependency overlaid with the consumer: merged scopes,
+/// merged symbols, constant resolution and method lookup.
+struct World {
+    conv: Conventions,
+    scopes: BTreeMap<String, Scope>,
+    symbols: BTreeMap<String, Entry>,
+    descendants: HashMap<String, Vec<String>>,
+    /// Dependency symbols with aliases resolved to what they forward to.
+    effective: BTreeMap<String, SymbolRecord>,
+}
+
+impl World {
+    fn new(dependency: &[FileFacts], consumer: &[FileFacts], conv: Conventions) -> Self {
+        let mut world = Self {
+            conv,
+            scopes: BTreeMap::new(),
+            symbols: BTreeMap::new(),
+            descendants: HashMap::new(),
+            effective: BTreeMap::new(),
+        };
+        world.add_facts(dependency, true);
+        world.add_facts(consumer, false);
+        world.add_scope_symbols();
+
+        let ids: Vec<String> = world.scopes.keys().cloned().collect();
+        for id in &ids {
+            for ancestor in world.ancestors(id) {
+                if &ancestor != id {
+                    world.descendants.entry(ancestor).or_default().push(id.clone());
                 }
             }
         }
+        let dependency_ids: Vec<String> = world
+            .symbols
+            .iter()
+            .filter(|(_, entry)| entry.dependency)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in dependency_ids {
+            let record = world.effective_record(&id, &mut Vec::new());
+            world.effective.insert(id, record);
+        }
+        world
     }
 
-    let mut callers = BTreeMap::new();
-    for sym in after_map.values() {
-        for callee in &sym.callees {
-            callers.entry(callee.as_str()).or_insert_with(Vec::new).push(*sym);
+    fn add_facts(&mut self, files: &[FileFacts], dependency: bool) {
+        for facts in files {
+            for record in &facts.scopes {
+                let scope = self.scopes.entry(record.id.clone()).or_insert_with(|| Scope {
+                    kind: record.kind.clone(),
+                    file: record.file.clone(),
+                    line: record.line,
+                    ..Scope::default()
+                });
+                scope.dependency |= dependency;
+                let mut inner = record.nesting.clone();
+                inner.push(record.id.clone());
+                if let Some(superclass) = &record.superclass {
+                    scope.superclasses.push((superclass.clone(), record.nesting.clone()));
+                }
+                scope.includes.extend(record.includes.iter().map(|p| (p.clone(), inner.clone())));
+                scope.extends.extend(record.extends.iter().map(|p| (p.clone(), inner.clone())));
+                scope.prepends.extend(record.prepends.iter().map(|p| (p.clone(), inner.clone())));
+            }
+            for record in &facts.symbols {
+                self.add_symbol(record, dependency);
+            }
         }
     }
-    let mut queue: VecDeque<_> = changes.keys().cloned().collect();
-    while let Some(id) = queue.pop_front() {
-        for sym in callers.get(id.as_str()).into_iter().flatten() {
-            if changes.contains_key(&sym.id) {
+
+    /// Several declarations of one id within a role are merged: any of them
+    /// changing changes the merged fingerprint, and a disagreement on arity
+    /// drops the arity model. Consumer declarations override the dependency.
+    fn add_symbol(&mut self, record: &SymbolRecord, dependency: bool) {
+        match self.symbols.get_mut(&record.id) {
+            Some(existing) if existing.dependency == dependency => {
+                let prior = &mut existing.record;
+                if prior.signature != record.signature {
+                    prior.signature = "(ambiguous)".into();
+                    prior.parameters = None;
+                }
+                let mut fingerprints: Vec<&str> = prior.body_fingerprint.split('|').collect();
+                fingerprints.push(&record.body_fingerprint);
+                fingerprints.sort_unstable();
+                fingerprints.dedup();
+                prior.body_fingerprint = fingerprints.join("|");
+                prior.exported |= record.exported;
+            }
+            _ => {
+                self.symbols
+                    .insert(record.id.clone(), Entry { record: record.clone(), dependency });
+            }
+        }
+    }
+
+    fn add_scope_symbols(&mut self) {
+        let mut synthesized = Vec::new();
+        for (id, scope) in &self.scopes {
+            if !scope.dependency || self.symbols.contains_key(id) {
                 continue;
             }
-            let Some(old) = before_map.get(sym.id.as_str()) else {
-                continue;
+            let resolve = |refs: &[ConstRef]| {
+                let mut ids: Vec<String> =
+                    refs.iter().map(|(path, nesting)| self.resolve_const(path, nesting)).collect();
+                ids.sort();
+                ids.dedup();
+                ids.join(",")
             };
-            queue.push_back(sym.id.clone());
-            changes.insert(
-                sym.id.clone(),
-                SymbolChange {
-                    symbol_id: sym.id.clone(),
-                    name: sym.name.clone(),
-                    kind: ChangeKind::TransitiveBodyChanged,
-                    file: sym.file.clone(),
-                    before_signature: Some(old.signature.clone()),
-                    after_signature: Some(sym.signature.clone()),
-                    via: Some(id.clone()),
-                },
+            let superclass = scope
+                .superclasses
+                .last()
+                .map(|(path, nesting)| self.resolve_const(path, nesting))
+                .unwrap_or_default();
+            let ancestry = format!(
+                "ancestry:{superclass};{};{};{}",
+                resolve(&scope.includes),
+                resolve(&scope.extends),
+                resolve(&scope.prepends)
             );
+            let (owner, name) = match id.rsplit_once("::") {
+                Some((owner, name)) => (owner.to_string(), name.to_string()),
+                None => (String::new(), id.clone()),
+            };
+            synthesized.push(SymbolRecord {
+                id: id.clone(),
+                name,
+                kind: scope.kind.clone(),
+                owner,
+                body_fingerprint: ancestry,
+                exported: true,
+                file: scope.file.clone(),
+                line: scope.line,
+                ..SymbolRecord::default()
+            });
+        }
+        for record in synthesized {
+            self.symbols.insert(record.id.clone(), Entry { record, dependency: true });
         }
     }
-    changes.into_values().collect()
+
+    /// An alias takes the arity and body of whatever it forwards to.
+    fn effective_record(&self, id: &str, seen: &mut Vec<String>) -> SymbolRecord {
+        let record = self.symbols[id].record.clone();
+        if record.alias_of.is_none() || seen.iter().any(|s| s == id) {
+            return record;
+        }
+        seen.push(id.to_string());
+        let resolved = match self.alias_target(&record) {
+            Some(target) => {
+                let source = self.effective_record(&target.record.id, seen);
+                SymbolRecord {
+                    signature: source.signature,
+                    parameters: source.parameters,
+                    body_fingerprint: source.body_fingerprint,
+                    ..record
+                }
+            }
+            None => SymbolRecord {
+                body_fingerprint: format!(
+                    "unresolved-alias:{}",
+                    record.alias_of.as_deref().unwrap_or_default()
+                ),
+                ..record
+            },
+        };
+        seen.pop();
+        resolved
+    }
+
+    /// The symbol an alias forwards to. `alias_of` is the id the target would
+    /// have in the alias's own scope; it may be inherited instead.
+    fn alias_target(&self, record: &SymbolRecord) -> Option<&Entry> {
+        let alias_of = record.alias_of.as_deref()?;
+        let mut target = self.symbols.get(alias_of);
+        if target.is_none() && !record.owner.is_empty() {
+            let rest = alias_of.strip_prefix(record.owner.as_str())?;
+            let singleton = rest.starts_with(self.conv.singleton)
+                && (self.conv.singleton != self.conv.instance || record.singleton);
+            let separator = if singleton { self.conv.singleton } else { self.conv.instance };
+            let name = rest.strip_prefix(separator)?;
+            target = self.lookup(&record.owner, name, singleton, None);
+        }
+        target.filter(|entry| entry.record.id != record.id)
+    }
+
+    fn dependency_scope(&self, id: &str) -> bool {
+        self.scopes.get(id).is_some_and(|scope| scope.dependency)
+            || self.symbols.get(id).is_some_and(|entry| entry.dependency)
+    }
+
+    fn known_const(&self, id: &str) -> bool {
+        self.scopes.contains_key(id)
+            || self.symbols.get(id).is_some_and(|entry| entry.record.kind == "constant")
+    }
+
+    /// Resolve a constant path against a lexical nesting (innermost last).
+    fn resolve_const(&self, path: &str, nesting: &[String]) -> String {
+        if let Some(absolute) = path.strip_prefix("::") {
+            return absolute.to_string();
+        }
+        let (head, rest) = match path.split_once("::") {
+            Some((head, rest)) => (head, Some(rest)),
+            None => (path, None),
+        };
+        for namespace in nesting.iter().rev() {
+            let candidate = format!("{namespace}::{head}");
+            if self.known_const(&candidate) {
+                return match rest {
+                    Some(rest) => format!("{candidate}::{rest}"),
+                    None => candidate,
+                };
+            }
+        }
+        if self.conv.suffix_paths && !self.known_const(path) {
+            let mut suffix = path;
+            while let Some((_, shorter)) = suffix.split_once("::") {
+                if self.known_const(shorter) {
+                    return shorter.to_string();
+                }
+                suffix = shorter;
+            }
+        }
+        path.to_string()
+    }
+
+    /// Method resolution order for instance-level callables of `id`.
+    fn ancestors(&self, id: &str) -> Vec<String> {
+        self.ancestors_within(id, &mut Vec::new())
+    }
+
+    fn ancestors_within(&self, id: &str, stack: &mut Vec<String>) -> Vec<String> {
+        let Some(scope) = self.scopes.get(id) else {
+            return vec![id.to_string()];
+        };
+        if stack.iter().any(|seen| seen == id) {
+            return vec![id.to_string()];
+        }
+        stack.push(id.to_string());
+        let mut list = Vec::new();
+        for (path, nesting) in scope.prepends.iter().rev() {
+            list.extend(self.ancestors_within(&self.resolve_const(path, nesting), stack));
+        }
+        list.push(id.to_string());
+        for (path, nesting) in scope.includes.iter().rev() {
+            list.extend(self.ancestors_within(&self.resolve_const(path, nesting), stack));
+        }
+        if let Some((path, nesting)) = scope.superclasses.last() {
+            list.extend(self.ancestors_within(&self.resolve_const(path, nesting), stack));
+        }
+        stack.pop();
+        let mut seen = HashSet::new();
+        list.retain(|ancestor| seen.insert(ancestor.clone()));
+        list
+    }
+
+    fn instance_method(&self, scope: &str, name: &str, after: Option<&str>) -> Option<&Entry> {
+        let chain = self.ancestors(scope);
+        let start = after.and_then(|a| chain.iter().position(|c| c == a)).map_or(0, |at| at + 1);
+        chain[start..].iter().find_map(|ancestor| {
+            self.symbols.get(&format!("{ancestor}{}{name}", self.conv.instance))
+        })
+    }
+
+    fn singleton_method(&self, scope: &str, name: &str, after: Option<&str>) -> Option<&Entry> {
+        let mut current = Some(scope.to_string());
+        let mut seen = HashSet::new();
+        while let Some(id) = current {
+            if !seen.insert(id.clone()) {
+                break;
+            }
+            if after != Some(id.as_str())
+                && let Some(entry) = self.symbols.get(&format!("{id}{}{name}", self.conv.singleton))
+            {
+                return Some(entry);
+            }
+            let scope = self.scopes.get(&id)?;
+            for (path, nesting) in scope.extends.iter().rev() {
+                if let Some(entry) =
+                    self.instance_method(&self.resolve_const(path, nesting), name, None)
+                {
+                    return Some(entry);
+                }
+            }
+            current =
+                scope.superclasses.last().map(|(path, nesting)| self.resolve_const(path, nesting));
+        }
+        None
+    }
+
+    fn lookup(
+        &self,
+        scope: &str,
+        name: &str,
+        singleton: bool,
+        after: Option<&str>,
+    ) -> Option<&Entry> {
+        if singleton {
+            self.singleton_method(scope, name, after)
+        } else {
+            self.instance_method(scope, name, after)
+        }
+    }
+
+    fn toplevel(&self, name: &str) -> Option<&Entry> {
+        self.symbols
+            .get(name)
+            .filter(|entry| entry.record.owner.is_empty() && entry.record.is_callable())
+    }
+
+    fn matched_by(entry: Option<&Entry>, scope: Option<&str>) -> &'static str {
+        match entry {
+            None => "unresolved",
+            Some(entry) if entry.record.owner == scope.unwrap_or_default() => "direct",
+            Some(_) => "inherited",
+        }
+    }
+
+    fn resolve(&self, call: &CallSite) -> Resolution {
+        let path = call.receiver_path.as_deref().unwrap_or_default();
+        match call.dispatch {
+            Dispatch::Constant => {
+                let id = self.resolve_const(path, &call.nesting);
+                Resolution {
+                    entry: self.symbols.get(&id).cloned(),
+                    matched_by: "constant",
+                    scope: Some(id),
+                }
+            }
+            Dispatch::Super => {
+                let entry = call.self_scope.as_deref().and_then(|scope| {
+                    self.lookup(scope, &call.name, call.self_singleton, Some(scope))
+                });
+                Resolution {
+                    entry: entry.cloned(),
+                    matched_by: "super",
+                    scope: call.self_scope.clone(),
+                }
+            }
+            Dispatch::Method => match call.receiver_kind {
+                ReceiverKind::Const => {
+                    let scope = self.resolve_const(path, &call.nesting);
+                    let mut entry = self.singleton_method(&scope, &call.name, None);
+                    let mut matched_by = Self::matched_by(entry, Some(&scope));
+                    if entry.is_none() && call.name == "new" && self.conv.arity_model {
+                        entry = self.instance_method(&scope, "initialize", None);
+                        matched_by = "constructor";
+                    }
+                    if entry.is_none() && self.conv.suffix_paths && !self.known_const(&scope) {
+                        // A module-qualified free function.
+                        entry = self.toplevel(&call.name);
+                        matched_by = Self::matched_by(entry, None);
+                    }
+                    Resolution { entry: entry.cloned(), matched_by, scope: Some(scope) }
+                }
+                ReceiverKind::New => {
+                    let scope = self.resolve_const(path, &call.nesting);
+                    let entry = self.instance_method(&scope, &call.name, None);
+                    Resolution {
+                        entry: entry.cloned(),
+                        matched_by: Self::matched_by(entry, Some(&scope)),
+                        scope: Some(scope),
+                    }
+                }
+                ReceiverKind::Current => {
+                    let entry = call
+                        .self_scope
+                        .as_deref()
+                        .and_then(|scope| self.lookup(scope, &call.name, call.self_singleton, None))
+                        .or_else(|| self.toplevel(&call.name));
+                    Resolution {
+                        entry: entry.cloned(),
+                        matched_by: Self::matched_by(entry, call.self_scope.as_deref()),
+                        scope: call.self_scope.clone(),
+                    }
+                }
+                ReceiverKind::Literal | ReceiverKind::Unknown => {
+                    Resolution { entry: None, matched_by: "unresolved", scope: None }
+                }
+            },
+        }
+    }
+
+    /// Every symbol a call may dispatch to, including overrides in descendants
+    /// when the receiver is the current object.
+    fn targets(&self, call: &CallSite) -> Vec<Entry> {
+        let mut found: Vec<Entry> = self.resolve(call).entry.into_iter().collect();
+        // A call on a constant also depends on the constant's own value.
+        if call.dispatch == Dispatch::Method
+            && matches!(call.receiver_kind, ReceiverKind::Const | ReceiverKind::New)
+            && let Some(path) = &call.receiver_path
+            && let Some(entry) = self.symbols.get(&self.resolve_const(path, &call.nesting))
+            && !found.iter().any(|known| known.record.id == entry.record.id)
+        {
+            found.push(entry.clone());
+        }
+        if call.dispatch != Dispatch::Constant
+            && call.receiver_kind == ReceiverKind::Current
+            && let Some(scope) = &call.self_scope
+        {
+            let separator =
+                if call.self_singleton { self.conv.singleton } else { self.conv.instance };
+            for descendant in self.descendants.get(scope).into_iter().flatten() {
+                let id = format!("{descendant}{separator}{}", call.name);
+                if let Some(entry) = self.symbols.get(&id)
+                    && !found.iter().any(|known| known.record.id == id)
+                {
+                    found.push(entry.clone());
+                }
+            }
+        }
+        found
+    }
+}
+
+#[derive(Default)]
+struct State {
+    changes: BTreeMap<String, SymbolChange>,
+    callers: HashMap<String, BTreeSet<String>>,
+    unknown_calls: BTreeMap<String, Vec<CallSite>>,
+    suspects: BTreeMap<String, String>,
+    /// Class-level escapes per scope, for the before and after version.
+    scope_escapes: [HashMap<String, Vec<DynamicEscape>>; 2],
+    changed_names: HashMap<String, Vec<SymbolRecord>>,
+    uncertainties: Vec<String>,
+    affected: Vec<AffectedCall>,
+}
+
+impl State {
+    fn note(&mut self, message: String) {
+        if !self.uncertainties.contains(&message) {
+            self.uncertainties.push(message);
+        }
+    }
+
+    /// Whether a call on a receiver of unknown type could be a call to a
+    /// changed dependency callable: the name matches and the old arity accepts it.
+    fn may_hit_changed(&self, call: &CallSite) -> bool {
+        self.changed_names.get(&call.name).is_some_and(|records| {
+            records.iter().any(|record| match (&record.parameters, &call.arguments) {
+                (Some(parameters), Some(arguments)) => parameters.accepts(arguments),
+                _ => true,
+            })
+        })
+    }
+}
+
+fn language_of(files: &[&[FileFacts]]) -> String {
+    files
+        .iter()
+        .flat_map(|role| role.iter())
+        .map(|facts| facts.language.clone())
+        .next()
+        .unwrap_or_else(|| "ruby".to_string())
+}
+
+fn change(
+    before: &SymbolRecord,
+    after: Option<&SymbolRecord>,
+    kind: ChangeKind,
+    via: Option<String>,
+) -> SymbolChange {
+    SymbolChange {
+        symbol_id: before.id.clone(),
+        name: before.name.clone(),
+        kind,
+        file: after.unwrap_or(before).file.clone(),
+        before_signature: Some(before.signature.clone()),
+        after_signature: after.map(|record| record.signature.clone()),
+        via,
+    }
+}
+
+fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) -> State {
+    let mut state = State::default();
+
+    for (id, prior) in &old.effective {
+        let current = new.effective.get(id);
+        let kind = match current {
+            None => ChangeKind::Removed,
+            Some(current) if prior.signature != current.signature => ChangeKind::SignatureChanged,
+            Some(current) if prior.exported && !current.exported => {
+                ChangeKind::VisibilityRestricted
+            }
+            Some(current) if prior.body_fingerprint != current.body_fingerprint => {
+                ChangeKind::BodyChanged
+            }
+            Some(_) => continue,
+        };
+        state.changes.insert(id.clone(), change(prior, current, kind, None));
+    }
+
+    // Callee -> callers edges inside the dependency, from both versions so that
+    // a caller of a removed callable is still reached.
+    for (files, world) in [(before, old), (after, new)] {
+        for call in files.iter().flat_map(|facts| &facts.calls) {
+            let Some(owner) = &call.owner else { continue };
+            for entry in world.targets(call) {
+                if entry.dependency && &entry.record.id != owner {
+                    state.callers.entry(entry.record.id).or_default().insert(owner.clone());
+                }
+            }
+            if call.dispatch == Dispatch::Method && call.receiver_kind == ReceiverKind::Unknown {
+                state.unknown_calls.entry(owner.clone()).or_default().push(call.clone());
+            }
+        }
+        for record in world.effective.values() {
+            if let Some(target) = world.alias_target(record) {
+                state
+                    .callers
+                    .entry(target.record.id.clone())
+                    .or_default()
+                    .insert(record.id.clone());
+            }
+        }
+    }
+
+    let mut queue: Vec<String> = state.changes.keys().cloned().collect();
+    let mut at = 0;
+    while at < queue.len() {
+        let callee = queue[at].clone();
+        at += 1;
+        let callers: Vec<String> =
+            state.callers.get(&callee).into_iter().flatten().cloned().collect();
+        for caller in callers {
+            if state.changes.contains_key(&caller) {
+                continue;
+            }
+            let (Some(prior), Some(current)) =
+                (old.effective.get(&caller), new.effective.get(&caller))
+            else {
+                continue;
+            };
+            state.changes.insert(
+                caller.clone(),
+                change(
+                    prior,
+                    Some(current),
+                    ChangeKind::TransitiveBodyChanged,
+                    Some(callee.clone()),
+                ),
+            );
+            queue.push(caller);
+        }
+    }
+
+    for id in state.changes.keys() {
+        let record = &old.effective[id];
+        if record.is_callable() && record.exported {
+            state.changed_names.entry(record.name.clone()).or_default().push(record.clone());
+        }
+    }
+
+    // Unchanged dependency callables that may still reach changed code through
+    // something the model cannot follow.
+    for (role, files) in [before, after].into_iter().enumerate() {
+        for escape in files.iter().flat_map(|facts| &facts.dynamic_escapes) {
+            match &escape.owner {
+                Some(owner) if !state.changes.is_empty() => {
+                    state.suspects.entry(owner.clone()).or_insert_with(|| {
+                        format!(
+                            "dynamic dispatch ({}) at {}:{}",
+                            escape.kind, escape.file, escape.line
+                        )
+                    });
+                }
+                Some(_) => {}
+                None => state.scope_escapes[role]
+                    .entry(escape.scope.clone().unwrap_or_default())
+                    .or_default()
+                    .push(escape.clone()),
+            }
+        }
+    }
+    let seeds: Vec<(String, String)> = state
+        .unknown_calls
+        .iter()
+        .filter_map(|(owner, calls)| {
+            let call = calls.iter().find(|call| state.may_hit_changed(call))?;
+            Some((
+                owner.clone(),
+                format!(
+                    "calls `{}` on an unresolved receiver at {}:{}",
+                    call.name, call.file, call.line
+                ),
+            ))
+        })
+        .collect();
+    for (owner, reason) in seeds {
+        state.suspects.entry(owner).or_insert(reason);
+    }
+    let mut queue: Vec<String> = state.suspects.keys().cloned().collect();
+    let mut at = 0;
+    while at < queue.len() {
+        let callee = queue[at].clone();
+        at += 1;
+        let reason = format!("{} (via {callee})", state.suspects[&callee]);
+        let callers: Vec<String> =
+            state.callers.get(&callee).into_iter().flatten().cloned().collect();
+        for caller in callers {
+            if !state.suspects.contains_key(&caller) {
+                state.suspects.insert(caller.clone(), reason.clone());
+                queue.push(caller);
+            }
+        }
+    }
+    state
+}
+
+/// Narrow a symbol change to what this call site can observe. Returns `None`
+/// when the call is unaffected.
+fn classify(
+    call: &CallSite,
+    entry: &Entry,
+    found: &SymbolChange,
+    old: &World,
+    new: &World,
+    state: &mut State,
+) -> Option<SymbolChange> {
+    let prior = &old.effective[&entry.record.id];
+    match found.kind {
+        ChangeKind::Removed => {
+            if !prior.is_callable() {
+                return Some(found.clone());
+            }
+            let moved = new.resolve(call).entry.filter(|moved| moved.dependency);
+            let Some(moved) = moved else {
+                return Some(found.clone());
+            };
+            let current = new.effective.get(&moved.record.id).unwrap_or(&moved.record);
+            let relocated = SymbolChange {
+                after_signature: Some(current.signature.clone()),
+                via: Some(current.id.clone()),
+                ..found.clone()
+            };
+            compare_arity(call, prior, current, relocated, old.conv, state)
+        }
+        ChangeKind::SignatureChanged => {
+            let current = &new.effective[&entry.record.id];
+            compare_arity(call, prior, current, found.clone(), old.conv, state)
+        }
+        ChangeKind::VisibilityRestricted => {
+            let internal =
+                call.dispatch == Dispatch::Super || call.receiver_kind == ReceiverKind::Current;
+            if !internal {
+                return Some(found.clone());
+            }
+            let current = &new.effective[&entry.record.id];
+            (prior.body_fingerprint != current.body_fingerprint)
+                .then(|| SymbolChange { kind: ChangeKind::BodyChanged, ..found.clone() })
+        }
+        ChangeKind::BodyChanged | ChangeKind::TransitiveBodyChanged => Some(found.clone()),
+    }
+}
+
+fn compare_arity(
+    call: &CallSite,
+    prior: &SymbolRecord,
+    current: &SymbolRecord,
+    found: SymbolChange,
+    conv: Conventions,
+    state: &mut State,
+) -> Option<SymbolChange> {
+    let same_body = prior.body_fingerprint == current.body_fingerprint;
+    let body_change = || SymbolChange { kind: ChangeKind::BodyChanged, ..found.clone() };
+    if prior.signature == current.signature {
+        return (!same_body).then(body_change);
+    }
+    let breaking = SymbolChange { kind: ChangeKind::SignatureChanged, ..found.clone() };
+    if !conv.arity_model {
+        return Some(breaking);
+    }
+    let (Some(arguments), Some(before), Some(after)) =
+        (&call.arguments, &prior.parameters, &current.parameters)
+    else {
+        state.note(format!("unresolved arguments for {} at {}:{}", prior.id, call.file, call.line));
+        return None;
+    };
+    if !before.accepts(arguments) {
+        state.note(format!("unresolved arguments for {} at {}:{}", prior.id, call.file, call.line));
+        return None;
+    }
+    if !after.accepts(arguments) {
+        return Some(breaking);
+    }
+    (!same_body).then(body_change)
+}
+
+fn dependency_ancestry(scope: &str, old: &World, new: &World) -> bool {
+    old.ancestors(scope)
+        .iter()
+        .chain(new.ancestors(scope).iter())
+        .any(|ancestor| old.dependency_scope(ancestor) || new.dependency_scope(ancestor))
+}
+
+/// A callable that is not declared statically on a scope whose ancestry
+/// generates callables at load time.
+fn note_generated(call: &CallSite, scope: &str, old: &World, new: &World, state: &mut State) {
+    if call.name == "new" && call.receiver_kind == ReceiverKind::Const {
+        return;
+    }
+    let mut chain = old.ancestors(scope);
+    for ancestor in new.ancestors(scope) {
+        if !chain.contains(&ancestor) {
+            chain.push(ancestor);
+        }
+    }
+    let snippets = |escapes: Option<&Vec<DynamicEscape>>| {
+        let mut list: Vec<String> =
+            escapes.into_iter().flatten().map(|escape| escape.snippet.clone()).collect();
+        list.sort();
+        list
+    };
+    for ancestor in chain {
+        let before = state.scope_escapes[0].get(&ancestor);
+        let after = state.scope_escapes[1].get(&ancestor);
+        let Some(escape) = before.into_iter().chain(after).flatten().next().cloned() else {
+            continue;
+        };
+        if state.changes.is_empty() && snippets(before) == snippets(after) {
+            continue;
+        }
+        state.note(format!(
+            "{ancestor} defines methods dynamically ({} at {}:{}); `{}` at {}:{} is not statically resolvable",
+            escape.kind, escape.file, escape.line, call.name, call.file, call.line
+        ));
+        return;
+    }
+}
+
+fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state: &mut State) {
+    let mut unresolved: Vec<(String, Vec<&CallSite>)> = Vec::new();
+    for call in consumer.iter().flat_map(|facts| &facts.calls) {
+        let resolution = old.resolve(call);
+        if let Some(entry) = &resolution.entry {
+            if !entry.dependency {
+                continue;
+            }
+            let id = &entry.record.id;
+            if let Some(found) = state.changes.get(id).cloned() {
+                if let Some(narrowed) = classify(call, entry, &found, old, new, state) {
+                    state.affected.push(AffectedCall {
+                        call: call.clone(),
+                        change: narrowed,
+                        matched_by: resolution.matched_by.to_string(),
+                    });
+                }
+            } else if let Some(reason) = state.suspects.get(id).cloned() {
+                state.note(format!("{id} may reach changed code: {reason}"));
+            }
+            continue;
+        }
+        if call.dispatch != Dispatch::Method {
+            continue;
+        }
+        let name_match = match call.receiver_kind {
+            ReceiverKind::Const | ReceiverKind::New => {
+                let scope = resolution.scope.unwrap_or_default();
+                if old.dependency_scope(&scope) || new.dependency_scope(&scope) {
+                    match state.changes.get(&scope).cloned() {
+                        Some(found) => state.affected.push(AffectedCall {
+                            call: call.clone(),
+                            change: found,
+                            matched_by: "receiver".into(),
+                        }),
+                        None => note_generated(call, &scope, old, new, state),
+                    }
+                }
+                false
+            }
+            ReceiverKind::Current => {
+                if let Some(scope) = &call.self_scope {
+                    note_generated(call, scope, old, new, state);
+                }
+                call.in_block && state.may_hit_changed(call)
+            }
+            ReceiverKind::Unknown => state.may_hit_changed(call),
+            ReceiverKind::Literal => false,
+        };
+        if name_match {
+            match unresolved.iter_mut().find(|(name, _)| name == &call.name) {
+                Some((_, calls)) => calls.push(call),
+                None => unresolved.push((call.name.clone(), vec![call])),
+            }
+        }
+    }
+    for (name, calls) in unresolved {
+        state.note(format!(
+            "unresolved receiver for `{name}`: {} call site(s), first at {}:{}",
+            calls.len(),
+            calls[0].file,
+            calls[0].line
+        ));
+    }
+}
+
+/// Dynamic dispatch in the consumer only matters when it can land in the
+/// dependency and the dependency changed.
+fn check_consumer_escapes(consumer: &[FileFacts], old: &World, new: &World, state: &mut State) {
+    if state.changes.is_empty() {
+        return;
+    }
+    let mut unresolved: Vec<&DynamicEscape> = Vec::new();
+    for escape in consumer.iter().flat_map(|facts| &facts.dynamic_escapes) {
+        let Some(call) = &escape.call else { continue };
+        let reaches = match call.receiver_kind {
+            ReceiverKind::Const | ReceiverKind::New => {
+                let path = call.receiver_path.as_deref().unwrap_or_default();
+                dependency_ancestry(&old.resolve_const(path, &call.nesting), old, new)
+            }
+            ReceiverKind::Current => {
+                call.self_scope.as_deref().is_some_and(|scope| dependency_ancestry(scope, old, new))
+            }
+            ReceiverKind::Literal => false,
+            ReceiverKind::Unknown => {
+                unresolved.push(escape);
+                false
+            }
+        };
+        if reaches {
+            state.note(format!(
+                "dynamic dispatch ({}) at {}:{}",
+                escape.kind, escape.file, escape.line
+            ));
+        }
+    }
+    if let Some(first) = unresolved.first() {
+        state.note(format!(
+            "dynamic dispatch on unresolved receivers: {} call site(s), first at {}:{}",
+            unresolved.len(),
+            first.file,
+            first.line
+        ));
+    }
+}
+
+/// Diff extracted `FileFacts` between two dependency versions, including
+/// fixed-point propagation through the dependency's own call graph.
+pub fn diff_symbol_facts(before: &[FileFacts], after: &[FileFacts]) -> Vec<SymbolChange> {
+    let conv = conventions(&language_of(&[before, after]));
+    let old = World::new(before, &[], conv);
+    let new = World::new(after, &[], conv);
+    compare(before, after, &old, &new).changes.into_values().collect()
 }
 
 /// Analyze the impact of upgrading a dependency (`before` -> `after`) on `consumer`.
@@ -265,121 +1198,50 @@ pub fn analyze_impact(
     after: &[FileFacts],
     consumer: &[FileFacts],
 ) -> ImpactReport {
+    let mut uncertainties = Vec::new();
     let mut parse_errors = Vec::new();
-    for facts in before.iter().chain(after).chain(consumer) {
-        for err in &facts.parse_errors {
-            parse_errors.push(format!("{}: {}", facts.file, err));
-        }
-    }
-
-    let mut uncertainties = parse_errors.clone();
-    let languages: HashSet<_> = before
-        .iter()
-        .chain(after)
-        .chain(consumer)
-        .map(|f| if f.language == "tsx" { "typescript" } else { &f.language })
-        .collect();
-    if languages.len() > 1 {
-        uncertainties.push("mixed languages: select one with --lang".into());
-    }
+    let mut comparable = true;
     for (role, files) in [("before", before), ("after", after), ("consumer", consumer)] {
         if files.is_empty() {
             uncertainties.push(format!("{role}: no supported files"));
+            comparable = false;
         }
-        if role != "consumer" {
-            let mut ids = HashSet::new();
-            for sym in files.iter().flat_map(|f| &f.symbols) {
-                if !ids.insert(&sym.id) {
-                    uncertainties.push(format!("{role}: ambiguous declaration {}", sym.id));
-                }
+        for facts in files {
+            for error in &facts.parse_errors {
+                parse_errors.push(format!("{role}/{}: {error}", facts.file));
+                comparable &= role == "consumer";
             }
         }
     }
-    let changed_symbols =
-        if uncertainties.is_empty() { diff_symbol_facts(before, after) } else { vec![] };
-    let by_id: HashMap<_, _> = changed_symbols.iter().map(|c| (c.symbol_id.as_str(), c)).collect();
-    let names: HashSet<_> = changed_symbols.iter().map(|c| c.name.as_str()).collect();
-    let dynamic_escapes: Vec<_> = before
+    uncertainties.extend(parse_errors.iter().cloned());
+    let languages: HashSet<&str> = before
         .iter()
         .chain(after)
         .chain(consumer)
-        .flat_map(|f| f.dynamic_escapes.clone())
+        .map(|facts| if facts.language == "tsx" { "typescript" } else { facts.language.as_str() })
         .collect();
-    if before.iter().chain(after).any(|f| !f.dynamic_escapes.is_empty())
-        || (!dynamic_escapes.is_empty() && !changed_symbols.is_empty())
-    {
-        uncertainties.push("dynamic dispatch".into());
+    if languages.len() > 1 {
+        uncertainties.push("mixed languages: analyze one language per run".into());
+        comparable = false;
     }
-    fn symbols(files: &[FileFacts]) -> HashMap<&str, &SymbolRecord> {
-        files.iter().flat_map(|f| &f.symbols).map(|s| (s.id.as_str(), s)).collect()
+
+    let mut state = State::default();
+    if comparable {
+        let conv = conventions(&language_of(&[before, after, consumer]));
+        let old = World::new(before, consumer, conv);
+        let new = World::new(after, consumer, conv);
+        state = compare(before, after, &old, &new);
+        match_consumer_calls(consumer, &old, &new, &mut state);
+        check_consumer_escapes(consumer, &old, &new, &mut state);
     }
-    let old = symbols(before);
-    let new = symbols(after);
-    let mut affected_calls = vec![];
-    for facts in consumer {
-        for call in &facts.calls {
-            let resolved = call.target.clone().or_else(|| {
-                if facts.language == "ruby" {
-                    return None;
-                }
-                match &call.qualifier {
-                    Some(q) => [".", "::", "#"]
-                        .iter()
-                        .map(|sep| format!("{q}{sep}{}", call.name))
-                        .find(|id| by_id.contains_key(id.as_str())),
-                    None => Some(call.name.clone()),
-                }
-            });
-            let Some(id) = resolved else {
-                if names.contains(call.name.as_str()) {
-                    uncertainties
-                        .push(format!("{}:{} unresolved {}", call.file, call.line, call.name));
-                }
-                continue;
-            };
-            let constructor = id
-                .strip_suffix(".new")
-                .filter(|_| {
-                    facts.language == "ruby"
-                        && !old.contains_key(id.as_str())
-                        && !new.contains_key(id.as_str())
-                })
-                .map(|q| format!("{q}#initialize"));
-            if let Some(&change) = by_id
-                .get(id.as_str())
-                .or_else(|| constructor.as_deref().and_then(|key| by_id.get(key)))
-            {
-                let mut change = change.clone();
-                if change.kind == ChangeKind::SignatureChanged && facts.language == "ruby" {
-                    let prior = old[change.symbol_id.as_str()];
-                    let current = new[change.symbol_id.as_str()];
-                    if prior.exported == current.exported {
-                        match (&prior.parameters, &current.parameters, &call.arguments) {
-                            (Some(a), Some(b), Some(args)) if a.accepts(args) => {
-                                if b.accepts(args) {
-                                    if prior.body_fingerprint == current.body_fingerprint {
-                                        continue;
-                                    }
-                                    change.kind = ChangeKind::BodyChanged;
-                                }
-                            }
-                            _ => {
-                                uncertainties
-                                    .push(format!("unresolved arguments for {}", change.symbol_id));
-                                continue;
-                            }
-                        }
-                    }
-                }
-                affected_calls.push(AffectedCall {
-                    call: call.clone(),
-                    change,
-                    matched_by: "symbol".into(),
-                });
-            }
+    for message in std::mem::take(&mut state.uncertainties) {
+        if !uncertainties.contains(&message) {
+            uncertainties.push(message);
         }
     }
-    let verdict = if affected_calls.iter().any(|a| a.change.kind.is_breaking()) {
+
+    let affected_calls = state.affected;
+    let verdict = if affected_calls.iter().any(|hit| hit.change.kind.is_breaking()) {
         Verdict::Breaking
     } else if !uncertainties.is_empty() {
         Verdict::Unknown
@@ -395,13 +1257,18 @@ pub fn analyze_impact(
         uncertainties.len()
     );
     ImpactReport {
-        coverage: if uncertainties.is_empty() { "complete_within_model" } else { "partial" }.into(),
-        uncertainties,
         verdict,
         summary,
-        changed_symbols,
+        coverage: if uncertainties.is_empty() { "complete_within_model" } else { "partial" }.into(),
+        uncertainties,
+        changed_symbols: state.changes.into_values().collect(),
         affected_calls,
-        dynamic_escapes,
+        dynamic_escapes: before
+            .iter()
+            .chain(after)
+            .chain(consumer)
+            .flat_map(|facts| facts.dynamic_escapes.clone())
+            .collect(),
         parse_errors,
     }
 }
@@ -410,83 +1277,192 @@ pub fn analyze_impact(
 mod tests {
     use super::*;
 
-    fn sym(id: &str, name: &str, sig: &str, fp: &str, callees: &[&str]) -> SymbolRecord {
+    fn signature(required: usize, optional: usize) -> CallableSignature {
+        CallableSignature::arity(required, optional)
+    }
+
+    fn shape(positional: usize, keywords: &[&str]) -> CallShape {
+        CallShape { positional, keywords: keywords.iter().map(|key| key.to_string()).collect() }
+    }
+
+    fn method(id: &str, fingerprint: &str) -> SymbolRecord {
+        let at = id.rfind(['#', '.']).expect("method id");
+        let parameters = signature(0, 0);
         SymbolRecord {
-            parameters: None,
             id: id.into(),
-            name: name.into(),
-            kind: "method".into(),
-            signature: sig.into(),
-            body_fingerprint: fp.into(),
-            callees: callees.iter().map(|s| (*s).to_string()).collect(),
+            name: id[at + 1..].into(),
+            kind: if &id[at..=at] == "." { "singleton_method" } else { "method" }.into(),
+            owner: id[..at].into(),
+            singleton: &id[at..=at] == ".",
+            signature: parameters.canonical(),
+            parameters: Some(parameters),
+            body_fingerprint: fingerprint.into(),
             exported: true,
-            file: "lib.rb".into(),
+            file: "dep.rb".into(),
             line: 1,
+            alias_of: None,
+        }
+    }
+
+    fn scope(id: &str, superclass: Option<&str>, includes: &[&str]) -> ScopeRecord {
+        ScopeRecord {
+            id: id.into(),
+            kind: "class".into(),
+            superclass: superclass.map(str::to_string),
+            includes: includes.iter().map(|path| path.to_string()).collect(),
+            file: "dep.rb".into(),
+            line: 1,
+            ..ScopeRecord::default()
+        }
+    }
+
+    fn self_call(name: &str, owner: &str, scope: &str) -> CallSite {
+        CallSite {
+            name: name.into(),
+            file: "dep.rb".into(),
+            line: 1,
+            arguments: Some(shape(0, &[])),
+            receiver_kind: ReceiverKind::Current,
+            owner: Some(owner.into()),
+            self_scope: Some(scope.into()),
+            ..CallSite::default()
+        }
+    }
+
+    fn facts(
+        symbols: Vec<SymbolRecord>,
+        scopes: Vec<ScopeRecord>,
+        calls: Vec<CallSite>,
+    ) -> FileFacts {
+        FileFacts {
+            file: "dep.rb".into(),
+            language: "ruby".into(),
+            symbols,
+            scopes,
+            calls,
+            ..FileFacts::default()
         }
     }
 
     #[test]
-    fn transitive_helper_change_propagates_to_public_caller() {
-        let before = vec![FileFacts {
-            file: "lib.rb".into(),
-            language: "ruby".into(),
-            symbols: vec![
-                sym("Calc#add", "add", "(a, b)", "fp_add", &["Calc#helper"]),
-                sym("Calc#helper", "helper", "(x)", "fp_h1", &[]),
-            ],
-            ..Default::default()
-        }];
-        let after = vec![FileFacts {
-            file: "lib.rb".into(),
-            language: "ruby".into(),
-            symbols: vec![
-                sym("Calc#add", "add", "(a, b)", "fp_add", &["Calc#helper"]),
-                sym("Calc#helper", "helper", "(x)", "fp_h2", &[]),
-            ],
-            ..Default::default()
-        }];
-        let consumer = vec![FileFacts {
-            file: "app.rb".into(),
-            language: "ruby".into(),
-            calls: vec![CallSite {
-                arguments: None,
-                name: "add".into(),
-                qualifier: Some("Calc.new".into()),
-                target: Some("Calc#add".into()),
-                offset: 0,
-                file: "app.rb".into(),
-                line: 3,
-            }],
-            ..Default::default()
-        }];
+    fn canonical_signature_and_acceptance() {
+        let full = CallableSignature {
+            required: 2,
+            optional: 1,
+            rest: true,
+            required_keywords: vec!["b".into(), "a".into()],
+            optional_keywords: vec!["c".into()],
+            keyword_rest: true,
+        };
+        assert_eq!(full.canonical(), "(_, _, _=?, *, a:, b:, c:?, **)");
+        assert_eq!(signature(0, 0).canonical(), "()");
 
-        let report = analyze_impact(&before, &after, &consumer);
-        assert_eq!(report.verdict, Verdict::Behavioral);
-        assert_eq!(report.affected_calls.len(), 1);
-        assert_eq!(report.affected_calls[0].change.kind, ChangeKind::TransitiveBodyChanged);
-        assert_eq!(report.affected_calls[0].change.via.as_deref(), Some("Calc#helper"));
+        let bounded = signature(1, 1);
+        assert!(!bounded.accepts(&shape(0, &[])));
+        assert!(bounded.accepts(&shape(1, &[])));
+        assert!(bounded.accepts(&shape(2, &[])));
+        assert!(!bounded.accepts(&shape(3, &[])));
+
+        let keyed = CallableSignature {
+            required_keywords: vec!["a".into()],
+            optional_keywords: vec!["b".into()],
+            ..CallableSignature::default()
+        };
+        assert!(keyed.accepts(&shape(0, &["a", "b"])));
+        assert!(!keyed.accepts(&shape(0, &["b"])));
+        assert!(!keyed.accepts(&shape(0, &["a", "c"])));
+
+        // Keywords become a positional hash when the callable takes no keywords.
+        assert!(signature(1, 0).accepts(&shape(0, &["a"])));
+        assert!(!signature(0, 0).accepts(&shape(0, &["a"])));
     }
 
     #[test]
-    fn no_changes_with_dynamic_escape_is_still_safe() {
-        let facts = vec![FileFacts {
-            file: "lib.rb".into(),
-            language: "ruby".into(),
-            symbols: vec![sym("Calc#add", "add", "(a, b)", "fp_add", &[])],
-            ..Default::default()
-        }];
-        let consumer = vec![FileFacts {
+    fn propagates_to_a_fixed_point_through_cycles() {
+        let symbols = |fingerprint: &str| {
+            vec![method("A#f", "a"), method("A#g", "a"), method("A#h", fingerprint)]
+        };
+        let calls = || {
+            vec![self_call("g", "A#f", "A"), self_call("h", "A#g", "A"), self_call("f", "A#g", "A")]
+        };
+        let before = [facts(symbols("a"), vec![scope("A", None, &[])], calls())];
+        let after = [facts(symbols("b"), vec![scope("A", None, &[])], calls())];
+        let changes: Vec<(String, ChangeKind, Option<String>)> = diff_symbol_facts(&before, &after)
+            .into_iter()
+            .map(|found| (found.symbol_id, found.kind, found.via))
+            .collect();
+        assert_eq!(
+            changes,
+            vec![
+                ("A#f".into(), ChangeKind::TransitiveBodyChanged, Some("A#g".into())),
+                ("A#g".into(), ChangeKind::TransitiveBodyChanged, Some("A#h".into())),
+                ("A#h".into(), ChangeKind::BodyChanged, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn merges_duplicate_declarations() {
+        let before = [facts(vec![method("A.f", "a"), method("A.f", "b")], vec![], vec![])];
+        let same = [facts(vec![method("A.f", "b"), method("A.f", "a")], vec![], vec![])];
+        let changed = [facts(vec![method("A.f", "a"), method("A.f", "c")], vec![], vec![])];
+        assert!(diff_symbol_facts(&before, &same).is_empty());
+        assert_eq!(diff_symbol_facts(&before, &changed)[0].kind, ChangeKind::BodyChanged);
+    }
+
+    #[test]
+    fn resolves_through_a_consumer_subclass_and_a_dependency_mixin() {
+        let dependency = |symbols| {
+            [facts(symbols, vec![scope("M", None, &[]), scope("A", None, &["M"])], vec![])]
+        };
+        let consumer = [FileFacts {
             file: "app.rb".into(),
             language: "ruby".into(),
-            dynamic_escapes: vec![DynamicEscape {
-                kind: "send".into(),
+            scopes: vec![scope("B", Some("A"), &[])],
+            calls: vec![CallSite {
+                name: "f".into(),
                 file: "app.rb".into(),
-                line: 2,
-                snippet: "obj.send(m)".into(),
+                line: 1,
+                arguments: Some(shape(0, &[])),
+                receiver_kind: ReceiverKind::New,
+                receiver_path: Some("B".into()),
+                ..CallSite::default()
             }],
-            ..Default::default()
+            ..FileFacts::default()
         }];
-        let report = analyze_impact(&facts, &facts, &consumer);
-        assert_eq!(report.verdict, Verdict::Safe);
+        let report =
+            analyze_impact(&dependency(vec![method("M#f", "a")]), &dependency(vec![]), &consumer);
+        assert_eq!(report.verdict, Verdict::Breaking);
+        assert_eq!(report.affected_calls[0].matched_by, "inherited");
+        assert_eq!(report.coverage, "complete_within_model");
+    }
+
+    #[test]
+    fn does_not_compare_when_a_dependency_side_failed_to_parse() {
+        let broken = [FileFacts {
+            file: "dep.rb".into(),
+            language: "ruby".into(),
+            parse_errors: vec!["unexpected end-of-input".into()],
+            ..FileFacts::default()
+        }];
+        let ok = [facts(vec![method("A.f", "a")], vec![], vec![])];
+        let report = analyze_impact(&ok, &broken, &ok);
+        assert_eq!(report.verdict, Verdict::Unknown);
+        assert!(report.changed_symbols.is_empty());
+        assert_eq!(report.parse_errors, vec!["after/dep.rb: unexpected end-of-input"]);
+        assert_eq!(report.coverage, "partial");
+    }
+
+    #[test]
+    fn report_serializes_only_the_shared_fields() {
+        let call = CallSite { name: "f".into(), owner: Some("A#g".into()), ..CallSite::default() };
+        let json = serde_json::to_value(&call).unwrap();
+        let mut keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["arguments", "file", "line", "name", "offset", "qualifier", "target"]);
+        assert_eq!(
+            serde_json::to_value(ChangeKind::VisibilityRestricted).unwrap(),
+            "visibility_restricted"
+        );
     }
 }

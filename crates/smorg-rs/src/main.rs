@@ -232,7 +232,7 @@ fn print_usage(out: &mut dyn Write) {
     );
     let _ = writeln!(
         out,
-        "       smorg-rs impact --from DIR --to DIR --consumer DIR [--lang auto|rust|typescript|ruby] [--json] [--exit-code]"
+        "       smorg-rs impact --before PATH --after PATH --consumer PATH [--lang ruby|rust|typescript] [--json]"
     );
     let _ = writeln!(out, "       smorg-rs languages --gitattributes");
     let _ = writeln!(

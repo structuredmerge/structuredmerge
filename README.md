@@ -166,22 +166,43 @@ Compare two versions of a dependency against a consumer without executing their 
 smorg impact --before old/lib --after new/lib --consumer app --lang ruby --json
 ```
 
-Use a source file or directory for each path. Directory scans skip symlinks and
-directories named `.git`, `node_modules`, `target`, `vendor`, or `tmp`.
-Select one language per run with `--lang ruby`, `--lang rust`, or `--lang typescript`. Rust and TypeScript use syntactic signature comparisons.
+Each path is a source file or a directory. Directory scans skip symlinks, skip
+`.git` and `node_modules` at any depth, and skip `target`, `vendor` and `tmp`
+directly under the scanned root. Ruby scans read `.rb`, `.rake`, `.gemspec` and
+`.ru` files plus `Rakefile` and `Gemfile`. Analyze one language per run; pass
+`--lang ruby`, `--lang rust` or `--lang typescript` when a tree mixes them.
 
-- **0 SAFE** means no affected call was detected within the supported model.
-- **1 BEHAVIORAL** flags possible behavior changes, including changes in helpers.
-- **2 BREAKING** flags a matched removal, visibility restriction or incompatible signature.
-- **3 UNKNOWN** indicates incomplete evidence, such as invalid input, unresolved receivers or dynamic dispatch.
-- **4** indicates a usage or input error.
+Exit status:
 
-Check `coverage` and `uncertainties` even on a breaking result. A confirmed break
-takes priority over uncertainty. Empty scans, parse errors and duplicate dependency
-definitions suppress the comparison. Ruby resolution covers explicit constant
-receivers and direct constructor calls. Inheritance, aliases, generated methods,
-indirect receivers and runtime loading can hide changes. Run the consumer's tests
-before upgrading.
+- **0 SAFE**: no call in the consumer reaches a changed dependency symbol. An
+  unchanged dependency is always SAFE.
+- **1 BEHAVIORAL**: a reached symbol, or a helper it calls, changed its body.
+- **2 BREAKING**: a reached symbol was removed, made less visible, or changed
+  its signature in a way the call does not satisfy.
+- **3 UNKNOWN**: the evidence is incomplete. `uncertainties` says why.
+- **4**: usage, input or internal error.
+
+A confirmed break outranks uncertainty, so read `coverage` and `uncertainties`
+on every result. `coverage` is `complete_within_model` only when there are none.
+
+The Ruby model follows lexical constant lookup, inheritance, `include`,
+`extend`, `prepend`, `super`, aliases, visibility macros, `module_function`,
+`attr_*`, `Struct.new`, `Data.define`, literal `define_method` and `send`,
+delegators, constant references, and locals or instance variables assigned from
+`Const.new`. Signatures are compared by arity and keywords, so adding an optional
+parameter is not a break. It reports UNKNOWN, with the call sites, when a changed
+method could be reached through a receiver it cannot type, through
+non-literal `send`, `eval` or `method_missing`, or when the dependency does not
+parse. Expect UNKNOWN on many real upgrades: duck-typed receivers are common and
+the tool does not guess. It reads no type signatures and does not run code.
+
+Rust and TypeScript support is syntactic. It has no type inference, no trait or
+overload resolution, no `use`/`import` resolution, and no macro expansion. Calls
+match by path and name, receivers are typed only from an obvious constructor on
+the same local, and any signature change at a matched call is BREAKING. Treat a
+SAFE result there as weaker than a Ruby one.
+
+Run the consumer's tests before upgrading.
 
 ## Crates
 
