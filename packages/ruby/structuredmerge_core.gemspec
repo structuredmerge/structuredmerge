@@ -22,7 +22,7 @@ end
 
 Gem::Specification.new do |spec|
   spec.name = "structuredmerge-core"
-  spec.version = "0.5.1"
+  spec.version = "0.6.0"
   spec.authors = ["Peter H. Boling"]
   spec.email = ["floss@galtzo.com"]
 

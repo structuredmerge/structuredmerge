@@ -4,8 +4,6 @@
 
 ### Added
 
-- Add experimental `smorg impact` to compare dependency versions against Ruby, Rust and TypeScript consumers and report affected calls and analysis gaps in text or JSON. The Ruby model resolves constants, inheritance, mixins, aliases, visibility and generated methods, follows changes through helper calls, load-time code and the calls Ruby makes on its own, and shares its report format and contract cases with `smorg-rb impact`. Rust and TypeScript support is syntactic.
-
 ### Changed
 
 ### Deprecated
@@ -15,6 +13,20 @@
 ### Fixed
 
 ### Security
+
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- Add experimental `smorg impact` to compare dependency versions against Ruby, Rust and TypeScript consumers and report affected calls and analysis gaps in text or JSON. The Ruby model resolves constants, inheritance, mixins, aliases, visibility and generated methods, follows changes through helper calls, load-time code and the calls Ruby makes on its own, and shares its report format and contract cases with `smorg-rb impact`. Rust and TypeScript support is syntactic.
+
+### Changed
+
+- [kc] alef-1-0-1: Upgrade `alef` from `1.0.0` to `1.0.1` (with the reviewed GitHub-published checksum) and regenerate bindings, docs, e2e suites, and test apps for `0.6.0`.
+
+### Removed
+
+- [kc] publish-drop-macos-runners: Remove `macos-15` (`macos-arm64`) jobs from `.github/workflows/publish.yml` so GitHub macOS runner starvation cannot block releases.
 
 ## [0.5.1] - 2026-12-23
 

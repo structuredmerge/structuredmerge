@@ -35,7 +35,7 @@ class ReleaseManifestTest(unittest.TestCase):
             assert inventory["assets"]["windows-x86_64"]["sha256"] == expected
             assert set(inventory["assets"]) == set(manifests.PLATFORMS)
             assert 'bin "smorg"' in formula
-            assert "smorg-0.2.1-macos-arm64.tar.gz" in formula
+            assert "smorg-0.2.1-linux-x86_64.tar.gz" in formula
             assert "macos-x86_64" not in formula
             assert formula.count("class Smorg < Formula") == 1
             assert formula.count("\nend\n") == 1
