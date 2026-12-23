@@ -515,7 +515,7 @@ impl<'a> Walker<'a> {
                 "identifier" | "destructured_parameter" => signature.required += 1,
                 "optional_parameter" => signature.optional += 1,
                 "splat_parameter" => signature.rest = true,
-                _ if Self::text(parameter) == "**nil" => signature.reject_keywords = true,
+                "hash_splat_nil" => signature.reject_keywords = true,
                 "hash_splat_parameter" => signature.keyword_rest = true,
                 "forward_parameter" => {
                     signature.rest = true;
@@ -549,28 +549,42 @@ impl<'a> Walker<'a> {
                 .filter(|n| n.kind == "identifier")
                 .map(Self::text)
                 .collect();
+            // Keywords bind by name, so their order is not part of the contract.
+            let mut keyword_defaults = vec![];
+            // Positional parameters bind by position: record where each name
+            // the body mentions sits, so swapping two parameters is a change.
+            let mut bindings = vec![];
             let mut position = 0;
             for parameter in self.named_children(parameters) {
-                if matches!(
-                    parameter.kind.as_str(),
-                    "identifier" | "optional_parameter" | "destructured_parameter"
-                ) {
-                    let name = Self::text(self.field(parameter, "name").unwrap_or(parameter));
-                    if parameter.kind == "destructured_parameter" || names.contains(name) {
-                        parts.push(format!("{position}:{name}"));
+                let value = self.field(parameter, "value");
+                let name = Self::text(self.field(parameter, "name").unwrap_or(parameter));
+                match parameter.kind.as_str() {
+                    "keyword_parameter" => {
+                        if let Some(value) = value {
+                            let default = self.index.canonical_ast_fingerprint(value);
+                            keyword_defaults.push(format!("{name}={default}"));
+                        }
                     }
-                    position += 1;
-                }
-                if parameter.kind == "keyword_parameter"
-                    && let Some(key) = self.field(parameter, "name")
-                    && self.field(parameter, "value").is_some()
-                {
-                    parts.push(Self::text(key).into());
-                }
-                if let Some(value) = self.field(parameter, "value") {
-                    parts.push(self.index.canonical_ast_fingerprint(value));
+                    "destructured_parameter" => {
+                        let shape = self.index.canonical_ast_fingerprint(parameter);
+                        bindings.push(format!("{position}:{shape}"));
+                        position += 1;
+                    }
+                    "identifier" | "optional_parameter" | "splat_parameter" => {
+                        if let Some(value) = value {
+                            parts.push(format!("={}", self.index.canonical_ast_fingerprint(value)));
+                        }
+                        if names.contains(name) {
+                            bindings.push(format!("{position}:{name}"));
+                        }
+                        position += 1;
+                    }
+                    _ => {}
                 }
             }
+            keyword_defaults.sort();
+            parts.extend(keyword_defaults);
+            parts.extend(bindings);
         }
         parts.join(":")
     }

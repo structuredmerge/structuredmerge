@@ -506,6 +506,52 @@ mod tests {
     }
 
     #[test]
+    fn defaults_accessors_generators_and_trait_impls() {
+        let ts = |before: &str, after: &str, consumer: &str| {
+            analyze("typescript", before, after, consumer).verdict
+        };
+        assert_eq!(
+            ts(
+                "export function f(x = 1) { return x; }",
+                "export function f(x = 2) { return x; }",
+                "f();"
+            ),
+            Verdict::Behavioral
+        );
+        assert_eq!(
+            ts("export const f = (x = 1) => x;", "export const f = (x = 2) => x;", "f();"),
+            Verdict::Behavioral
+        );
+        assert_eq!(
+            ts("export function f() { return 1; }", "export function* f() { return 1; }", "f();"),
+            Verdict::Breaking
+        );
+        for member in ["get f() { return 1; }", "*f() { return 1; }"] {
+            let after = format!("export class A {{ {member} }}");
+            assert_eq!(
+                ts("export class A { f() { return 1; } }", &after, "new A().f();"),
+                Verdict::Breaking,
+                "{member}"
+            );
+        }
+        // An override added in `impl Trait for T` is as visible as the trait.
+        let dep = |body: &str| {
+            format!(
+                "pub trait T {{ fn d(&self) -> u8 {{ 1 }} }} pub struct A; impl T for A {{{body}}} \
+                 impl A {{ pub fn new() -> Self {{ A }} }}"
+            )
+        };
+        let report = analyze(
+            "rust",
+            &dep(""),
+            &dep(" fn d(&self) -> u8 { 2 } "),
+            "fn main() { let a = A::new(); a.d(); }",
+        );
+        assert_eq!(report.verdict, Verdict::Behavioral);
+        assert_eq!(report.affected_calls[0].matched_by, "dispatch");
+    }
+
+    #[test]
     fn rust_cases() {
         let greet =
             |params: &str, body: &str| format!("pub fn greet({params}) -> String {{ {body} }}");

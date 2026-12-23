@@ -293,12 +293,15 @@ impl<'a> Walker<'a, '_> {
             kind: node.kind.clone(),
             owner: ctx.class.clone().unwrap_or_default(),
             singleton: is_static,
-            signature: format!(
-                "{}{}{}",
-                if is_static { "static " } else { "" },
-                if modifiers.iter().any(|m| m == "async") { "async " } else { "" },
-                self.signature(node)
-            ),
+            signature: {
+                // Modifiers that change how the member is called or what it returns.
+                let prefix: String = modifiers
+                    .iter()
+                    .filter(|m| matches!(m.as_str(), "static" | "async" | "get" | "set" | "*"))
+                    .map(|m| format!("{m} "))
+                    .collect();
+                format!("{prefix}{}", self.signature(node))
+            },
             parameters: None,
             body_fingerprint: ast_merge::impact::positional_body_fingerprint(
                 self.index,

@@ -13,9 +13,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-/// Include the positions of referenced bindings for grammars that expose
-/// positional parameters via a pattern field (Rust and TypeScript). A swap
-/// can change behavior while leaving the type signature and body identical.
+/// Body fingerprint for grammars whose parameters carry `pattern` and `value`
+/// fields (Rust and TypeScript). It adds what a types-only signature and the
+/// body miss: default values, and the position of each binding the body
+/// mentions, so swapping two same-typed parameters is a change.
 pub fn positional_body_fingerprint(
     index: &tree_haver::NormalizedTreeIndex<'_>,
     parameters: Option<&tree_haver::NormalizedTreeNode>,
@@ -35,11 +36,16 @@ pub fn positional_body_fingerprint(
         .filter(|p| p.named && p.role != tree_haver::NodeRole::Comment)
         .enumerate()
     {
-        if let Some(pattern) =
-            index.children(param).into_iter().find(|n| n.field_name.as_deref() == Some("pattern"))
+        let field = |name: &str| {
+            index.children(param).into_iter().find(|n| n.field_name.as_deref() == Some(name))
+        };
+        if let Some(pattern) = field("pattern")
             && names.contains(pattern.source_fragment.as_str())
         {
             result.push_str(&format!(":{i}:{}", pattern.source_fragment));
+        }
+        if let Some(value) = field("value") {
+            result.push_str(&format!(":{i}={}", index.canonical_ast_fingerprint(value)));
         }
     }
     result
@@ -880,10 +886,12 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
 
     // Callee -> callers edges inside the dependency, from both versions so that
     // a caller of a removed callable is still reached.
-    for (files, world) in [(before, old), (after, new)] {
+    let mut reached: [BTreeMap<String, BTreeSet<String>>; 2] = Default::default();
+    for (version, (files, world)) in [(before, old), (after, new)].into_iter().enumerate() {
         for call in files.iter().flat_map(|facts| &facts.calls) {
             let Some(owner) = &call.owner else { continue };
             for entry in world.targets(call) {
+                reached[version].entry(owner.clone()).or_default().insert(entry.record.id.clone());
                 if entry.dependency && &entry.record.id != owner {
                     state.callers.entry(entry.record.id).or_default().insert(owner.clone());
                 }
@@ -900,6 +908,29 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
                     .or_default()
                     .insert(record.id.clone());
             }
+        }
+    }
+
+    // An unchanged body can still call something else: an added override,
+    // mixin or shadowing constant changes what its calls resolve to.
+    let [old_targets, new_targets] = &reached;
+    let owners: BTreeSet<&String> = old_targets.keys().chain(new_targets.keys()).collect();
+    let none = BTreeSet::new();
+    for owner in owners {
+        let (Some(prior), Some(current)) = (old.effective.get(owner), new.effective.get(owner))
+        else {
+            continue;
+        };
+        let was = old_targets.get(owner).unwrap_or(&none);
+        let now = new_targets.get(owner).unwrap_or(&none);
+        if state.changes.contains_key(owner) {
+            continue;
+        }
+        if let Some(moved) = was.symmetric_difference(now).next() {
+            let kind = ChangeKind::TransitiveBodyChanged;
+            state
+                .changes
+                .insert(owner.clone(), change(prior, Some(current), kind, Some(moved.clone())));
         }
     }
 
@@ -1089,6 +1120,75 @@ fn dependency_ancestry(scope: &str, old: &World, new: &World) -> bool {
         .any(|ancestor| old.dependency_scope(ancestor) || new.dependency_scope(ancestor))
 }
 
+fn match_redirect(
+    call: &CallSite,
+    entry: Option<&Entry>,
+    next: &Entry,
+    old: &World,
+    new: &World,
+    state: &mut State,
+) {
+    let id = &next.record.id;
+    let target = new.effective.get(id).unwrap_or(&next.record);
+    let prior = entry.map(|entry| old.effective.get(&entry.record.id).unwrap_or(&entry.record));
+    let delta = SymbolChange {
+        symbol_id: target.id.clone(),
+        name: target.name.clone(),
+        kind: ChangeKind::BodyChanged,
+        file: target.file.clone(),
+        before_signature: Some(prior.map_or_else(|| "(?)".into(), |p| p.signature.clone())),
+        after_signature: Some(target.signature.clone()),
+        via: entry.map(|entry| entry.record.id.clone()),
+    };
+    let mut result = match prior {
+        // The previous initializer was inherited from outside the model, so
+        // its arity is unknown. The consumer's call worked before; it breaks
+        // when the added initializer rejects it.
+        None => match (&call.arguments, &target.parameters) {
+            (Some(arguments), Some(parameters)) if parameters.accepts(arguments) => Some(delta),
+            (Some(_), Some(_)) => {
+                Some(SymbolChange { kind: ChangeKind::SignatureChanged, ..delta })
+            }
+            _ => {
+                state.note(format!(
+                    "unresolved arguments for {} at {}:{}",
+                    target.id, call.file, call.line
+                ));
+                None
+            }
+        },
+        Some(prior)
+            if prior.exported
+                && !target.exported
+                && call.dispatch == Dispatch::Method
+                && call.receiver_kind != ReceiverKind::Current
+                && target.name != "initialize" =>
+        {
+            Some(SymbolChange { kind: ChangeKind::VisibilityRestricted, ..delta })
+        }
+        Some(prior) => compare_arity(call, prior, target, delta, old.conv, state),
+    };
+    // The new target may be unchanged text that now reaches changed code.
+    if result.is_none()
+        && old.effective.contains_key(id)
+        && let Some(own) = state.changes.get(id).cloned()
+    {
+        result = classify(call, next, &own, old, new, state);
+    }
+    match result {
+        Some(change) => state.affected.push(AffectedCall {
+            call: call.clone(),
+            change,
+            matched_by: "dispatch".into(),
+        }),
+        None => {
+            if let Some(reason) = state.suspects.get(id).cloned() {
+                state.note(format!("{id} may reach changed code: {reason}"));
+            }
+        }
+    }
+}
+
 /// A callable that is not declared statically on a scope whose ancestry
 /// generates callables at load time.
 fn note_generated(call: &CallSite, scope: &str, old: &World, new: &World, state: &mut State) {
@@ -1128,54 +1228,18 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
     let mut unresolved: Vec<(String, Vec<&CallSite>)> = Vec::new();
     for call in consumer.iter().flat_map(|facts| &facts.calls) {
         let resolution = old.resolve(call);
-        // Compare targets even if the old declaration itself did not change.
-        if call.dispatch == Dispatch::Method
-            && let Some(next) = new.resolve(call).entry
+        // The call resolves to a different dependency symbol after the upgrade:
+        // an added override or mixin replaces an unchanged inherited callable.
+        if let Some(next) = new.resolve(call).entry
             && next.dependency
             && resolution.entry.as_ref().is_none_or(|e| e.record.id != next.record.id)
             && (resolution.entry.is_some()
                 || (old.conv.arity_model
+                    && call.dispatch == Dispatch::Method
                     && call.name == "new"
                     && resolution.scope.as_deref().is_some_and(|s| old.dependency_scope(s))))
         {
-            let target = new.effective.get(&next.record.id).unwrap_or(&next.record);
-            let implicit;
-            let prior = if let Some(entry) = &resolution.entry {
-                old.effective.get(&entry.record.id).unwrap_or(&entry.record)
-            } else {
-                // Object#initialize accepts no arguments.
-                implicit = SymbolRecord {
-                    parameters: Some(CallableSignature::default()),
-                    signature: "()".into(),
-                    body_fingerprint: "implicit".into(),
-                    ..target.clone()
-                };
-                &implicit
-            };
-            let mut delta = change(
-                prior,
-                Some(target),
-                ChangeKind::BodyChanged,
-                resolution.entry.as_ref().map(|e| e.record.id.clone()),
-            );
-            delta.symbol_id = target.id.clone();
-            delta.name = target.name.clone();
-            let result = if prior.exported
-                && !target.exported
-                && call.receiver_kind != ReceiverKind::Current
-                && target.name != "initialize"
-            {
-                Some(SymbolChange { kind: ChangeKind::VisibilityRestricted, ..delta })
-            } else {
-                compare_arity(call, prior, target, delta, old.conv, state)
-            };
-            if let Some(change) = result {
-                state.affected.push(AffectedCall {
-                    call: call.clone(),
-                    change,
-                    matched_by: "dispatch".into(),
-                });
-            }
+            match_redirect(call, resolution.entry.as_ref(), &next, old, new, state);
             continue;
         }
         if let Some(entry) = &resolution.entry {

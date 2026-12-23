@@ -166,7 +166,10 @@ impl<'a> Walker<'a, '_> {
         // Trait default methods are reachable through the implementing type.
         let includes = self.field(node, "trait").map(|t| vec![Self::path(t)]).unwrap_or_default();
         self.open_scope(node, &id, "class", includes);
-        let mut inner = Ctx { scope: vec![id.clone()], self_type: Some(id), ..Ctx::default() };
+        // Methods of `impl Trait for T` carry the trait's visibility, not their own.
+        let in_trait = self.field(node, "trait").is_some();
+        let mut inner =
+            Ctx { scope: vec![id.clone()], self_type: Some(id), in_trait, ..Ctx::default() };
         if let Some(body) = self.field(node, "body") {
             self.visit_children(body, &mut inner);
         }
