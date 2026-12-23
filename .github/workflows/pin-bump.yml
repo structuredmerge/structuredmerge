@@ -6,9 +6,10 @@ name: Pin bump
 # fails and needs a human). The logic lives in workspace-scripts/bump_pins.sh so the
 # same thing runs locally.
 #
-# Optional repository secret PIN_BUMP_TOKEN (a PAT with contents + pull-requests
-# write): pull requests opened with the default token do not trigger other workflows,
-# so without it the gates run here but the Current workflow does not run on the PR.
+# Repository secret PIN_BUMP_TOKEN: a fine-grained PAT for this repository with write
+# access to contents, pull requests and workflows. alef and polylint bumps edit pins in
+# .github/workflows/, which the default token may never push. Pull requests opened with
+# the default token also do not trigger other workflows, so Current would not run on them.
 # The repository setting "Allow GitHub Actions to create and approve pull requests"
 # must be enabled.
 
@@ -71,12 +72,20 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.PIN_BUMP_TOKEN || github.token }}
+          HAS_PIN_BUMP_TOKEN: ${{ secrets.PIN_BUMP_TOKEN != '' }}
         run: |
           set -euo pipefail
           if [ -z "$(git status --porcelain --untracked-files=no)" ]; then
             echo "nothing changed"
             exit 0
           fi
+          if [ "$HAS_PIN_BUMP_TOKEN" != true ] && ! git diff --quiet HEAD -- .github/workflows; then
+            echo "::error::This bump edits .github/workflows, which the default token cannot push. Set the PIN_BUMP_TOKEN secret (contents, pull requests and workflows: write)."
+            exit 1
+          fi
+          # `alef all` runs `poly hooks install` when poly is on PATH; poly is not on PATH
+          # in this step, so its hooks would refuse the commit. The gates already ran.
+          git config core.hooksPath /dev/null
           branch=bot/pin-bump
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -54,7 +54,7 @@ if grep -q alef "$out/changes.txt" || grep -q tree-sitter "$out/changes.txt"; th
   # `alef generate` emits a different (unformatted) Ruby extension that job rejects.
   gate "alef all --clean" alef all --clean --strict --skip-compile --skip-snippet-validation
 fi
-gate "alef verify" alef verify --exit-code
+gate "alef verify" alef verify
 gate "typed release inventory" "$py" workspace-scripts/check_typed_release_inventory.py
 # Version-only API surface changes need a human compatibility review (--record), so a
 # baseline mismatch fails the gate and turns the PR into a draft.

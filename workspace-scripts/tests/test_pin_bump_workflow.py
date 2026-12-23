@@ -28,6 +28,17 @@ def test_script_it_runs_exists_and_is_executable():
     assert "bump_pins.sh" in WORKFLOW.read_text()
 
 
+def test_commit_ignores_the_git_hooks_alef_installs():
+    text = WORKFLOW.read_text()
+    assert text.index("git config core.hooksPath /dev/null") < text.index("git commit")
+
+
+def test_missing_token_is_reported_before_pushing_workflow_edits():
+    text = WORKFLOW.read_text()
+    assert "secrets.PIN_BUMP_TOKEN != ''" in text
+    assert text.index("Set the PIN_BUMP_TOKEN secret") < text.index("git push")
+
+
 def test_every_workflow_action_is_pinned_to_a_commit_sha():
     """The repository rejects any action not pinned to a full-length commit SHA."""
     for path in sorted((ROOT / ".github").rglob("*.yml")):
