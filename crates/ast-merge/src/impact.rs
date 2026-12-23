@@ -13,6 +13,38 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+/// Include the positions of referenced bindings for grammars that expose
+/// positional parameters via a pattern field (Rust and TypeScript). A swap
+/// can change behavior while leaving the type signature and body identical.
+pub fn positional_body_fingerprint(
+    index: &tree_haver::NormalizedTreeIndex<'_>,
+    parameters: Option<&tree_haver::NormalizedTreeNode>,
+    body: Option<&tree_haver::NormalizedTreeNode>,
+) -> String {
+    let Some(body) = body else { return "empty".into() };
+    let mut result = index.canonical_ast_fingerprint(body);
+    let Some(params) = parameters else { return result };
+    let names: HashSet<_> = std::iter::once(body)
+        .chain(index.descendants(body))
+        .filter(|n| n.kind == "identifier")
+        .map(|n| n.source_fragment.as_str())
+        .collect();
+    for (i, param) in index
+        .children(params)
+        .into_iter()
+        .filter(|p| p.named && p.role != tree_haver::NodeRole::Comment)
+        .enumerate()
+    {
+        if let Some(pattern) =
+            index.children(param).into_iter().find(|n| n.field_name.as_deref() == Some("pattern"))
+            && names.contains(pattern.source_fragment.as_str())
+        {
+            result.push_str(&format!(":{i}:{}", pattern.source_fragment));
+        }
+    }
+    result
+}
+
 /// Positional count and keyword names supplied at a call site.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CallShape {
@@ -29,6 +61,8 @@ pub struct CallableSignature {
     pub required_keywords: Vec<String>,
     pub optional_keywords: Vec<String>,
     pub keyword_rest: bool,
+    #[serde(default)]
+    pub reject_keywords: bool,
 }
 
 impl CallableSignature {
@@ -37,6 +71,9 @@ impl CallableSignature {
     }
 
     pub fn accepts(&self, call: &CallShape) -> bool {
+        if self.reject_keywords && !call.keywords.is_empty() {
+            return false;
+        }
         let mut positional = call.positional;
         let mut keys: &[String] = &call.keywords;
         if !keys.is_empty()
@@ -73,7 +110,9 @@ impl CallableSignature {
         let mut optional = self.optional_keywords.clone();
         optional.sort();
         parts.extend(optional.iter().map(|key| format!("{key}:?")));
-        if self.keyword_rest {
+        if self.reject_keywords {
+            parts.push("**nil".into());
+        } else if self.keyword_rest {
             parts.push("**".into());
         }
         format!("({})", parts.join(", "))
@@ -452,8 +491,8 @@ impl World {
             let resolve = |refs: &[ConstRef]| {
                 let mut ids: Vec<String> =
                     refs.iter().map(|(path, nesting)| self.resolve_const(path, nesting)).collect();
-                ids.sort();
-                ids.dedup();
+                let mut seen = HashSet::new();
+                ids.retain(|id| seen.insert(id.clone()));
                 ids.join(",")
             };
             let superclass = scope
@@ -827,10 +866,10 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
         let current = new.effective.get(id);
         let kind = match current {
             None => ChangeKind::Removed,
-            Some(current) if prior.signature != current.signature => ChangeKind::SignatureChanged,
             Some(current) if prior.exported && !current.exported => {
                 ChangeKind::VisibilityRestricted
             }
+            Some(current) if prior.signature != current.signature => ChangeKind::SignatureChanged,
             Some(current) if prior.body_fingerprint != current.body_fingerprint => {
                 ChangeKind::BodyChanged
             }
@@ -872,7 +911,14 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
         let callers: Vec<String> =
             state.callers.get(&callee).into_iter().flatten().cloned().collect();
         for caller in callers {
-            if state.changes.contains_key(&caller) {
+            if let Some(direct) = state.changes.get_mut(&caller) {
+                if matches!(
+                    direct.kind,
+                    ChangeKind::SignatureChanged | ChangeKind::VisibilityRestricted
+                ) && direct.via.is_none()
+                {
+                    direct.via = Some(callee.clone());
+                }
                 continue;
             }
             let (Some(prior), Some(current)) =
@@ -989,14 +1035,13 @@ fn classify(
             compare_arity(call, prior, current, found.clone(), old.conv, state)
         }
         ChangeKind::VisibilityRestricted => {
-            let internal =
-                call.dispatch == Dispatch::Super || call.receiver_kind == ReceiverKind::Current;
+            let internal = call.dispatch == Dispatch::Super
+                || (old.conv.arity_model && call.receiver_kind == ReceiverKind::Current);
             if !internal {
                 return Some(found.clone());
             }
             let current = &new.effective[&entry.record.id];
-            (prior.body_fingerprint != current.body_fingerprint)
-                .then(|| SymbolChange { kind: ChangeKind::BodyChanged, ..found.clone() })
+            compare_arity(call, prior, current, found.clone(), old.conv, state)
         }
         ChangeKind::BodyChanged | ChangeKind::TransitiveBodyChanged => Some(found.clone()),
     }
@@ -1010,7 +1055,9 @@ fn compare_arity(
     conv: Conventions,
     state: &mut State,
 ) -> Option<SymbolChange> {
-    let same_body = prior.body_fingerprint == current.body_fingerprint;
+    let same_body = prior.body_fingerprint == current.body_fingerprint
+        && !(matches!(found.kind, ChangeKind::SignatureChanged | ChangeKind::VisibilityRestricted)
+            && found.via.is_some());
     let body_change = || SymbolChange { kind: ChangeKind::BodyChanged, ..found.clone() };
     if prior.signature == current.signature {
         return (!same_body).then(body_change);
@@ -1081,6 +1128,56 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
     let mut unresolved: Vec<(String, Vec<&CallSite>)> = Vec::new();
     for call in consumer.iter().flat_map(|facts| &facts.calls) {
         let resolution = old.resolve(call);
+        // Compare targets even if the old declaration itself did not change.
+        if call.dispatch == Dispatch::Method
+            && let Some(next) = new.resolve(call).entry
+            && next.dependency
+            && resolution.entry.as_ref().is_none_or(|e| e.record.id != next.record.id)
+            && (resolution.entry.is_some()
+                || (old.conv.arity_model
+                    && call.name == "new"
+                    && resolution.scope.as_deref().is_some_and(|s| old.dependency_scope(s))))
+        {
+            let target = new.effective.get(&next.record.id).unwrap_or(&next.record);
+            let implicit;
+            let prior = if let Some(entry) = &resolution.entry {
+                old.effective.get(&entry.record.id).unwrap_or(&entry.record)
+            } else {
+                // Object#initialize accepts no arguments.
+                implicit = SymbolRecord {
+                    parameters: Some(CallableSignature::default()),
+                    signature: "()".into(),
+                    body_fingerprint: "implicit".into(),
+                    ..target.clone()
+                };
+                &implicit
+            };
+            let mut delta = change(
+                prior,
+                Some(target),
+                ChangeKind::BodyChanged,
+                resolution.entry.as_ref().map(|e| e.record.id.clone()),
+            );
+            delta.symbol_id = target.id.clone();
+            delta.name = target.name.clone();
+            let result = if prior.exported
+                && !target.exported
+                && call.receiver_kind != ReceiverKind::Current
+                && target.name != "initialize"
+            {
+                Some(SymbolChange { kind: ChangeKind::VisibilityRestricted, ..delta })
+            } else {
+                compare_arity(call, prior, target, delta, old.conv, state)
+            };
+            if let Some(change) = result {
+                state.affected.push(AffectedCall {
+                    call: call.clone(),
+                    change,
+                    matched_by: "dispatch".into(),
+                });
+            }
+            continue;
+        }
         if let Some(entry) = &resolution.entry {
             if !entry.dependency {
                 continue;
@@ -1353,6 +1450,7 @@ mod tests {
             required_keywords: vec!["b".into(), "a".into()],
             optional_keywords: vec!["c".into()],
             keyword_rest: true,
+            reject_keywords: false,
         };
         assert_eq!(full.canonical(), "(_, _, _=?, *, a:, b:, c:?, **)");
         assert_eq!(signature(0, 0).canonical(), "()");

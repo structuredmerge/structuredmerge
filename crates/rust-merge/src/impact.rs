@@ -108,7 +108,9 @@ impl<'a> Walker<'a, '_> {
     }
 
     fn exported(&self, node: Node<'_>) -> bool {
-        self.children(node).iter().any(|c| c.kind == "visibility_modifier")
+        self.children(node)
+            .iter()
+            .any(|c| c.kind == "visibility_modifier" && Self::text(c) == "pub")
     }
 
     fn visit_children(&mut self, node: Node<'_>, ctx: &mut Ctx) {
@@ -232,7 +234,13 @@ impl<'a> Walker<'a, '_> {
             .field(node, "return_type")
             .map(|r| format!(" -> {}", Self::text(r)))
             .unwrap_or_default();
-        (format!("{generics}({}){returns}", types.join(", ")), has_self)
+        let modifiers = self
+            .children(node)
+            .into_iter()
+            .find(|c| c.kind == "function_modifiers")
+            .map(|m| format!("{} ", Self::text(m)))
+            .unwrap_or_default();
+        (format!("{modifiers}{generics}({}){returns}", types.join(", ")), has_self)
     }
 
     fn visit_function(&mut self, node: Node<'_>, ctx: &mut Ctx) {
@@ -249,8 +257,11 @@ impl<'a> Walker<'a, '_> {
             singleton: !has_self,
             signature,
             parameters: None,
-            body_fingerprint: body
-                .map_or_else(|| "empty".to_string(), |b| self.index.canonical_ast_fingerprint(b)),
+            body_fingerprint: ast_merge::impact::positional_body_fingerprint(
+                self.index,
+                self.field(node, "parameters"),
+                body,
+            ),
             exported: ctx.in_trait || self.exported(node),
             file: self.file.to_string(),
             line: node.span.start_point.row + 1,

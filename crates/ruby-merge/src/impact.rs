@@ -11,7 +11,7 @@ use ast_merge::impact::{
     CallShape, CallSite, CallableSignature, Dispatch, DynamicEscape, FileFacts, ReceiverKind,
     ScopeRecord, SymbolRecord,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use tree_haver::{
     NormalizedTreeIndex, NormalizedTreeNode, ParserRequest, parse_normalized_with_language_pack,
 };
@@ -515,6 +515,7 @@ impl<'a> Walker<'a> {
                 "identifier" | "destructured_parameter" => signature.required += 1,
                 "optional_parameter" => signature.optional += 1,
                 "splat_parameter" => signature.rest = true,
+                _ if Self::text(parameter) == "**nil" => signature.reject_keywords = true,
                 "hash_splat_parameter" => signature.keyword_rest = true,
                 "forward_parameter" => {
                     signature.rest = true;
@@ -542,7 +543,30 @@ impl<'a> Walker<'a> {
             body.map_or_else(|| "empty".to_string(), |b| self.index.canonical_ast_fingerprint(b)),
         ];
         if let Some(parameters) = parameters {
-            for parameter in self.children(parameters) {
+            let names: HashSet<_> = body
+                .into_iter()
+                .flat_map(|b| std::iter::once(b).chain(self.index.descendants(b)))
+                .filter(|n| n.kind == "identifier")
+                .map(Self::text)
+                .collect();
+            let mut position = 0;
+            for parameter in self.named_children(parameters) {
+                if matches!(
+                    parameter.kind.as_str(),
+                    "identifier" | "optional_parameter" | "destructured_parameter"
+                ) {
+                    let name = Self::text(self.field(parameter, "name").unwrap_or(parameter));
+                    if parameter.kind == "destructured_parameter" || names.contains(name) {
+                        parts.push(format!("{position}:{name}"));
+                    }
+                    position += 1;
+                }
+                if parameter.kind == "keyword_parameter"
+                    && let Some(key) = self.field(parameter, "name")
+                    && self.field(parameter, "value").is_some()
+                {
+                    parts.push(Self::text(key).into());
+                }
                 if let Some(value) = self.field(parameter, "value") {
                     parts.push(self.index.canonical_ast_fingerprint(value));
                 }

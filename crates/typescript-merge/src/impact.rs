@@ -293,10 +293,18 @@ impl<'a> Walker<'a, '_> {
             kind: node.kind.clone(),
             owner: ctx.class.clone().unwrap_or_default(),
             singleton: is_static,
-            signature: self.signature(node),
+            signature: format!(
+                "{}{}{}",
+                if is_static { "static " } else { "" },
+                if modifiers.iter().any(|m| m == "async") { "async " } else { "" },
+                self.signature(node)
+            ),
             parameters: None,
-            body_fingerprint: body
-                .map_or_else(|| "empty".to_string(), |b| self.index.canonical_ast_fingerprint(b)),
+            body_fingerprint: ast_merge::impact::positional_body_fingerprint(
+                self.index,
+                self.field(node, "parameters"),
+                body,
+            ),
             exported: ctx.exported && !private,
             file: self.file.to_string(),
             line: Self::line(node),
@@ -357,6 +365,17 @@ impl<'a> Walker<'a, '_> {
                         let mut call = self.call_site(node, &name, ctx);
                         let object_text = object.map(Self::text).unwrap_or_default();
                         match object.map(|o| o.kind.as_str()) {
+                            Some("new_expression") => {
+                                if let Some(class) = object
+                                    .and_then(|o| self.field(o, "constructor"))
+                                    .filter(|n| n.kind == "identifier")
+                                {
+                                    let class = Self::text(class);
+                                    call.receiver_kind = ReceiverKind::New;
+                                    call.target = Some(format!("{class}.{name}"));
+                                    call.receiver_path = Some(class);
+                                }
+                            }
                             Some("this") => {
                                 call.receiver_kind = ReceiverKind::Current;
                                 call.self_scope = ctx.class.clone();

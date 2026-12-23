@@ -459,6 +459,53 @@ mod tests {
     }
 
     #[test]
+    fn modifiers_and_binding_positions() {
+        for modifier in ["pub(crate) fn", "pub async fn", "pub unsafe fn", "fn"] {
+            let after = format!("{modifier} f()->i32{{1}}");
+            assert_eq!(
+                analyze("rust", "pub fn f()->i32{1}", &after, "fn main(){let x:i32=dep::f();}")
+                    .verdict,
+                Verdict::Breaking,
+                "{modifier}"
+            );
+        }
+        for modifier in ["static", "async", "private"] {
+            let after = format!("export class A {{{modifier} f(){{return 1}}}}");
+            assert_eq!(
+                analyze(
+                    "typescript",
+                    "export class A {f(){return 1}}",
+                    &after,
+                    "const x:number=new A().f();"
+                )
+                .verdict,
+                Verdict::Breaking,
+                "{modifier}"
+            );
+        }
+        assert_eq!(
+            analyze(
+                "rust",
+                "pub fn f(x:i32,y:i32)->i32{x}",
+                "pub fn f(y:i32,x:i32)->i32{x}",
+                "fn main(){f(1,2);}"
+            )
+            .verdict,
+            Verdict::Behavioral
+        );
+        assert_eq!(
+            analyze(
+                "typescript",
+                "export function f(x:number,y:number){return x}",
+                "export function f(y:number,x:number){return x}",
+                "f(1,2);"
+            )
+            .verdict,
+            Verdict::Behavioral
+        );
+    }
+
+    #[test]
     fn rust_cases() {
         let greet =
             |params: &str, body: &str| format!("pub fn greet({params}) -> String {{ {body} }}");
