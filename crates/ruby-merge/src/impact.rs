@@ -8,8 +8,8 @@
 //! `Prism::Merge::ImpactExtractor` in the Ruby implementation.
 
 use ast_merge::impact::{
-    CallShape, CallSite, CallableSignature, Dispatch, DynamicEscape, FileFacts, ReceiverKind,
-    ScopeRecord, SymbolRecord,
+    CallShape, CallSite, CallableSignature, Dispatch, DynamicEscape, FileFacts, MAIN_SCOPE,
+    PROTECTED_MARK, ReceiverKind, ScopeRecord, SymbolRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tree_haver::{
@@ -26,32 +26,105 @@ const IGNORED_CALLS: &[&str] = &["require", "require_relative"];
 const PRIVATE_BY_DEFAULT: &[&str] =
     &["initialize", "initialize_copy", "method_missing", "respond_to_missing?"];
 const ATTRIBUTE_MACROS: &[&str] = &["attr_reader", "attr_writer", "attr_accessor", "attr"];
-const LITERAL_KINDS: &[&str] = &[
-    "string",
-    "simple_symbol",
-    "delimited_symbol",
-    "integer",
-    "float",
-    "rational",
-    "complex",
-    "array",
-    "hash",
-    "range",
-    "regex",
-    "true",
-    "false",
-    "nil",
-    "lambda",
-    "string_array",
-    "symbol_array",
-    "heredoc_beginning",
-    "character",
+/// Class-body calls the model follows; anything else is load-time code.
+const DECLARATIONS: &[&str] = &[
+    "public",
+    "private",
+    "protected",
+    "private_class_method",
+    "public_class_method",
+    "module_function",
+    "private_constant",
+    "public_constant",
+    "attr_reader",
+    "attr_writer",
+    "attr_accessor",
+    "attr",
+    "include",
+    "extend",
+    "prepend",
+    "alias_method",
+    "undef_method",
+    "remove_method",
+    "define_method",
+    "define_singleton_method",
+    "def_delegators",
+    "def_instance_delegators",
+    "def_delegator",
+    "def_instance_delegator",
+    "delegate",
+    "require",
+    "require_relative",
 ];
 /// Binary operators that are method calls on the left operand.
 const OPERATOR_METHODS: &[&str] = &[
-    "+", "-", "*", "/", "%", "**", "==", "!=", "<", ">", "<=", ">=", "<=>", "===", "=~", "<<",
-    ">>", "&", "|", "^",
+    "+", "-", "*", "/", "%", "**", "==", "!=", "<", ">", "<=", ">=", "<=>", "===", "=~", "!~",
+    "<<", ">>", "&", "|", "^",
 ];
+
+/// The core class of a literal.
+fn literal_class(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "string" | "heredoc_beginning" | "character" => "String",
+        "simple_symbol" | "delimited_symbol" => "Symbol",
+        "integer" => "Integer",
+        "float" => "Float",
+        "rational" => "Rational",
+        "complex" => "Complex",
+        "array" | "string_array" | "symbol_array" => "Array",
+        "hash" => "Hash",
+        "range" => "Range",
+        "regex" => "Regexp",
+        "true" => "TrueClass",
+        "false" => "FalseClass",
+        "nil" => "NilClass",
+        "lambda" => "Proc",
+        _ => return None,
+    })
+}
+
+/// Whether a comment line is `# frozen_string_literal: true`.
+fn frozen_string_comment(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    [
+        "frozen_string_literal",
+        "frozen-string-literal",
+        "frozen_string-literal",
+        "frozen-string_literal",
+    ]
+    .iter()
+    .any(|key| {
+        line.match_indices(key).any(|(at, _)| {
+            if line[..at].chars().next_back().is_none_or(word) {
+                return false;
+            }
+            let rest = line[at + key.len()..].trim_start();
+            let Some(rest) = rest.strip_prefix(':') else { return false };
+            rest.trim_start()
+                .strip_prefix("true")
+                .is_some_and(|tail| !tail.chars().next().is_some_and(word))
+        })
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visibility {
+    Public,
+    Protected,
+    Private,
+}
+
+/// Private and protected both hide a method from outside callers, but only
+/// protected lets another instance of the class call it.
+fn mark(fingerprint: &str, visibility: Visibility) -> String {
+    let plain = fingerprint.strip_suffix(PROTECTED_MARK).unwrap_or(fingerprint);
+    if visibility == Visibility::Protected {
+        format!("{plain}{PROTECTED_MARK}")
+    } else {
+        plain.to_string()
+    }
+}
 
 /// Extract scopes, symbols, call sites and dynamic escapes from Ruby source.
 pub fn extract_symbol_facts(source: &str, file: &str) -> FileFacts {
@@ -88,8 +161,24 @@ pub fn extract_symbol_facts(source: &str, file: &str) -> FileFacts {
     };
 
     let mut walker = Walker::new(&index, file);
+    // The magic comment only counts in the leading comment block.
+    walker.frozen_strings = source
+        .lines()
+        .take_while(|line| line.trim().is_empty() || line.trim_start().starts_with('#'))
+        .any(|line| frozen_string_comment(line.trim_start()));
     let mut ctx = Ctx::default();
     walker.visit(root, &mut ctx);
+    let residue = walker.residue(root);
+    if let Some(first) = residue.first() {
+        walker.scopes.push(ScopeRecord {
+            id: MAIN_SCOPE.to_string(),
+            kind: "module".to_string(),
+            file: file.to_string(),
+            line: Walker::line(first),
+            body_fingerprint: walker.residue_fingerprint(&residue),
+            ..ScopeRecord::default()
+        });
+    }
     walker.finish(&mut facts);
     facts
 }
@@ -106,7 +195,7 @@ struct Mixins {
 
 /// Per class-body mutable state.
 struct BodyState {
-    public: bool,
+    visibility: Visibility,
     module_function: bool,
     mixins: usize,
 }
@@ -125,6 +214,8 @@ struct Ctx {
     in_block: bool,
     locals: HashMap<String, Option<String>>,
     state: usize,
+    /// Id of the constant whose value is being computed.
+    constant: Option<String>,
 }
 
 type IvarKey = (Option<String>, bool, String);
@@ -138,6 +229,11 @@ struct Walker<'a> {
     escapes: Vec<DynamicEscape>,
     /// For each escape, the index of the call it was raised for.
     escape_calls: Vec<Option<usize>>,
+    /// Calls that belong to an escape (by index) without being call sites.
+    escape_sites: HashMap<usize, CallSite>,
+    frozen_strings: bool,
+    /// A constant whose value opens heredocs: symbol index and how many.
+    open_heredocs: Option<(usize, usize)>,
     /// Calls whose receiver is an instance variable, settled in `finish`.
     ivar_calls: Vec<(usize, IvarKey)>,
     ivars: HashMap<IvarKey, BTreeSet<Option<String>>>,
@@ -155,9 +251,16 @@ impl<'a> Walker<'a> {
             calls: Vec::new(),
             escapes: Vec::new(),
             escape_calls: Vec::new(),
+            escape_sites: HashMap::new(),
+            frozen_strings: false,
+            open_heredocs: None,
             ivar_calls: Vec::new(),
             ivars: HashMap::new(),
-            states: vec![BodyState { public: true, module_function: false, mixins: 0 }],
+            states: vec![BodyState {
+                visibility: Visibility::Public,
+                module_function: false,
+                mixins: 0,
+            }],
             mixins: vec![Mixins::default()],
         }
     }
@@ -181,8 +284,9 @@ impl<'a> Walker<'a> {
                 call.receiver_path = Some(path);
             }
         }
-        for (escape, at) in self.escapes.iter_mut().zip(&self.escape_calls) {
-            escape.call = at.map(|at| self.calls[at].clone());
+        for (index, (escape, at)) in self.escapes.iter_mut().zip(&self.escape_calls).enumerate() {
+            escape.call =
+                at.map(|at| self.calls[at].clone()).or_else(|| self.escape_sites.remove(&index));
         }
         facts.symbols = self.symbols;
         facts.scopes = self.scopes;
@@ -244,11 +348,110 @@ impl<'a> Walker<'a> {
                 {
                     let shape = CallShape { positional: 1, keywords: vec![] };
                     let left = self.field(node, "left");
-                    self.record_plain_call(node, &operator, left, Some(shape), ctx);
+                    self.record_plain_call(node, &operator, left, Some(shape.clone()), ctx);
+                    // `a != b` and `a !~ b` are `==` and `=~` unless overridden.
+                    let negated = match operator.as_str() {
+                        "!=" => Some("=="),
+                        "!~" => Some("=~"),
+                        _ => None,
+                    };
+                    if let Some(negated) = negated {
+                        self.record_plain_call(node, negated, left, Some(shape), ctx);
+                    }
                     self.visit_except_constant_receiver(node, left, ctx);
                 } else {
                     self.visit_children(node, ctx);
                 }
+            }
+            "unary" => {
+                let operand = self.field(node, "operand");
+                let name = match self.field(node, "operator").map(|op| op.kind.as_str()) {
+                    Some("-") => Some("-@"),
+                    Some("+") => Some("+@"),
+                    Some("!" | "not") => Some("!"),
+                    Some("~") => Some("~"),
+                    _ => None,
+                };
+                let numeric = operand.is_some_and(|operand| {
+                    matches!(operand.kind.as_str(), "integer" | "float" | "rational" | "complex")
+                });
+                match (name, operand) {
+                    (Some(name), Some(_)) if !numeric => {
+                        self.record_plain_call(
+                            node,
+                            name,
+                            operand,
+                            Some(CallShape::default()),
+                            ctx,
+                        );
+                        self.visit_except_constant_receiver(node, operand, ctx);
+                    }
+                    _ => self.visit_children(node, ctx),
+                }
+            }
+            // The calls Ruby makes on its own: string interpolation calls
+            // `to_s`, `for` calls `each`, `when` calls `===`.
+            "interpolation" => {
+                if let Some(value) = self.named_children(node).into_iter().next_back() {
+                    self.implicit_call(value, "to_s", 0, ctx);
+                }
+                self.visit_children(node, ctx);
+            }
+            "block_argument" => {
+                if let Some(value) = self.named_children(node).into_iter().next() {
+                    if value.kind == "simple_symbol" {
+                        // `&:name` calls `name` on whatever the block receives.
+                        let name = Self::text(value).trim_start_matches(':').to_string();
+                        self.typed_call(node, &name, ReceiverKind::Unknown, None, None, ctx);
+                    } else {
+                        self.implicit_call(value, "to_proc", 0, ctx);
+                    }
+                }
+                self.visit_children(node, ctx);
+            }
+            "splat_argument" | "hash_splat_argument" => {
+                if let Some(value) = self.named_children(node).into_iter().next() {
+                    let name = if node.kind == "splat_argument" { "to_a" } else { "to_hash" };
+                    self.implicit_call(value, name, 0, ctx);
+                }
+                self.visit_children(node, ctx);
+            }
+            "for" => {
+                let collection = self
+                    .field(node, "value")
+                    .and_then(|value| self.named_children(value).into_iter().next());
+                if let Some(collection) = collection {
+                    self.implicit_call(collection, "each", 0, ctx);
+                }
+                self.visit_children(node, ctx);
+            }
+            "when" => {
+                let patterns: Vec<_> = self
+                    .children(node)
+                    .into_iter()
+                    .filter(|child| child.field_name.as_deref() == Some("pattern"))
+                    .collect();
+                for pattern in patterns {
+                    let condition = if pattern.kind == "pattern" {
+                        self.named_children(pattern).into_iter().next()
+                    } else {
+                        Some(pattern)
+                    };
+                    // A constant condition is already a constant reference.
+                    if let Some(condition) =
+                        condition.filter(|c| c.kind != "splat_argument" && !self.is_constant(c))
+                    {
+                        self.implicit_call(condition, "===", 1, ctx);
+                    }
+                }
+                self.visit_children(node, ctx);
+            }
+            "case_match" => {
+                if let Some(value) = self.field(node, "value") {
+                    self.implicit_call(value, "deconstruct", 0, ctx);
+                    self.implicit_call(value, "deconstruct_keys", 1, ctx);
+                }
+                self.visit_children(node, ctx);
             }
             "block" | "do_block" | "lambda" => self.visit_block(node, ctx),
             "exception_variable" | "left_assignment_list" => {
@@ -257,8 +460,11 @@ impl<'a> Walker<'a> {
                 }
             }
             "pair" => {
-                if let Some(value) = self.field(node, "value") {
-                    self.visit(value, ctx);
+                // A `name:` key is a symbol; any other key is an expression.
+                for part in ["key", "value"] {
+                    if let Some(part) = self.field(node, part) {
+                        self.visit(part, ctx);
+                    }
                 }
             }
             "undef" => {
@@ -268,6 +474,15 @@ impl<'a> Walker<'a> {
                         self.undefine(node, &name, true, ctx);
                     }
                 }
+            }
+            "heredoc_body" => {
+                // The text belongs to the constant whose value opened it.
+                if let Some((symbol, left)) = self.open_heredocs.take() {
+                    let text = self.fingerprint(node);
+                    self.symbols[symbol].body_fingerprint.push_str(&format!(":{text}"));
+                    self.open_heredocs = (left > 1).then_some((symbol, left - 1));
+                }
+                self.visit_children(node, ctx);
             }
             "simple_symbol" | "hash_key_symbol" | "string_content" | "comment" => {}
             _ => self.visit_children(node, ctx),
@@ -357,7 +572,7 @@ impl<'a> Walker<'a> {
     ) -> Ctx {
         self.mixins.push(Mixins::default());
         self.states.push(BodyState {
-            public: true,
+            visibility: Visibility::Public,
             module_function: false,
             mixins: self.mixins.len() - 1,
         });
@@ -402,8 +617,20 @@ impl<'a> Walker<'a> {
             .and_then(|sup| self.named_children(sup).into_iter().next())
         {
             if self.is_constant(parent) {
-                superclass = Some(Self::text(parent).to_string());
+                let path = Self::text(parent).to_string();
                 self.visit(parent, ctx);
+                // Subclassing runs the parent's `inherited` hook.
+                let inner = Ctx { scope: Some(id.clone()), owner: None, ..ctx.clone() };
+                let shape = CallShape { positional: 1, keywords: vec![] };
+                self.typed_call(
+                    node,
+                    "inherited",
+                    ReceiverKind::Const,
+                    Some(path.clone()),
+                    Some(shape),
+                    &inner,
+                );
+                superclass = Some(path);
             } else if let Some(base) = self.generated_base(parent) {
                 superclass = Some(base.to_string());
                 generated = Some((parent, base));
@@ -419,9 +646,101 @@ impl<'a> Walker<'a> {
             self.visit_generated_class(call, base, &id, ctx, &mut inner);
         }
         if let Some(body) = self.field(node, "body") {
+            let residue = self.residue(body);
+            self.scopes[at].body_fingerprint = self.residue_fingerprint(&residue);
             self.visit(body, &mut inner);
         }
         self.close_scope(at, &inner);
+    }
+
+    /// Statements of a class body or file that run at load time and are not
+    /// declarations the model follows.
+    fn residue(&self, body: Node<'a>) -> Vec<Node<'a>> {
+        let statements = self.named_children(body);
+        if statements.iter().any(|s| matches!(s.kind.as_str(), "rescue" | "ensure" | "else")) {
+            return vec![body];
+        }
+        let mut found: Vec<Node<'a>> = Vec::new();
+        let mut previous = String::new();
+        for statement in statements {
+            let before = std::mem::replace(&mut previous, statement.id.clone());
+            if statement.kind == "heredoc_body" {
+                previous = before;
+            }
+            match statement.kind.as_str() {
+                "singleton_class" => {
+                    let on_self = self.field(statement, "value").is_some_and(|v| v.kind == "self");
+                    match self.field(statement, "body") {
+                        Some(inner) if on_self => found.extend(self.residue(inner)),
+                        None if on_self => {}
+                        _ => found.push(statement),
+                    }
+                }
+                // A heredoc's text follows the statement that opens it.
+                "heredoc_body" => {
+                    if found.last().is_some_and(|last| last.id == previous) {
+                        found.push(statement);
+                    }
+                    continue;
+                }
+                "method" | "singleton_method" | "class" | "module" | "alias" | "undef"
+                | "empty_statement" => {}
+                "assignment" | "operator_assignment" => {
+                    let constant =
+                        self.field(statement, "left").is_some_and(|left| self.is_constant(left));
+                    let operator = self.field(statement, "operator").map(|op| op.kind.as_str());
+                    let declares = statement.kind == "assignment" || operator == Some("||=");
+                    if !(constant && declares) {
+                        found.push(statement);
+                    }
+                }
+                "call" => {
+                    let declaration = self.field(statement, "receiver").is_none()
+                        && self
+                            .field(statement, "method")
+                            .is_some_and(|method| DECLARATIONS.contains(&Self::text(method)));
+                    if !declaration {
+                        found.push(statement);
+                    }
+                }
+                "identifier" if DECLARATIONS.contains(&Self::text(statement)) => {}
+                _ => found.push(statement),
+            }
+        }
+        found
+    }
+
+    fn residue_fingerprint(&self, nodes: &[Node<'_>]) -> Option<String> {
+        if nodes.is_empty() {
+            return None;
+        }
+        Some(nodes.iter().map(|node| self.fingerprint(node)).collect::<Vec<_>>().join(":"))
+    }
+
+    fn fingerprint(&self, node: Node<'_>) -> String {
+        let digest = self.index.canonical_ast_fingerprint(node);
+        if self.frozen_strings && self.frozen_literal(node) {
+            format!("{digest}:frozen")
+        } else {
+            digest
+        }
+    }
+
+    /// Whether the magic comment freezes a string in this code. Interpolated
+    /// strings stay mutable.
+    fn frozen_literal(&self, node: Node<'_>) -> bool {
+        match node.kind.as_str() {
+            "character" => true,
+            "string" | "bare_string" | "heredoc_body" => {
+                let mut interpolations = self
+                    .children(node)
+                    .into_iter()
+                    .filter(|child| child.kind == "interpolation")
+                    .peekable();
+                interpolations.peek().is_none() || interpolations.any(|i| self.frozen_literal(i))
+            }
+            _ => self.children(node).into_iter().any(|child| self.frozen_literal(child)),
+        }
     }
 
     fn visit_singleton_class(&mut self, node: Node<'_>, ctx: &mut Ctx) {
@@ -430,7 +749,7 @@ impl<'a> Walker<'a> {
             return self.visit_children(node, ctx);
         }
         self.states.push(BodyState {
-            public: true,
+            visibility: Visibility::Public,
             module_function: false,
             mixins: self.states[ctx.state].mixins,
         });
@@ -447,7 +766,7 @@ impl<'a> Walker<'a> {
         &mut self,
         node: Node<'_>,
         ctx: &mut Ctx,
-        exported: Option<bool>,
+        visibility: Option<Visibility>,
     ) -> Option<String> {
         let name = Self::text(self.field(node, "name")?).to_string();
         let object = self.field(node, "object");
@@ -460,13 +779,13 @@ impl<'a> Walker<'a> {
         };
         let id = Self::method_id(scope.as_deref(), &name, singleton);
         let copy = self.states[ctx.state].module_function && !singleton && scope.is_some();
-        let exported = exported.unwrap_or_else(|| {
+        let visibility = visibility.unwrap_or_else(|| {
             if object.is_some() {
-                true
+                Visibility::Public
             } else if ctx.scope.is_none() || copy || PRIVATE_BY_DEFAULT.contains(&name.as_str()) {
-                false
+                Visibility::Private
             } else {
-                self.states[ctx.state].public
+                self.states[ctx.state].visibility
             }
         });
         let parameters = self.field(node, "parameters");
@@ -479,9 +798,12 @@ impl<'a> Walker<'a> {
             owner: scope.clone().unwrap_or_default(),
             singleton,
             signature: signature.canonical(),
-            body_fingerprint: self.callable_fingerprint(parameters, body, &mut signature),
+            body_fingerprint: mark(
+                &self.callable_fingerprint(parameters, body, &mut signature),
+                visibility,
+            ),
             parameters: Some(signature),
-            exported,
+            exported: visibility == Visibility::Public,
             file: self.file.to_string(),
             line: Self::line(node),
             compatible_signatures: vec![],
@@ -562,9 +884,7 @@ impl<'a> Walker<'a> {
         body: Option<Node<'_>>,
         signature: &mut CallableSignature,
     ) -> String {
-        let mut parts = vec![
-            body.map_or_else(|| "empty".to_string(), |b| self.index.canonical_ast_fingerprint(b)),
-        ];
+        let mut parts = vec![body.map_or_else(|| "empty".to_string(), |b| self.fingerprint(b))];
         if let Some(parameters) = parameters {
             let mut names: HashSet<_> = body
                 .into_iter()
@@ -610,7 +930,7 @@ impl<'a> Walker<'a> {
                             .iter()
                             .any(|n| n.kind == "interpolation"));
                     if !inert || reflective || names.contains(name) {
-                        let fp = self.index.canonical_ast_fingerprint(value);
+                        let fp = self.fingerprint(value);
                         signature
                             .defaults
                             .insert(key, if inert { fp } else { format!("{order}:{fp}") });
@@ -619,7 +939,7 @@ impl<'a> Walker<'a> {
                 match parameter.kind.as_str() {
                     "block_parameter" if names.contains(name) => bindings.push(format!("&{name}")),
                     "destructured_parameter" => {
-                        let shape = self.index.canonical_ast_fingerprint(parameter);
+                        let shape = self.fingerprint(parameter);
                         bindings.push(format!("{position}:{shape}"));
                         position += 1;
                     }
@@ -678,11 +998,13 @@ impl<'a> Walker<'a> {
     }
 
     fn visit_call(&mut self, node: Node<'_>, ctx: &mut Ctx) {
-        let Some(method) = self.field(node, "method") else {
+        let receiver = self.field(node, "receiver");
+        let method = self.field(node, "method");
+        // `receiver.(args)` calls `call`.
+        let Some(name) = method.map(Self::text).or(receiver.map(|_| "call")) else {
             return self.visit_children(node, ctx);
         };
-        let receiver = self.field(node, "receiver");
-        if method.kind == "super" {
+        if method.is_some_and(|method| method.kind == "super") {
             let args = self.arguments(node);
             let shape = self.shape(&args);
             self.record_super(node, shape, ctx);
@@ -690,11 +1012,11 @@ impl<'a> Walker<'a> {
             if receiver.is_none()
                 && ctx.owner.is_none()
                 && ctx.scope.is_some()
-                && self.declaration(node, Self::text(method), ctx)
+                && self.declaration(node, name, ctx)
             {
                 return;
             }
-            if !self.record_call(node, Self::text(method), receiver, ctx) {
+            if !self.record_call(node, name, receiver, ctx) {
                 return;
             }
         }
@@ -717,33 +1039,48 @@ impl<'a> Walker<'a> {
         let args = self.arguments(node);
         match name {
             "public" | "private" | "protected" => {
+                let visibility = match name {
+                    "public" => Visibility::Public,
+                    "protected" => Visibility::Protected,
+                    _ => Visibility::Private,
+                };
                 for arg in &args {
-                    self.apply_visibility(arg, ctx, name == "public");
+                    self.apply_visibility(arg, ctx, visibility);
                 }
             }
             "private_class_method" | "public_class_method" => {
                 let mut inner = ctx.clone();
                 inner.singleton = true;
+                let visibility = if name == "public_class_method" {
+                    Visibility::Public
+                } else {
+                    Visibility::Private
+                };
                 for arg in &args {
-                    self.apply_visibility(arg, &mut inner, name == "public_class_method");
+                    self.apply_visibility(arg, &mut inner, visibility);
                 }
             }
             "module_function" => {
                 for function in self.literals(&args) {
                     let id = Self::method_id(ctx.scope.as_deref(), &function, false);
-                    self.export(&id, false);
+                    self.export(&id, Visibility::Private);
                     self.add_symbol(node, ctx, &function, true, None, "alias", true, Some(id));
                 }
             }
             "private_constant" | "public_constant" => {
                 for constant in self.literals(&args) {
                     let id = format!("{}::{constant}", ctx.scope.as_deref().unwrap_or_default());
-                    self.export(&id, name == "public_constant");
+                    let visibility = if name == "public_constant" {
+                        Visibility::Public
+                    } else {
+                        Visibility::Private
+                    };
+                    self.export(&id, visibility);
                 }
             }
             "attr_reader" | "attr_writer" | "attr_accessor" | "attr" => {
-                let exported = self.states[ctx.state].public;
-                self.add_attributes(node, name, ctx, exported);
+                let visibility = self.states[ctx.state].visibility;
+                self.add_attributes(node, name, ctx, visibility);
             }
             "include" | "extend" | "prepend" => {
                 self.add_mixins(node, name, &args, ctx);
@@ -812,20 +1149,20 @@ impl<'a> Walker<'a> {
         true
     }
 
-    fn apply_visibility(&mut self, arg: Node<'_>, ctx: &mut Ctx, exported: bool) {
+    fn apply_visibility(&mut self, arg: Node<'_>, ctx: &mut Ctx, visibility: Visibility) {
         match arg.kind.as_str() {
             "method" | "singleton_method" => {
-                self.visit_def(arg, ctx, Some(exported));
+                self.visit_def(arg, ctx, Some(visibility));
             }
             "simple_symbol" | "string" => {
                 if let Some(name) = self.literal(arg) {
                     let id = Self::method_id(ctx.scope.as_deref(), &name, ctx.singleton);
-                    self.export(&id, exported);
+                    self.export(&id, visibility);
                 }
             }
             "array" => {
                 for element in self.named_children(arg) {
-                    self.apply_visibility(element, ctx, exported);
+                    self.apply_visibility(element, ctx, visibility);
                 }
             }
             "call" => {
@@ -835,7 +1172,7 @@ impl<'a> Walker<'a> {
                         if ATTRIBUTE_MACROS.contains(&name.as_str())
                             && self.field(arg, "receiver").is_none() =>
                     {
-                        self.add_attributes(arg, &name, ctx, exported);
+                        self.add_attributes(arg, &name, ctx, visibility);
                     }
                     _ => self.visit(arg, ctx),
                 }
@@ -844,9 +1181,10 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn export(&mut self, id: &str, exported: bool) {
+    fn export(&mut self, id: &str, visibility: Visibility) {
         if let Some(symbol) = self.symbols.iter_mut().rev().find(|symbol| symbol.id == id) {
-            symbol.exported = exported;
+            symbol.exported = visibility == Visibility::Public;
+            symbol.body_fingerprint = mark(&symbol.body_fingerprint, visibility);
         }
     }
 
@@ -888,25 +1226,27 @@ impl<'a> Walker<'a> {
         name: &str,
         read: bool,
         write: bool,
-        exported: bool,
+        visibility: Visibility,
     ) {
+        let exported = visibility == Visibility::Public;
+        let body = mark("attribute", visibility);
         if read {
             let arity = Some(CallableSignature::arity(0, 0));
-            self.add_symbol(node, ctx, name, ctx.singleton, arity, "attribute", exported, None);
+            self.add_symbol(node, ctx, name, ctx.singleton, arity, &body, exported, None);
         }
         if write {
             let arity = Some(CallableSignature::arity(1, 0));
             let writer = format!("{name}=");
-            self.add_symbol(node, ctx, &writer, ctx.singleton, arity, "attribute", exported, None);
+            self.add_symbol(node, ctx, &writer, ctx.singleton, arity, &body, exported, None);
         }
     }
 
-    fn add_attributes(&mut self, node: Node<'_>, kind: &str, ctx: &Ctx, exported: bool) {
+    fn add_attributes(&mut self, node: Node<'_>, kind: &str, ctx: &Ctx, visibility: Visibility) {
         let args = self.arguments(node);
         for name in self.literals(&args) {
             let read = kind != "attr_writer";
             let write = !matches!(kind, "attr_reader" | "attr");
-            self.add_accessors(node, ctx, &name, read, write, exported);
+            self.add_accessors(node, ctx, &name, read, write, visibility);
         }
     }
 
@@ -916,7 +1256,23 @@ impl<'a> Walker<'a> {
             let path = if arg.kind == "self" {
                 format!("::{}", ctx.scope.as_deref().unwrap_or_default())
             } else if self.is_constant(arg) {
-                Self::text(arg).to_string()
+                let path = Self::text(arg).to_string();
+                // Mixing in runs the module's hook.
+                let hook = match kind {
+                    "include" => "included",
+                    "extend" => "extended",
+                    _ => "prepended",
+                };
+                let shape = CallShape { positional: 1, keywords: vec![] };
+                self.typed_call(
+                    node,
+                    hook,
+                    ReceiverKind::Const,
+                    Some(path.clone()),
+                    Some(shape),
+                    ctx,
+                );
+                path
             } else {
                 self.escape(kind, node, None, ctx.scope.clone(), None);
                 continue;
@@ -933,7 +1289,7 @@ impl<'a> Walker<'a> {
 
     fn add_alias(&mut self, node: Node<'_>, new_name: &str, old_name: &str, ctx: &Ctx) {
         let target = Self::method_id(ctx.scope.as_deref(), old_name, ctx.singleton);
-        let exported = self.states[ctx.state].public;
+        let exported = self.states[ctx.state].visibility == Visibility::Public;
         self.add_symbol(node, ctx, new_name, ctx.singleton, None, "alias", exported, Some(target));
     }
 
@@ -959,7 +1315,7 @@ impl<'a> Walker<'a> {
     }
 
     fn add_delegator(&mut self, node: Node<'_>, name: &str, target: &str, ctx: &Ctx) {
-        let exported = self.states[ctx.state].public;
+        let exported = self.states[ctx.state].visibility == Visibility::Public;
         let fingerprint = format!("delegate:{target}");
         self.add_symbol(node, ctx, name, ctx.singleton, None, &fingerprint, exported, None);
     }
@@ -975,7 +1331,7 @@ impl<'a> Walker<'a> {
             return self.dynamic_declaration(node, kind, ctx);
         };
         let singleton = ctx.singleton || kind == "define_singleton_method";
-        let exported = self.states[ctx.state].public;
+        let exported = self.states[ctx.state].visibility == Visibility::Public;
         let body = self.field(node, "block").or_else(|| args.get(1).copied());
         let block =
             body.filter(|body| matches!(body.kind.as_str(), "block" | "do_block" | "lambda"));
@@ -997,10 +1353,8 @@ impl<'a> Walker<'a> {
                 )
             }
             None => {
-                let fingerprint = body.map_or_else(
-                    || "empty".to_string(),
-                    |body| self.index.canonical_ast_fingerprint(body),
-                );
+                let fingerprint =
+                    body.map_or_else(|| "empty".to_string(), |body| self.fingerprint(body));
                 self.add_symbol(node, ctx, &name, singleton, None, &fingerprint, exported, None)
             }
         };
@@ -1068,7 +1422,7 @@ impl<'a> Walker<'a> {
         let args = self.arguments(call);
         let owner = Ctx { scope: Some(id.to_string()), singleton: false, ..Ctx::default() };
         for name in self.literals(&args) {
-            self.add_accessors(call, &owner, &name, true, base == "Struct", true);
+            self.add_accessors(call, &owner, &name, true, base == "Struct", Visibility::Public);
         }
         if let Some(arguments) = self.field(call, "arguments") {
             self.visit(arguments, ctx);
@@ -1084,7 +1438,25 @@ impl<'a> Walker<'a> {
             return self.visit_children(node, ctx);
         };
         let plain = node.kind == "assignment";
-        let or_assign = self.field(node, "operator").is_some_and(|op| op.kind == "||=");
+        let operator = self.field(node, "operator").map(|op| op.kind.clone()).unwrap_or_default();
+        let or_assign = operator == "||=";
+        // `x += 1` calls `+` on the current value.
+        if let Some(name) = operator
+            .strip_suffix('=')
+            .filter(|name| !plain && !matches!(*name, "||" | "&&") && !name.is_empty())
+        {
+            let typed = match left.kind.as_str() {
+                "identifier" => Some(ctx.locals.get(Self::text(left)).cloned().flatten()),
+                "instance_variable" | "class_variable" | "global_variable" | "constant"
+                | "scope_resolution" | "call" | "element_reference" => Some(None),
+                _ => None,
+            };
+            if let Some(path) = typed {
+                let kind = if path.is_some() { ReceiverKind::New } else { ReceiverKind::Unknown };
+                let shape = CallShape { positional: 1, keywords: vec![] };
+                self.typed_call(node, name, kind, path, Some(shape), ctx);
+            }
+        }
         match left.kind.as_str() {
             "constant" | "scope_resolution"
                 if ctx.owner.is_none() && (plain || or_assign) && self.is_constant(left) =>
@@ -1099,12 +1471,17 @@ impl<'a> Walker<'a> {
                     name,
                     kind: "constant".into(),
                     owner,
-                    body_fingerprint: self.index.canonical_ast_fingerprint(right),
+                    body_fingerprint: self.fingerprint(right),
                     exported: true,
                     file: self.file.to_string(),
                     line: Self::line(node),
                     ..SymbolRecord::default()
                 });
+                let heredocs = std::iter::once(right)
+                    .chain(self.index.descendants(right))
+                    .filter(|n| n.kind == "heredoc_beginning")
+                    .count();
+                self.open_heredocs = (heredocs > 0).then_some((self.symbols.len() - 1, heredocs));
                 if let Some(base) = self.generated_base(right) {
                     let mut inner =
                         self.open_scope(&id, "class", Some(base.to_string()), node, ctx);
@@ -1112,7 +1489,9 @@ impl<'a> Walker<'a> {
                     self.visit_generated_class(right, base, &id, ctx, &mut inner);
                     self.close_scope(at, &inner);
                 } else {
-                    self.visit(right, ctx);
+                    // The value is computed by whatever it calls.
+                    let mut inner = Ctx { constant: Some(id), ..ctx.clone() };
+                    self.visit(right, &mut inner);
                 }
             }
             "identifier" => {
@@ -1161,6 +1540,9 @@ impl<'a> Walker<'a> {
                 self.visit(right, ctx);
             }
             _ => {
+                if left.kind == "left_assignment_list" && right.kind != "right_assignment_list" {
+                    self.implicit_call(right, "to_ary", 0, ctx);
+                }
                 self.visit(left, ctx);
                 self.visit(right, ctx);
             }
@@ -1211,7 +1593,11 @@ impl<'a> Walker<'a> {
             let state = &mut self.states[ctx.state];
             match name {
                 "public" | "private" | "protected" => {
-                    state.public = name == "public";
+                    state.visibility = match name {
+                        "public" => Visibility::Public,
+                        "protected" => Visibility::Protected,
+                        _ => Visibility::Private,
+                    };
                     state.module_function = false;
                     return;
                 }
@@ -1242,12 +1628,44 @@ impl<'a> Walker<'a> {
             line: Self::line(node),
             offset: node.span.range.start_byte,
             nesting: ctx.nesting.clone(),
-            owner: ctx.owner.clone(),
+            owner: ctx.owner.clone().or_else(|| ctx.constant.clone()),
             self_scope: ctx.scope.clone(),
             self_singleton: ctx.self_singleton,
             in_block: ctx.in_block,
             ..CallSite::default()
         }
+    }
+
+    /// Record a call Ruby makes on `receiver` on its own.
+    fn implicit_call(&mut self, receiver: Node<'_>, name: &str, positional: usize, ctx: &Ctx) {
+        let shape = CallShape { positional, keywords: vec![] };
+        self.record_plain_call(receiver, name, Some(receiver), Some(shape), ctx);
+    }
+
+    /// Record a call whose receiver is already classified.
+    fn typed_call(
+        &mut self,
+        node: Node<'_>,
+        name: &str,
+        kind: ReceiverKind,
+        path: Option<String>,
+        arguments: Option<CallShape>,
+        ctx: &Ctx,
+    ) {
+        let mut call = self.call_site(node, ctx);
+        call.name = name.to_string();
+        call.arguments = arguments;
+        call.receiver_kind = kind;
+        call.target = path.as_deref().and_then(|path| {
+            let separator = match kind {
+                ReceiverKind::Const => ".",
+                ReceiverKind::New => "#",
+                _ => return None,
+            };
+            Some(format!("{}{separator}{name}", path.trim_start_matches("::")))
+        });
+        call.receiver_path = path;
+        self.calls.push(call);
     }
 
     /// Record a call with a statically classified receiver. Returns its index.
@@ -1309,7 +1727,9 @@ impl<'a> Walker<'a> {
                 *ivar = Some(Self::text(receiver).to_string());
                 (ReceiverKind::Unknown, None)
             }
-            kind if LITERAL_KINDS.contains(&kind) => (ReceiverKind::Literal, None),
+            kind if literal_class(kind).is_some() => {
+                (ReceiverKind::Literal, literal_class(kind).map(|class| format!("::{class}")))
+            }
             _ if self.is_constant(receiver) => {
                 (ReceiverKind::Const, Some(Self::text(receiver).to_string()))
             }
@@ -1425,6 +1845,19 @@ impl<'a> Walker<'a> {
         }
         if IGNORED_CALLS.contains(&name.as_str()) && receiver.is_none() {
             return true;
+        }
+        if method == "using"
+            && receiver.is_none()
+            && let [module] = args.as_slice()
+            && self.is_constant(module)
+        {
+            // Refinements change what calls in this file resolve to.
+            let mut call = self.call_site(node, ctx);
+            call.name = "using".to_string();
+            call.receiver_kind = ReceiverKind::Const;
+            call.receiver_path = Some(Self::text(module).to_string());
+            self.escape_sites.insert(self.escapes.len(), call);
+            self.escape("using", node, ctx.owner.clone(), ctx.scope.clone(), None);
         }
         let shape = self.shape(&args);
         let at = self.record_plain_call(node, &name, receiver, shape, ctx);
@@ -1560,6 +1993,46 @@ mod tests {
     }
 
     #[test]
+    fn records_the_calls_ruby_makes_on_its_own() {
+        let facts = extract(
+            "class C < Base\n  include Mixin\n\n  def run(list, other)\n    text = \"#{Dep.new}\"\n    for item in list do item end\n    total = Dep.new\n    total += 1\n    list.map(&:name)\n    [*other, text != other, -total, total.()]\n  end\nend\n",
+        );
+        let has = |name: &str, kind: ReceiverKind, path: Option<&str>| {
+            facts.calls.iter().any(|call| {
+                call.name == name
+                    && call.receiver_kind == kind
+                    && call.receiver_path.as_deref() == path
+            })
+        };
+        assert!(has("inherited", ReceiverKind::Const, Some("Base")));
+        assert!(has("included", ReceiverKind::Const, Some("Mixin")));
+        assert!(has("to_s", ReceiverKind::New, Some("Dep")));
+        assert!(has("each", ReceiverKind::Unknown, None));
+        assert!(has("+", ReceiverKind::New, Some("Dep")));
+        assert!(has("name", ReceiverKind::Unknown, None));
+        assert!(has("to_a", ReceiverKind::Unknown, None));
+        assert!(has("==", ReceiverKind::Unknown, None));
+        assert!(has("-@", ReceiverKind::New, Some("Dep")));
+        assert!(has("call", ReceiverKind::New, Some("Dep")));
+    }
+
+    #[test]
+    fn fingerprints_load_time_statements_and_marks_protected_methods() {
+        let facts = extract(
+            "setup!\nclass C\n  attr_reader :name\n  register :c\n  LIMIT = compute\n\n  protected\n\n  def peer; end\nend\n",
+        );
+        let mut scopes: Vec<_> = facts.scopes.iter().map(|scope| scope.id.as_str()).collect();
+        scopes.sort_unstable();
+        assert_eq!(scopes, ["<main>", "C"]);
+        assert!(facts.scopes.iter().all(|scope| scope.body_fingerprint.is_some()));
+        let plain = extract("class C\n  attr_reader :name\n  LIMIT = 1\nend\n");
+        assert_eq!(plain.scopes[0].body_fingerprint, None);
+        assert!(symbol(&facts, "C#peer").body_fingerprint.ends_with(":protected"));
+        let compute = facts.calls.iter().find(|call| call.name == "compute").unwrap();
+        assert_eq!(compute.owner.as_deref(), Some("C::LIMIT"));
+    }
+
+    #[test]
     fn classifies_call_receivers() {
         let facts = extract(
             "class C < Base\n  def initialize\n    @client = Dep::Client.new\n  end\n\n  def run(arg)\n    local = Dep::Worker.new(1)\n    local.work\n    @client.get\n    helper\n    arg.unknown\n    \"text\".upcase\n    Dep.configure(a: 1)\n    Dep::Client.new.close\n    super\n  end\nend\n",
@@ -1576,7 +2049,7 @@ mod tests {
         assert_eq!(receiver("get"), (ReceiverKind::New, Some("Dep::Client".into())));
         assert_eq!(receiver("helper"), (ReceiverKind::Current, None));
         assert_eq!(receiver("unknown"), (ReceiverKind::Unknown, None));
-        assert_eq!(receiver("upcase"), (ReceiverKind::Literal, None));
+        assert_eq!(receiver("upcase"), (ReceiverKind::Literal, Some("::String".to_string())));
         assert_eq!(receiver("configure"), (ReceiverKind::Const, Some("Dep".into())));
         assert_eq!(receiver("close"), (ReceiverKind::New, Some("Dep::Client".into())));
         assert_eq!(call("run").dispatch, Dispatch::Super);

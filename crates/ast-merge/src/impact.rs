@@ -213,7 +213,91 @@ pub struct ScopeRecord {
     pub nesting: Vec<String>,
     pub file: String,
     pub line: usize,
+    /// Fingerprint of the statements of the body that run at load time and
+    /// are not declarations. The scope `<main>` holds a file's top-level
+    /// statements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_fingerprint: Option<String>,
 }
+
+/// Id of the scope that holds a file's top-level statements.
+pub const MAIN_SCOPE: &str = "<main>";
+/// Suffix on the fingerprint of a protected method.
+pub const PROTECTED_MARK: &str = ":protected";
+/// Methods Ruby and its core library call on their own: conversions,
+/// comparison, hashing, iteration, copying and serialization.
+const PROTOCOL_METHODS: &[&str] = &[
+    "to_s",
+    "inspect",
+    "to_str",
+    "to_a",
+    "to_ary",
+    "to_h",
+    "to_hash",
+    "to_proc",
+    "to_i",
+    "to_int",
+    "to_f",
+    "to_sym",
+    "to_json",
+    "as_json",
+    "==",
+    "!=",
+    "eql?",
+    "equal?",
+    "hash",
+    "<=>",
+    "===",
+    "=~",
+    "!",
+    "each",
+    "coerce",
+    "initialize_copy",
+    "initialize_dup",
+    "initialize_clone",
+    "marshal_dump",
+    "marshal_load",
+    "encode_with",
+    "init_with",
+    "deconstruct",
+    "deconstruct_keys",
+];
+/// Built-in queries that never call back into the receiver.
+const INERT_QUERIES: &[&str] = &[
+    "nil?",
+    "class",
+    "frozen?",
+    "object_id",
+    "__id__",
+    "equal?",
+    "instance_of?",
+    "is_a?",
+    "kind_of?",
+    "respond_to?",
+    "singleton_class",
+    "instance_variable_get",
+    "instance_variable_set",
+    "instance_variable_defined?",
+    "instance_variables",
+    "method",
+    "public_method",
+    "methods",
+    "public_methods",
+];
+/// Every object answers to methods a dependency adds to these.
+const CORE_ROOTS: &[&str] = &["Object", "Kernel", "BasicObject"];
+/// Core mixins of the classes literals belong to.
+fn core_ancestors(scope: &str) -> &'static [&'static str] {
+    match scope {
+        "String" | "Symbol" => &["Comparable"],
+        "Integer" | "Float" | "Rational" => &["Numeric", "Comparable"],
+        "Complex" => &["Numeric"],
+        "Array" | "Hash" | "Range" => &["Enumerable"],
+        _ => &[],
+    }
+}
+/// Hooks Ruby runs when a class is subclassed or a module mixed in.
+const HOOK_METHODS: &[&str] = &["inherited", "included", "extended", "prepended"];
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -234,7 +318,7 @@ pub enum ReceiverKind {
     /// The implicit or explicit current object.
     #[serde(rename = "self")]
     Current,
-    /// A literal, which can never be a dependency object.
+    /// A literal. `receiver_path` names its core class when that is known.
     Literal,
     #[default]
     Unknown,
@@ -411,17 +495,34 @@ struct Conventions {
     /// Whether a qualified path may name a symbol by any of its suffixes
     /// (`crate::a::Type::f` for `Type::f`).
     suffix_paths: bool,
+    /// Whether type bodies run as code when a file loads and the runtime
+    /// calls conversion, comparison and hook methods on its own.
+    implicit: bool,
 }
 
 fn conventions(language: &str) -> Conventions {
     match language {
-        "rust" => {
-            Conventions { singleton: "::", instance: "::", arity_model: false, suffix_paths: true }
-        }
-        "typescript" | "tsx" => {
-            Conventions { singleton: ".", instance: ".", arity_model: false, suffix_paths: false }
-        }
-        _ => Conventions { singleton: ".", instance: "#", arity_model: true, suffix_paths: false },
+        "rust" => Conventions {
+            singleton: "::",
+            instance: "::",
+            arity_model: false,
+            suffix_paths: true,
+            implicit: false,
+        },
+        "typescript" | "tsx" => Conventions {
+            singleton: ".",
+            instance: ".",
+            arity_model: false,
+            suffix_paths: false,
+            implicit: false,
+        },
+        _ => Conventions {
+            singleton: ".",
+            instance: "#",
+            arity_model: true,
+            suffix_paths: false,
+            implicit: true,
+        },
     }
 }
 
@@ -437,6 +538,30 @@ struct Scope {
     prepends: Vec<ConstRef>,
     file: String,
     line: usize,
+    /// Fingerprints of the dependency's load-time statements.
+    bodies: Vec<String>,
+}
+
+/// Constructions whose result is only the receiver of another call:
+/// `(file, offset, receiver_path)`.
+type Consumed = HashSet<(String, usize, Option<String>)>;
+
+/// Implicitly called callables, keyed by `(name, type-level)`.
+type Protocols = BTreeMap<(String, bool), Entry>;
+
+/// Constructions whose result is only the receiver of another call, as in
+/// `A.new.name`: both calls start at the same offset.
+fn consumed(files: &[FileFacts]) -> Consumed {
+    files
+        .iter()
+        .flat_map(|facts| &facts.calls)
+        .filter(|call| {
+            call.dispatch == Dispatch::Method
+                && call.receiver_kind == ReceiverKind::New
+                && call.name != "new"
+        })
+        .map(|call| (call.file.clone(), call.offset, call.receiver_path.clone()))
+        .collect()
 }
 
 #[derive(Clone, Debug)]
@@ -460,6 +585,7 @@ struct World {
     descendants: HashMap<String, Vec<String>>,
     /// Dependency symbols with aliases resolved to what they forward to.
     effective: BTreeMap<String, SymbolRecord>,
+    protocols: std::cell::RefCell<HashMap<String, Protocols>>,
 }
 
 impl World {
@@ -470,6 +596,7 @@ impl World {
             symbols: BTreeMap::new(),
             descendants: HashMap::new(),
             effective: BTreeMap::new(),
+            protocols: Default::default(),
         };
         world.add_facts(dependency, true);
         world.add_facts(consumer, false);
@@ -506,6 +633,9 @@ impl World {
                     ..Scope::default()
                 });
                 scope.dependency |= dependency;
+                if let Some(body) = record.body_fingerprint.as_ref().filter(|_| dependency) {
+                    scope.bodies.push(body.clone());
+                }
                 let mut inner = record.nesting.clone();
                 inner.push(record.id.clone());
                 if let Some(superclass) = &record.superclass {
@@ -571,7 +701,8 @@ impl World {
                 .filter(|id| !self.scopes.contains_key(id))
                 .unwrap_or_default();
             let ancestry = format!(
-                "ancestry:{superclass};{};{};{}",
+                "{}ancestry:{superclass};{};{};{}",
+                self.scope_body(id).unwrap_or_default(),
                 resolve(&scope.includes),
                 resolve(&scope.extends),
                 resolve(&scope.prepends)
@@ -640,6 +771,68 @@ impl World {
             target = self.lookup(&record.owner, name, singleton, None);
         }
         target.filter(|entry| entry.record.id != record.id)
+    }
+
+    /// Fingerprint of the load-time statements of a dependency scope.
+    fn scope_body(&self, id: &str) -> Option<String> {
+        let mut bodies = self.scopes.get(id).map(|scope| scope.bodies.clone())?;
+        if bodies.is_empty() {
+            return None;
+        }
+        bodies.sort_unstable();
+        Some(bodies.join("|"))
+    }
+
+    /// The class or module a call names: the constant itself, or the
+    /// receiver of a method call.
+    fn named_scope(&self, call: &CallSite) -> Option<String> {
+        let named = call.dispatch == Dispatch::Constant
+            || (call.dispatch == Dispatch::Method
+                && matches!(call.receiver_kind, ReceiverKind::Const | ReceiverKind::New));
+        let path = call.receiver_path.as_deref().filter(|_| named)?;
+        let id = self.lookup_const(path, &call.nesting);
+        self.scopes.contains_key(&id).then_some(id)
+    }
+
+    /// Dependency methods the runtime or its core library may call on their
+    /// own where `call` hands an object to code outside the model.
+    fn protocols(&self, call: &CallSite, consumed: &Consumed) -> Protocols {
+        let Some(scope) = self.named_scope(call).filter(|_| self.conv.implicit) else {
+            return Protocols::new();
+        };
+        let mut singleton =
+            call.dispatch == Dispatch::Constant || call.receiver_kind == ReceiverKind::Const;
+        if call.dispatch == Dispatch::Method {
+            if call.receiver_kind == ReceiverKind::Const && call.name == "new" {
+                let site = (call.file.clone(), call.offset, call.receiver_path.clone());
+                if consumed.contains(&site) {
+                    return Protocols::new();
+                }
+                singleton = false;
+            } else if INERT_QUERIES.contains(&call.name.as_str())
+                || self.resolve(call).entry.is_some()
+            {
+                return Protocols::new();
+            }
+        }
+        let mut cache = self.protocols.borrow_mut();
+        let all = cache.entry(scope.clone()).or_insert_with(|| {
+            let mut found = Protocols::new();
+            for name in PROTOCOL_METHODS {
+                for level in [false, true] {
+                    if let Some(entry) =
+                        self.lookup(&scope, name, level, None).filter(|entry| entry.dependency)
+                    {
+                        found.insert((name.to_string(), level), entry.clone());
+                    }
+                }
+            }
+            found
+        });
+        all.iter()
+            .filter(|((_, level), _)| *level == singleton)
+            .map(|(key, entry)| (key.clone(), entry.clone()))
+            .collect()
     }
 
     fn dependency_scope(&self, id: &str) -> bool {
@@ -792,6 +985,28 @@ impl World {
     }
 
     fn instance_method(&self, scope: &str, name: &str, after: Option<&str>) -> Option<&Entry> {
+        self.declared_method(scope, name, after).or_else(|| {
+            let roots = core_ancestors(scope).iter().chain(CORE_ROOTS);
+            self.core_method(roots, name)
+        })
+    }
+
+    /// A method the dependency adds to a core class every object inherits from.
+    fn core_method<'r>(
+        &self,
+        roots: impl IntoIterator<Item = &'r &'static str>,
+        name: &str,
+    ) -> Option<&Entry> {
+        if !self.conv.implicit {
+            return None;
+        }
+        roots
+            .into_iter()
+            .find_map(|root| self.symbols.get(&format!("{root}{}{name}", self.conv.instance)))
+    }
+
+    /// An instance-level callable found through the declared ancestors of `scope`.
+    fn declared_method(&self, scope: &str, name: &str, after: Option<&str>) -> Option<&Entry> {
         let chain = self.ancestors(scope);
         let start = after.and_then(|a| chain.iter().position(|c| c == a)).map_or(0, |at| at + 1);
         chain[start..].iter().find_map(|ancestor| {
@@ -800,6 +1015,16 @@ impl World {
     }
 
     fn singleton_method(&self, scope: &str, name: &str, after: Option<&str>) -> Option<&Entry> {
+        self.declared_singleton_method(scope, name, after)
+            .or_else(|| self.core_method(["Class", "Module"].iter().chain(CORE_ROOTS), name))
+    }
+
+    fn declared_singleton_method(
+        &self,
+        scope: &str,
+        name: &str,
+        after: Option<&str>,
+    ) -> Option<&Entry> {
         let mut current = Some(scope.to_string());
         let mut seen = HashSet::new();
         while let Some(id) = current {
@@ -814,7 +1039,7 @@ impl World {
             let scope = self.scopes.get(&id)?;
             for (path, nesting) in scope.extends.iter().rev() {
                 if let Some(entry) =
-                    self.instance_method(&self.resolve_const(path, nesting), name, None)
+                    self.declared_method(&self.resolve_const(path, nesting), name, None)
                 {
                     return Some(entry);
                 }
@@ -853,6 +1078,14 @@ impl World {
         }
     }
 
+    /// A literal of a known core class is an instance of that class.
+    fn receiver_kind(&self, call: &CallSite) -> ReceiverKind {
+        match call.receiver_kind {
+            ReceiverKind::Literal if call.receiver_path.is_some() => ReceiverKind::New,
+            kind => kind,
+        }
+    }
+
     fn resolve(&self, call: &CallSite) -> Resolution {
         let path = call.receiver_path.as_deref().unwrap_or_default();
         match call.dispatch {
@@ -874,7 +1107,7 @@ impl World {
                     scope: call.self_scope.clone(),
                 }
             }
-            Dispatch::Method => match call.receiver_kind {
+            Dispatch::Method => match self.receiver_kind(call) {
                 ReceiverKind::Const => {
                     let scope = self.lookup_const(path, &call.nesting);
                     let mut entry = self.singleton_method(&scope, &call.name, None);
@@ -904,7 +1137,13 @@ impl World {
                         .self_scope
                         .as_deref()
                         .and_then(|scope| self.lookup(scope, &call.name, call.self_singleton, None))
-                        .or_else(|| self.toplevel(&call.name));
+                        .or_else(|| self.toplevel(&call.name))
+                        .or_else(|| {
+                            call.self_scope
+                                .is_none()
+                                .then(|| self.core_method(CORE_ROOTS, &call.name))
+                                .flatten()
+                        });
                     Resolution {
                         entry: entry.cloned(),
                         matched_by: Self::matched_by(entry, call.self_scope.as_deref()),
@@ -980,7 +1219,10 @@ impl World {
         let mut found: Vec<Entry> = self.resolve(call).entry.into_iter().collect();
         found.extend(self.fallback(call).cloned());
         // A call on a constant also depends on the constant's own value.
+        // Ancestry changes are tracked on their own, so a hook call does not
+        // depend on which class it is sent to.
         if call.dispatch == Dispatch::Method
+            && !(self.conv.implicit && HOOK_METHODS.contains(&call.name.as_str()))
             && matches!(call.receiver_kind, ReceiverKind::Const | ReceiverKind::New)
             && let Some(path) = &call.receiver_path
             && let Some(entry) = self.symbols.get(&self.lookup_const(path, &call.nesting))
@@ -1247,9 +1489,25 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
     let mut observed: BTreeMap<String, String> = BTreeMap::new();
     let mut reached: [BTreeMap<String, BTreeSet<String>>; 2] = Default::default();
     for (version, (files, world)) in [(before, old), (after, new)].into_iter().enumerate() {
+        let consumed = consumed(files);
         for call in files.iter().flat_map(|facts| &facts.calls) {
-            let Some(owner) = &call.owner else { continue };
+            // Class bodies and top-level code run when the file loads.
+            let loaded = call.self_scope.clone().unwrap_or_else(|| MAIN_SCOPE.to_string());
+            let Some(owner) = &call.owner.clone().or_else(|| world.conv.implicit.then_some(loaded))
+            else {
+                continue;
+            };
             let resolution = world.resolve(call);
+            // A class body naming its own ancestors is ancestry, tracked apart.
+            if call.owner.is_none()
+                && call.dispatch == Dispatch::Constant
+                && resolution
+                    .scope
+                    .as_ref()
+                    .is_some_and(|scope| world.lineage(owner).contains(scope))
+            {
+                continue;
+            }
             if let Some(scope) =
                 state.observed_scope(call, resolution.entry.is_none(), resolution.scope.as_deref())
             {
@@ -1263,6 +1521,14 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
                         .entry((entry.record.id.clone(), owner.clone()))
                         .or_default()
                         .push(call.clone());
+                    state.callers.entry(entry.record.id).or_default().insert(owner.clone());
+                }
+            }
+            // The core library converts, compares, hashes and iterates the
+            // objects it is handed.
+            for entry in world.protocols(call, &consumed).into_values() {
+                reached[version].entry(owner.clone()).or_default().insert(entry.record.id.clone());
+                if &entry.record.id != owner {
                     state.callers.entry(entry.record.id).or_default().insert(owner.clone());
                 }
             }
@@ -1354,7 +1620,13 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
 
     for id in state.changes.keys() {
         let record = &old.effective[id];
-        if record.is_callable() && record.exported {
+        // Another instance of the class can call a protected method.
+        let reachable = record.exported
+            || [Some(record), new.effective.get(id)]
+                .into_iter()
+                .flatten()
+                .any(|version| version.body_fingerprint.contains(PROTECTED_MARK));
+        if record.is_callable() && reachable {
             state.changed_names.entry(record.name.clone()).or_default().push(record.clone());
         }
     }
@@ -1646,112 +1918,13 @@ fn note_generated(call: &CallSite, scope: &str, old: &World, new: &World, state:
 
 fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state: &mut State) {
     let mut unresolved: Vec<(String, Vec<&CallSite>)> = Vec::new();
+    let consumed = consumed(consumer);
     for call in consumer.iter().flat_map(|facts| &facts.calls) {
-        let resolution = old.resolve(call);
-        let next_resolution = new.resolve(call);
-        // A mixin or parent may disappear from the lookup chain while its
-        // declaration survives. Only this particular receiver lost the method.
-        if let Some(entry) = &resolution.entry
-            && entry.dependency
-            && next_resolution.entry.is_none()
-            && new.effective.contains_key(&entry.record.id)
-        {
-            state.affected.push(AffectedCall {
-                call: call.clone(),
-                change: change(&entry.record, None, ChangeKind::Removed, None),
-                matched_by: "dispatch".into(),
-            });
-            continue;
+        let matched = state.affected.len();
+        let name_match = match_call(call, old, new, state);
+        if state.affected.len() == matched {
+            match_implicit(call, &consumed, old, new, state);
         }
-        let unresolved_call = resolution.entry.is_none() && next_resolution.entry.is_none();
-        let mut observed = state.observed_scope(call, unresolved_call, resolution.scope.as_deref());
-        if observed.is_none() && unresolved_call {
-            observed = state.observed_fallback(call, old, new);
-        }
-        if let Some(observed) = observed {
-            let record = old.effective.get(&observed).or_else(|| new.effective.get(&observed));
-            let signature = record.map(|record| record.signature.clone());
-            state.affected.push(AffectedCall {
-                call: call.clone(),
-                change: SymbolChange {
-                    name: record.map_or_else(
-                        || observed.rsplit("::").next().unwrap_or_default().to_string(),
-                        |record| record.name.clone(),
-                    ),
-                    kind: ChangeKind::BodyChanged,
-                    file: record
-                        .map(|record| record.file.clone())
-                        .unwrap_or_else(|| call.file.clone()),
-                    before_signature: signature.clone(),
-                    after_signature: signature,
-                    via: state.membership.get(&observed).cloned(),
-                    replaces: None,
-                    symbol_id: observed,
-                },
-                matched_by: "ancestry".into(),
-            });
-            continue;
-        }
-        // The call resolves to a different dependency symbol after the upgrade:
-        // an added override or mixin replaces an unchanged inherited callable,
-        // or a method such as `to_s` that comes from outside the model.
-        if let Some(next) = next_resolution.entry
-            && next.dependency
-            && resolution.entry.as_ref().is_none_or(|e| e.record.id != next.record.id)
-            && (resolution.entry.is_some()
-                || (old.conv.arity_model
-                    && call.dispatch == Dispatch::Method
-                    && (call.name != "new"
-                        || resolution.scope.as_deref().is_some_and(|s| old.dependency_scope(s)))))
-        {
-            match_redirect(call, resolution.entry.as_ref(), &next, old, new, state);
-            continue;
-        }
-        if let Some(entry) = &resolution.entry {
-            if !entry.dependency {
-                continue;
-            }
-            let id = &entry.record.id;
-            if let Some(found) = state.changes.get(id).cloned() {
-                if let Some(narrowed) = classify(call, entry, &found, old, new, state) {
-                    state.affected.push(AffectedCall {
-                        call: call.clone(),
-                        change: narrowed,
-                        matched_by: resolution.matched_by.to_string(),
-                    });
-                }
-            } else if let Some(reason) = state.suspects.get(id).cloned() {
-                state.note(format!("{id} may reach changed code: {reason}"));
-            }
-            continue;
-        }
-        if call.dispatch != Dispatch::Method {
-            continue;
-        }
-        let name_match = match call.receiver_kind {
-            ReceiverKind::Const | ReceiverKind::New => {
-                let scope = resolution.scope.unwrap_or_default();
-                if old.dependency_scope(&scope) || new.dependency_scope(&scope) {
-                    match state.changes.get(&scope).cloned() {
-                        Some(found) => state.affected.push(AffectedCall {
-                            call: call.clone(),
-                            change: found,
-                            matched_by: "receiver".into(),
-                        }),
-                        None => note_generated(call, &scope, old, new, state),
-                    }
-                }
-                false
-            }
-            ReceiverKind::Current => {
-                if let Some(scope) = &call.self_scope {
-                    note_generated(call, scope, old, new, state);
-                }
-                call.in_block && state.may_hit_changed(call)
-            }
-            ReceiverKind::Unknown => state.may_hit_changed(call),
-            ReceiverKind::Literal => false,
-        };
         if name_match {
             match unresolved.iter_mut().find(|(name, _)| name == &call.name) {
                 Some((_, calls)) => calls.push(call),
@@ -1766,6 +1939,199 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             calls[0].file,
             calls[0].line
         ));
+    }
+}
+
+/// Match one consumer call. Returns whether it is a call on a receiver of
+/// unknown type that could be a call to a changed callable.
+fn match_call(call: &CallSite, old: &World, new: &World, state: &mut State) -> bool {
+    let resolution = old.resolve(call);
+    let next_resolution = new.resolve(call);
+    // A mixin or parent may disappear from the lookup chain while its
+    // declaration survives. Only this particular receiver lost the method.
+    if let Some(entry) = &resolution.entry
+        && entry.dependency
+        && next_resolution.entry.is_none()
+        && new.effective.contains_key(&entry.record.id)
+    {
+        state.affected.push(AffectedCall {
+            call: call.clone(),
+            change: change(&entry.record, None, ChangeKind::Removed, None),
+            matched_by: "dispatch".into(),
+        });
+        return false;
+    }
+    let unresolved_call = resolution.entry.is_none() && next_resolution.entry.is_none();
+    let mut observed = state.observed_scope(call, unresolved_call, resolution.scope.as_deref());
+    if observed.is_none() && unresolved_call {
+        observed = state.observed_fallback(call, old, new);
+    }
+    if let Some(observed) = observed {
+        let record = old.effective.get(&observed).or_else(|| new.effective.get(&observed));
+        let signature = record.map(|record| record.signature.clone());
+        state.affected.push(AffectedCall {
+            call: call.clone(),
+            change: SymbolChange {
+                name: record.map_or_else(
+                    || observed.rsplit("::").next().unwrap_or_default().to_string(),
+                    |record| record.name.clone(),
+                ),
+                kind: ChangeKind::BodyChanged,
+                file: record.map(|record| record.file.clone()).unwrap_or_else(|| call.file.clone()),
+                before_signature: signature.clone(),
+                after_signature: signature,
+                via: state.membership.get(&observed).cloned(),
+                replaces: None,
+                symbol_id: observed,
+            },
+            matched_by: "ancestry".into(),
+        });
+        return false;
+    }
+    // The call resolves to a different dependency symbol after the upgrade:
+    // an added override or mixin replaces an unchanged inherited callable,
+    // or a method such as `to_s` that comes from outside the model.
+    if let Some(next) = next_resolution.entry
+        && next.dependency
+        && resolution.entry.as_ref().is_none_or(|e| e.record.id != next.record.id)
+        && (resolution.entry.is_some()
+            || (old.conv.arity_model
+                && call.dispatch == Dispatch::Method
+                && (call.name != "new"
+                    || resolution.scope.as_deref().is_some_and(|s| old.dependency_scope(s)))))
+    {
+        match_redirect(call, resolution.entry.as_ref(), &next, old, new, state);
+        return false;
+    }
+    if let Some(entry) = &resolution.entry {
+        if !entry.dependency {
+            return false;
+        }
+        let id = &entry.record.id;
+        if let Some(found) = state.changes.get(id).cloned() {
+            if let Some(narrowed) = classify(call, entry, &found, old, new, state) {
+                state.affected.push(AffectedCall {
+                    call: call.clone(),
+                    change: narrowed,
+                    matched_by: resolution.matched_by.to_string(),
+                });
+            }
+        } else if let Some(reason) = state.suspects.get(id).cloned() {
+            state.note(format!("{id} may reach changed code: {reason}"));
+        }
+        return false;
+    }
+    if call.dispatch != Dispatch::Method {
+        return false;
+    }
+    match call.receiver_kind {
+        ReceiverKind::Const | ReceiverKind::New | ReceiverKind::Literal => {
+            let scope = resolution.scope.unwrap_or_default();
+            if old.dependency_scope(&scope) || new.dependency_scope(&scope) {
+                match state.changes.get(&scope).cloned() {
+                    Some(found) => state.affected.push(AffectedCall {
+                        call: call.clone(),
+                        change: found,
+                        matched_by: "receiver".into(),
+                    }),
+                    None => note_generated(call, &scope, old, new, state),
+                }
+            }
+            false
+        }
+        ReceiverKind::Current => {
+            if let Some(scope) = &call.self_scope {
+                note_generated(call, scope, old, new, state);
+            }
+            call.in_block && state.may_hit_changed(call)
+        }
+        ReceiverKind::Unknown => state.may_hit_changed(call),
+    }
+}
+
+/// What naming a class observes besides the call itself: the code its body
+/// runs at load time, and the methods the runtime calls on its own.
+fn match_implicit(
+    call: &CallSite,
+    consumed: &Consumed,
+    old: &World,
+    new: &World,
+    state: &mut State,
+) {
+    if !old.conv.implicit {
+        return;
+    }
+    let Some(scope) = old.named_scope(call).or_else(|| new.named_scope(call)) else {
+        return;
+    };
+    let scope_symbol = old
+        .effective
+        .get(&scope)
+        .is_some_and(|record| matches!(record.kind.as_str(), "class" | "module"));
+    if let Some(loaded) =
+        state.changes.get(&scope).filter(|c| scope_symbol && c.kind != ChangeKind::Removed)
+    {
+        state.affected.push(AffectedCall {
+            call: call.clone(),
+            change: loaded.clone(),
+            matched_by: "receiver".into(),
+        });
+        return;
+    }
+    let was = old.protocols(call, consumed);
+    let now = new.protocols(call, consumed);
+    let keys: BTreeSet<&(String, bool)> = was.keys().chain(now.keys()).collect();
+    for key in keys {
+        let (prior, current) = (was.get(key), now.get(key));
+        let same = prior.map(|e| &e.record.id) == current.map(|e| &e.record.id);
+        let own = prior.filter(|_| same).and_then(|entry| state.changes.get(&entry.record.id));
+        if same && own.is_none() {
+            continue;
+        }
+        let Some(record) = current.or(prior).map(|entry| &entry.record) else { continue };
+        let transitive = own.is_some_and(|c| c.kind == ChangeKind::TransitiveBodyChanged);
+        let change = SymbolChange {
+            symbol_id: record.id.clone(),
+            name: record.name.clone(),
+            kind: if transitive {
+                ChangeKind::TransitiveBodyChanged
+            } else {
+                ChangeKind::BodyChanged
+            },
+            file: record.file.clone(),
+            before_signature: prior.map(|entry| entry.record.signature.clone()),
+            after_signature: current.map(|entry| entry.record.signature.clone()),
+            via: own.and_then(|c| c.via.clone()),
+            replaces: prior
+                .filter(|_| current.is_some() && own.is_none())
+                .map(|e| e.record.id.clone()),
+        };
+        state.affected.push(AffectedCall {
+            call: call.clone(),
+            change,
+            matched_by: "protocol".into(),
+        });
+        return;
+    }
+}
+
+/// Type bodies and top-level code run once, when the file loads, and can
+/// change state any consumer reads. Their reach is not modelled.
+fn note_load_time(old: &World, new: &World, state: &mut State) {
+    let notes: Vec<String> = state
+        .changes
+        .values()
+        .filter(|change| {
+            let (was, now) = (old.scope_body(&change.symbol_id), new.scope_body(&change.symbol_id));
+            (was.is_some() || now.is_some())
+                && (change.via.is_some()
+                    || change.kind == ChangeKind::TransitiveBodyChanged
+                    || was != now)
+        })
+        .map(|change| format!("load-time code of {} changed ({})", change.symbol_id, change.file))
+        .collect();
+    for message in notes {
+        state.note(message);
     }
 }
 
@@ -1857,6 +2223,7 @@ pub fn analyze_impact(
         let old = World::new(before, consumer, conv);
         let new = World::new(after, consumer, conv);
         state = compare(before, after, &old, &new);
+        note_load_time(&old, &new, &mut state);
         match_consumer_calls(consumer, &old, &new, &mut state);
         check_consumer_escapes(consumer, &old, &new, &mut state);
     }
