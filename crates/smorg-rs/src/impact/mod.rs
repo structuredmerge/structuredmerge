@@ -315,26 +315,17 @@ mod tests {
         kinds
     }
 
-    /// `smorg-rb` asserts the same digest for its copy
-    /// (`gems/smorg-rb/spec/fixtures/impact/ruby_cases.json`). When the cases
-    /// change, update the file and this value in both repositories.
-    #[test]
-    fn shared_cases_match_the_ruby_copy() {
-        // FNV-1a, ignoring carriage returns a checkout may add.
-        let digest = include_bytes!("ruby_cases.json")
-            .iter()
-            .filter(|byte| **byte != b'\r')
-            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-                (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-            });
-        assert_eq!(format!("{digest:016x}"), "afc643aa15ae62d6");
-    }
-
-    /// The cases in `ruby_cases.json` are shared verbatim with `smorg-rb`.
     #[test]
     fn ruby_impact_contract() {
-        let cases: Vec<serde_json::Value> =
-            serde_json::from_str(include_str!("ruby_cases.json")).unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../fixtures/conformance/impact-v1/ruby_cases.json");
+        let source = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "checkout structuredmerge-fixtures beside this repository: {}: {e}",
+                path.display()
+            )
+        });
+        let cases: Vec<serde_json::Value> = serde_json::from_str(&source).unwrap();
         let mut failures = vec![];
         for case in &cases {
             let text = |key: &str| case[key].as_str().unwrap();
@@ -480,6 +471,16 @@ mod tests {
 
     #[test]
     fn modifiers_and_binding_positions() {
+        assert_eq!(
+            analyze(
+                "rust",
+                "pub fn f<T>(x:T) {}",
+                "pub fn f<T>(x:T) where T: Copy {}",
+                "fn main(){dep::f(String::new());}"
+            )
+            .verdict,
+            Verdict::Breaking
+        );
         for modifier in ["pub(crate) fn", "pub async fn", "pub unsafe fn", "fn"] {
             let after = format!("{modifier} f()->i32{{1}}");
             assert_eq!(
@@ -545,6 +546,14 @@ mod tests {
         assert_eq!(
             ts("export function f() { return 1; }", "export function* f() { return 1; }", "f();"),
             Verdict::Breaking
+        );
+        let base = "export function f(x:number){return x}";
+        let extended = "export function f(x:number,y?:number){return x}";
+        assert_eq!(ts(base, extended, "f(1);"), Verdict::Safe);
+        assert_eq!(ts(extended, base, "f(1,2);"), Verdict::Breaking);
+        assert_eq!(
+            ts(base, "export function f(x:number,y=sideEffect()){return x}", "f(1);"),
+            Verdict::Behavioral
         );
         for member in ["get f() { return 1; }", "*f() { return 1; }"] {
             let after = format!("export class A {{ {member} }}");

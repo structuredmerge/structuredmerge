@@ -454,7 +454,7 @@ impl<'a> Walker<'a> {
         });
         let parameters = self.field(node, "parameters");
         let body = self.field(node, "body");
-        let signature = self.signature_for(parameters);
+        let mut signature = self.signature_for(parameters);
         let record = SymbolRecord {
             id: id.clone(),
             name: name.clone(),
@@ -462,11 +462,12 @@ impl<'a> Walker<'a> {
             owner: scope.clone().unwrap_or_default(),
             singleton,
             signature: signature.canonical(),
+            body_fingerprint: self.callable_fingerprint(parameters, body, &mut signature),
             parameters: Some(signature),
-            body_fingerprint: self.callable_fingerprint(parameters, body),
             exported,
             file: self.file.to_string(),
             line: Self::line(node),
+            compatible_signatures: vec![],
             alias_of: None,
         };
         if copy {
@@ -538,43 +539,69 @@ impl<'a> Walker<'a> {
         signature
     }
 
-    fn callable_fingerprint(&self, parameters: Option<Node<'_>>, body: Option<Node<'_>>) -> String {
+    fn callable_fingerprint(
+        &self,
+        parameters: Option<Node<'_>>,
+        body: Option<Node<'_>>,
+        signature: &mut CallableSignature,
+    ) -> String {
         let mut parts = vec![
             body.map_or_else(|| "empty".to_string(), |b| self.index.canonical_ast_fingerprint(b)),
         ];
         if let Some(parameters) = parameters {
-            let names: HashSet<_> = body
+            let mut names: HashSet<_> = body
                 .into_iter()
                 .flat_map(|b| std::iter::once(b).chain(self.index.descendants(b)))
                 .filter(|n| n.kind == "identifier")
                 .map(Self::text)
                 .collect();
-            // Keywords bind by name, so their order is not part of the contract.
-            let mut keyword_defaults = vec![];
-            // Positional parameters bind by position: record where each name
-            // the body mentions sits, so swapping two parameters is a change.
+            for parameter in self.named_children(parameters) {
+                if let Some(value) = self.field(parameter, "value") {
+                    names.extend(
+                        std::iter::once(value)
+                            .chain(self.index.descendants(value))
+                            .filter(|n| n.kind == "identifier")
+                            .map(Self::text),
+                    );
+                }
+            }
             let mut bindings = vec![];
             let mut position = 0;
-            for parameter in self.named_children(parameters) {
-                let value = self.field(parameter, "value");
+            let mut optional = 0;
+            for (order, parameter) in self.named_children(parameters).into_iter().enumerate() {
                 let name = Self::text(self.field(parameter, "name").unwrap_or(parameter));
-                match parameter.kind.as_str() {
-                    // A default only matters when the body mentions its parameter.
-                    "keyword_parameter" => {
-                        if let Some(value) = value.filter(|_| names.contains(name)) {
-                            let default = self.index.canonical_ast_fingerprint(value);
-                            keyword_defaults.push(format!("{name}={default}"));
-                        }
+                if let Some(value) = self.field(parameter, "value") {
+                    let key = if parameter.kind == "keyword_parameter" {
+                        name.to_string()
+                    } else {
+                        let slot = optional;
+                        optional += 1;
+                        slot.to_string()
+                    };
+                    let inert = matches!(
+                        value.kind.as_str(),
+                        "integer" | "float" | "true" | "false" | "nil" | "simple_symbol"
+                    ) || (value.kind == "string"
+                        && !self
+                            .index
+                            .descendants(value)
+                            .iter()
+                            .any(|n| n.kind == "interpolation"));
+                    if !inert || names.contains(name) {
+                        let fp = self.index.canonical_ast_fingerprint(value);
+                        signature
+                            .defaults
+                            .insert(key, if inert { fp } else { format!("{order}:{fp}") });
                     }
+                }
+                match parameter.kind.as_str() {
+                    "block_parameter" if names.contains(name) => bindings.push(format!("&{name}")),
                     "destructured_parameter" => {
                         let shape = self.index.canonical_ast_fingerprint(parameter);
                         bindings.push(format!("{position}:{shape}"));
                         position += 1;
                     }
                     "identifier" | "optional_parameter" | "splat_parameter" => {
-                        if let Some(value) = value.filter(|_| names.contains(name)) {
-                            parts.push(format!("={}", self.index.canonical_ast_fingerprint(value)));
-                        }
                         if names.contains(name) {
                             bindings.push(format!("{position}:{name}"));
                         }
@@ -583,8 +610,7 @@ impl<'a> Walker<'a> {
                     _ => {}
                 }
             }
-            keyword_defaults.sort();
-            parts.extend(keyword_defaults);
+
             parts.extend(bindings);
         }
         parts.join(":")
@@ -818,6 +844,7 @@ impl<'a> Walker<'a> {
             exported,
             file: self.file.to_string(),
             line: Self::line(node),
+            compatible_signatures: vec![],
             alias_of,
         });
         id
@@ -904,8 +931,8 @@ impl<'a> Walker<'a> {
             Some(block) => {
                 let parameters = self.field(block, "parameters");
                 let inner_body = self.field(block, "body");
-                let signature = self.signature_for(parameters);
-                let fingerprint = self.callable_fingerprint(parameters, inner_body);
+                let mut signature = self.signature_for(parameters);
+                let fingerprint = self.callable_fingerprint(parameters, inner_body, &mut signature);
                 self.add_symbol(
                     node,
                     ctx,
@@ -1276,6 +1303,7 @@ impl<'a> Walker<'a> {
         }
         let shape = self.shape(&args);
         let at = self.record_plain_call(node, &name, receiver, shape, ctx);
+        self.calls[at].bypass_visibility = matches!(method, "send" | "__send__");
         if let Some(kind) = dynamic {
             self.escape(kind, node, ctx.owner.clone(), ctx.scope.clone(), Some(at));
         }

@@ -243,7 +243,13 @@ impl<'a> Walker<'a, '_> {
             .find(|c| c.kind == "function_modifiers")
             .map(|m| format!("{} ", Self::text(m)))
             .unwrap_or_default();
-        (format!("{modifiers}{generics}({}){returns}", types.join(", ")), has_self)
+        let constraints = self
+            .children(node)
+            .into_iter()
+            .find(|n| n.kind == "where_clause")
+            .map(|n| format!(" {}", Self::text(n)))
+            .unwrap_or_default();
+        (format!("{modifiers}{generics}({}){returns}{constraints}", types.join(", ")), has_self)
     }
 
     fn visit_function(&mut self, node: Node<'_>, ctx: &mut Ctx) {
@@ -268,6 +274,7 @@ impl<'a> Walker<'a, '_> {
             exported: ctx.in_trait || self.exported(node),
             file: self.file.to_string(),
             line: node.span.start_point.row + 1,
+            compatible_signatures: vec![],
             alias_of: None,
         });
         let mut inner = Ctx { owner: Some(id), locals: HashMap::new(), ..ctx.clone() };

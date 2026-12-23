@@ -39,12 +39,12 @@ pub fn positional_body_fingerprint(
         let field = |name: &str| {
             index.children(param).into_iter().find(|n| n.field_name.as_deref() == Some(name))
         };
-        // A parameter the body never mentions cannot change what it does.
-        let Some(pattern) = field("pattern").filter(|p| names.contains(p.source_fragment.as_str()))
-        else {
-            continue;
-        };
-        result.push_str(&format!(":{i}:{}", pattern.source_fragment));
+        if let Some(pattern) =
+            field("pattern").filter(|p| names.contains(p.source_fragment.as_str()))
+        {
+            result.push_str(&format!(":{i}:{}", pattern.source_fragment));
+        }
+        // A default may have side effects even when its binding is unused.
         if let Some(value) = field("value") {
             result.push_str(&format!("={}", index.canonical_ast_fingerprint(value)));
         }
@@ -70,11 +70,54 @@ pub struct CallableSignature {
     pub keyword_rest: bool,
     #[serde(default)]
     pub reject_keywords: bool,
+    /// Numeric keys are optional positional slots. Other keys are keyword names.
+    #[serde(default)]
+    pub defaults: BTreeMap<String, String>,
 }
 
 impl CallableSignature {
     pub fn arity(required: usize, optional: usize) -> Self {
         Self { required, optional, ..Self::default() }
+    }
+
+    fn evaluated_defaults(&self, call: Option<&CallShape>) -> BTreeMap<&str, &str> {
+        self.defaults
+            .iter()
+            .filter(|(key, _)| {
+                let Some(call) = call else { return true };
+                if let Ok(slot) = key.parse::<usize>() {
+                    let hash = !call.keywords.is_empty()
+                        && self.required_keywords.is_empty()
+                        && self.optional_keywords.is_empty()
+                        && !self.keyword_rest;
+                    call.positional + usize::from(hash) <= self.required + slot
+                } else {
+                    !call.keywords.contains(key)
+                }
+            })
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect()
+    }
+
+    fn captures(&self, call: Option<&CallShape>) -> Vec<String> {
+        if !self.keyword_rest {
+            return vec![];
+        }
+        let Some(call) = call else {
+            return [self.required_keywords.clone(), self.optional_keywords.clone()].concat();
+        };
+        call.keywords
+            .iter()
+            .filter(|key| {
+                !self.required_keywords.contains(key) && !self.optional_keywords.contains(key)
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn same_bindings(&self, other: &Self, call: Option<&CallShape>) -> bool {
+        self.evaluated_defaults(call) == other.evaluated_defaults(call)
+            && self.captures(call) == other.captures(call)
     }
 
     pub fn accepts(&self, call: &CallShape) -> bool {
@@ -140,6 +183,9 @@ pub struct SymbolRecord {
     pub owner: String,
     pub singleton: bool,
     pub signature: String,
+    /// Earlier signatures still accepted after adding trailing optional arguments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compatible_signatures: Vec<String>,
     pub parameters: Option<CallableSignature>,
     pub body_fingerprint: String,
     pub exported: bool,
@@ -224,6 +270,8 @@ pub struct CallSite {
     pub self_singleton: bool,
     #[serde(skip)]
     pub in_block: bool,
+    #[serde(skip)]
+    pub bypass_visibility: bool,
 }
 
 /// A construct the static model cannot follow. `call` carries the receiver of
@@ -894,7 +942,14 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
                 ChangeKind::VisibilityRestricted
             }
             Some(current) if prior.signature != current.signature => ChangeKind::SignatureChanged,
-            Some(current) if prior.body_fingerprint != current.body_fingerprint => {
+            Some(current)
+                if prior.body_fingerprint != current.body_fingerprint
+                    || prior
+                        .parameters
+                        .as_ref()
+                        .zip(current.parameters.as_ref())
+                        .is_some_and(|(a, b)| a.defaults != b.defaults) =>
+            {
                 ChangeKind::BodyChanged
             }
             Some(_) => continue,
@@ -944,10 +999,16 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
         };
         let was = old_targets.get(owner).unwrap_or(&none);
         let now = new_targets.get(owner).unwrap_or(&none);
-        if state.changes.contains_key(owner) {
-            continue;
-        }
         if let Some(moved) = was.symmetric_difference(now).next() {
+            if let Some(direct) = state.changes.get_mut(owner) {
+                if matches!(
+                    direct.kind,
+                    ChangeKind::SignatureChanged | ChangeKind::VisibilityRestricted
+                ) {
+                    direct.via = Some(moved.clone());
+                }
+                continue;
+            }
             let kind = ChangeKind::TransitiveBodyChanged;
             state
                 .changes
@@ -1073,12 +1134,13 @@ fn classify(
     match found.kind {
         // A call that falls back to another dependency symbol is a redirect.
         ChangeKind::Removed => Some(found.clone()),
-        ChangeKind::SignatureChanged => {
+        ChangeKind::SignatureChanged | ChangeKind::BodyChanged => {
             let current = &new.effective[&entry.record.id];
             compare_arity(call, prior, current, found.clone(), old.conv, state)
         }
         ChangeKind::VisibilityRestricted => {
-            let internal = call.dispatch == Dispatch::Super
+            let internal = call.bypass_visibility
+                || call.dispatch == Dispatch::Super
                 || (old.conv.arity_model && call.receiver_kind == ReceiverKind::Current);
             if !internal {
                 return Some(found.clone());
@@ -1086,7 +1148,7 @@ fn classify(
             let current = &new.effective[&entry.record.id];
             compare_arity(call, prior, current, found.clone(), old.conv, state)
         }
-        ChangeKind::BodyChanged | ChangeKind::TransitiveBodyChanged => Some(found.clone()),
+        ChangeKind::TransitiveBodyChanged => Some(found.clone()),
     }
 }
 
@@ -1099,9 +1161,17 @@ fn compare_arity(
     state: &mut State,
 ) -> Option<SymbolChange> {
     // `via` on a direct change means something it calls changed too.
-    let same_body = prior.body_fingerprint == current.body_fingerprint && found.via.is_none();
+    let same_body = prior.body_fingerprint == current.body_fingerprint
+        && found.via.is_none()
+        && prior
+            .parameters
+            .as_ref()
+            .zip(current.parameters.as_ref())
+            .is_none_or(|(a, b)| a.same_bindings(b, call.arguments.as_ref()));
     let body_change = || SymbolChange { kind: ChangeKind::BodyChanged, ..found.clone() };
-    if prior.signature == current.signature {
+    if prior.signature == current.signature
+        || current.compatible_signatures.contains(&prior.signature)
+    {
         return (!same_body).then(body_change);
     }
     let breaking = SymbolChange { kind: ChangeKind::SignatureChanged, ..found.clone() };
@@ -1172,6 +1242,7 @@ fn match_redirect(
         Some(prior)
             if prior.exported
                 && !target.exported
+                && !call.bypass_visibility
                 && call.dispatch == Dispatch::Method
                 && call.receiver_kind != ReceiverKind::Current
                 && target.name != "initialize" =>
@@ -1212,6 +1283,9 @@ fn unaffected_caller(callee: &str, caller: &str, old: &World, new: &World, state
     else {
         return false;
     };
+    if current.compatible_signatures.contains(&prior.signature) {
+        return prior.body_fingerprint == current.body_fingerprint;
+    }
     let (Some(before), Some(after)) = (&prior.parameters, &current.parameters) else {
         return false;
     };
@@ -1223,9 +1297,11 @@ fn unaffected_caller(callee: &str, caller: &str, old: &World, new: &World, state
         // An alias is the same callable: its own diff already shows the signature.
         None => state.aliases.contains(&edge),
         Some(calls) => calls.iter().all(|call| {
-            call.arguments
-                .as_ref()
-                .is_some_and(|shape| before.accepts(shape) && after.accepts(shape))
+            call.arguments.as_ref().is_some_and(|shape| {
+                before.accepts(shape)
+                    && after.accepts(shape)
+                    && before.same_bindings(after, Some(shape))
+            })
         }),
     }
 }
@@ -1269,9 +1345,38 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
     let mut unresolved: Vec<(String, Vec<&CallSite>)> = Vec::new();
     for call in consumer.iter().flat_map(|facts| &facts.calls) {
         let resolution = old.resolve(call);
+        let next_resolution = new.resolve(call);
+        // A mixin or parent may disappear from the lookup chain while its
+        // declaration survives. Only this particular receiver lost the method.
+        if let Some(entry) = &resolution.entry
+            && entry.dependency
+            && next_resolution.entry.is_none()
+            && new.effective.contains_key(&entry.record.id)
+        {
+            state.affected.push(AffectedCall {
+                call: call.clone(),
+                change: change(&entry.record, None, ChangeKind::Removed, None),
+                matched_by: "dispatch".into(),
+            });
+            continue;
+        }
+        if old.conv.arity_model
+            && resolution.entry.is_none()
+            && matches!(call.name.as_str(), "is_a?" | "kind_of?" | "ancestors" | "superclass")
+            && let Some(scope) = &resolution.scope
+            && old.ancestors(scope) != new.ancestors(scope)
+            && let Some(record) = old.effective.get(scope)
+        {
+            state.affected.push(AffectedCall {
+                call: call.clone(),
+                change: change(record, new.effective.get(scope), ChangeKind::BodyChanged, None),
+                matched_by: "ancestry".into(),
+            });
+            continue;
+        }
         // The call resolves to a different dependency symbol after the upgrade:
         // an added override or mixin replaces an unchanged inherited callable.
-        if let Some(next) = new.resolve(call).entry
+        if let Some(next) = next_resolution.entry
             && next.dependency
             && resolution.entry.as_ref().is_none_or(|e| e.record.id != next.record.id)
             && (resolution.entry.is_some()
@@ -1502,6 +1607,7 @@ mod tests {
             exported: true,
             file: "dep.rb".into(),
             line: 1,
+            compatible_signatures: vec![],
             alias_of: None,
         }
     }
@@ -1556,6 +1662,7 @@ mod tests {
             optional_keywords: vec!["c".into()],
             keyword_rest: true,
             reject_keywords: false,
+            defaults: BTreeMap::new(),
         };
         assert_eq!(full.canonical(), "(_, _, _=?, *, a:, b:, c:?, **)");
         assert_eq!(signature(0, 0).canonical(), "()");

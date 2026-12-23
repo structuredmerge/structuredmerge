@@ -244,7 +244,8 @@ impl<'a> Walker<'a, '_> {
     }
 
     /// Parameter and return types without parameter names.
-    fn signature(&self, node: Node<'_>) -> String {
+    fn signature(&self, node: Node<'_>, prefix: &str) -> (String, Vec<String>) {
+        let mut trailing = 0;
         let mut types = Vec::new();
         if let Some(parameters) = self.field(node, "parameters") {
             for parameter in self.children(parameters).into_iter().filter(|p| p.named) {
@@ -259,6 +260,7 @@ impl<'a> Walker<'a, '_> {
                     .is_some_and(|pattern| pattern.kind == "rest_pattern");
                 let optional = parameter.kind == "optional_parameter"
                     || self.field(parameter, "value").is_some();
+                trailing = if optional { trailing + 1 } else { 0 };
                 types.push(format!(
                     "{}{annotation}{}",
                     if rest { "..." } else { "" },
@@ -270,7 +272,10 @@ impl<'a> Walker<'a, '_> {
         }
         let generics = self.field(node, "type_parameters").map(Self::text).unwrap_or_default();
         let returns = self.field(node, "return_type").map(Self::text).unwrap_or_default();
-        format!("{generics}({}){returns}", types.join(", "))
+        let render =
+            |count: usize| format!("{prefix}{generics}({}){returns}", types[..count].join(", "));
+        let compatible = (types.len() - trailing..types.len()).map(render).collect();
+        (render(types.len()), compatible)
     }
 
     fn visit_callable(&mut self, node: Node<'_>, name: &str, ctx: &mut Ctx) {
@@ -287,21 +292,20 @@ impl<'a> Walker<'a, '_> {
             None => name.to_string(),
         };
         let body = self.field(node, "body");
+        let prefix: String = modifiers
+            .iter()
+            .filter(|m| matches!(m.as_str(), "static" | "async" | "get" | "set" | "*"))
+            .map(|m| format!("{m} "))
+            .collect();
+        let (signature, compatible_signatures) = self.signature(node, &prefix);
         self.facts.symbols.push(SymbolRecord {
             id: id.clone(),
             name: name.to_string(),
             kind: node.kind.clone(),
             owner: ctx.class.clone().unwrap_or_default(),
             singleton: is_static,
-            signature: {
-                // Modifiers that change how the member is called or what it returns.
-                let prefix: String = modifiers
-                    .iter()
-                    .filter(|m| matches!(m.as_str(), "static" | "async" | "get" | "set" | "*"))
-                    .map(|m| format!("{m} "))
-                    .collect();
-                format!("{prefix}{}", self.signature(node))
-            },
+            signature,
+            compatible_signatures,
             parameters: None,
             body_fingerprint: ast_merge::impact::positional_body_fingerprint(
                 self.index,

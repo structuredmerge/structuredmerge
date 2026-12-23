@@ -198,13 +198,19 @@ the tool does not guess. It reads no type signatures and does not run code.
 
 A call that resolves to a different symbol after the upgrade (an added
 override, mixin or shadowing constant) is reported with `matched_by: "dispatch"`
-and the symbol it `replaces`. A changed default, or an added parameter, counts
-only when the body mentions that parameter.
+and the symbol it `replaces`. The analyzer compares defaults for omitted
+arguments, tracks keywords captured by `**options` and distinguishes literal
+`send` from `public_send` when visibility changes.
+
+Both CLI test suites read `conformance/impact-v1/ruby_cases.json` from a sibling
+`../fixtures` checkout of [structuredmerge-fixtures](https://github.com/structuredmerge/structuredmerge-fixtures).
+The CLI itself does not need that checkout.
 
 Rust and TypeScript support is syntactic. It has no type inference, no trait or
 overload resolution, no `use`/`import` resolution, and no macro expansion. Calls
 match by path and name, receivers are typed only from an obvious constructor on
-the same local, and any signature change at a matched call is BREAKING. Treat a
+the same local. TypeScript allows trailing optional parameters to be added.
+Other signature changes at matched calls are classified as BREAKING. Treat a
 SAFE result there as weaker than a Ruby one.
 
 Run the consumer's tests before upgrading.
