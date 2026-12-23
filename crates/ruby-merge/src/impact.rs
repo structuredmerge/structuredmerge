@@ -2012,8 +2012,9 @@ mod tests {
         assert!(has("name", ReceiverKind::Unknown, None));
         assert!(has("to_a", ReceiverKind::Unknown, None));
         assert!(has("==", ReceiverKind::Unknown, None));
-        assert!(has("-@", ReceiverKind::New, Some("Dep")));
-        assert!(has("call", ReceiverKind::New, Some("Dep")));
+        // `total += 1` rebinds the local, so its type is no longer known.
+        assert!(has("-@", ReceiverKind::Unknown, None));
+        assert!(has("call", ReceiverKind::Unknown, None));
     }
 
     #[test]
