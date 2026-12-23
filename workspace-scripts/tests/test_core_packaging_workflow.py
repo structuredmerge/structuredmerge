@@ -264,15 +264,15 @@ class CorePackagingWorkflowTest(unittest.TestCase):
         matrix = job["strategy"]["matrix"]["include"]
         # EOL Ruby (3.2) is deliberately unsupported: rb-sys cannot bind its
         # headers and nothing ever validated the claim. Only supported,
-        # tested rubies appear in the matrix.
-        assert len(matrix) == 4
+        # tested rubies appear in the matrix. macOS runs via manual macos.yml.
+        assert len(matrix) == 3
         assert {row["ruby"] for row in matrix} == {"4.0"}
         assert {row["platform"] for row in matrix} == {
             "x86_64-linux",
             "aarch64-linux",
-            "arm64-darwin",
             "x64-mingw-ucrt",
         }
+        assert all(not row["runner"].startswith("macos") for row in matrix)
         assert not job["strategy"]["fail-fast"]
         assert job["runs-on"] == "${{ matrix.runner }}"
         ruby = next(
@@ -296,14 +296,14 @@ class CorePackagingWorkflowTest(unittest.TestCase):
     def test_python_installed_matrix_covers_planned_architectures(self):
         job = self.jobs["typed-core-python-artifact"]
         matrix = job["strategy"]["matrix"]["include"]
-        assert len(matrix) == 6
+        assert len(matrix) == 5
         assert {row["platform"] for row in matrix} == {
             "linux-x64",
             "linux-arm64",
-            "macos-arm64",
             "windows-x64",
             "windows-arm64",
         }
+        assert all(not row["runner"].startswith("macos") for row in matrix)
         assert {row["python"] for row in matrix} == {"3.11", "3.14"}
         assert job["runs-on"] == "${{ matrix.runner }}"
         assert not job["strategy"]["fail-fast"]
@@ -318,3 +318,29 @@ class CorePackagingWorkflowTest(unittest.TestCase):
             gate["run"]
             == "python workspace-scripts/check_core_python_artifact.py tmp/core-wheels"
         )
+
+    def test_macos_artifact_checks_are_manual_only(self):
+        result = subprocess.run(
+            [
+                "ruby",
+                "-ryaml",
+                "-rjson",
+                "-e",
+                "puts JSON.generate(YAML.load_file(ARGV.fetch(0)))",
+                str(self.root / ".github/workflows/macos.yml"),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        workflow = json.loads(result.stdout)
+        triggers = workflow.get("on", workflow.get("true"))
+        assert list(triggers.keys()) == ["workflow_dispatch"]
+        jobs = workflow["jobs"]
+        assert set(jobs.keys()) == {
+            "typed-core-python-artifact-macos",
+            "typed-core-ruby-artifact-macos",
+        }
+        for job in jobs.values():
+            assert job["runs-on"] == "macos-15"
