@@ -6,6 +6,20 @@
 
 ### Changed
 
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.5.1] - 2026-12-23
+
+### Added
+
+### Changed
+
 - [kc] tree-sitter-language-pack-2-2-0-alef-1-0-0: Upgrade `tree-sitter-language-pack` to `2.2.0` (pinned `=2.2.0`, plus `packages/ruby/Gemfile.lock`) and `alef` to `1.0.0` (with the reviewed GitHub-published checksum), regenerating bindings, docs, e2e suites, and test apps, and recording the Python API baseline for Alef 1.0.0's internal `_alef_to_bytes` helper.
 - [kc] macos-manual-only-ci: Move `macos-15` Python and Ruby artifact checks out of `.github/workflows/current.yml` into a manual-only (`workflow_dispatch`) `.github/workflows/macos.yml` workflow so GitHub macOS runner starvation does not stall pushes to `main` or PRs. Release builds in `publish.yml` still build macOS artifacts.
 

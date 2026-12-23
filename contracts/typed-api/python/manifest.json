@@ -1,9 +1,9 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "python",
-  "review_reason": "alef 1.0.0: add internal _alef_to_bytes helper in api.py; public API unchanged",
+  "review_reason": "0.5.1 version bump; no further API changes",
   "files": {
-    "structuredmerge_core/__init__.py": "f74d091bfbed946bebc4a829a5b53cd0e0905d4f033be942689648a09f4a888e",
+    "structuredmerge_core/__init__.py": "b976cc6608923f15d8303e8bfc7178e7432699b756dc9ab0652a1ea02a350e28",
     "structuredmerge_core/_native.pyi": "cec34fe0544946e2b4abd2255028fb3cf5e567e5b59dfa7ca986fe90cb0e5612",
     "structuredmerge_core/api.py": "4e64eb5485ffe476d54123521fb659939b6cd7e687fb5da4454825eb36121411",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
