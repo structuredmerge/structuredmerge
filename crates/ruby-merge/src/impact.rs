@@ -1288,6 +1288,22 @@ impl<'a> Walker<'a> {
         let mut args = self.arguments(node);
         let mut dynamic = None;
         let first_literal = args.first().and_then(|arg| self.literal(arg));
+        if method == "const_get"
+            && args.len() == 1
+            && let Some(owner) = receiver.filter(|r| self.is_constant(r))
+            && let Some(key) =
+                first_literal.as_deref().filter(|k| k.starts_with(char::is_uppercase))
+        {
+            let path = format!("{}::{key}", Self::text(owner));
+            let mut call = self.call_site(node, ctx);
+            call.name = key.to_owned();
+            call.target = Some(path.trim_start_matches("::").to_owned());
+            call.dispatch = Dispatch::Constant;
+            call.receiver_kind = ReceiverKind::Const;
+            call.receiver_path = Some(path);
+            self.calls.push(call);
+            // Keep the method call too: a class can override const_get.
+        }
         if SEND_METHODS.contains(&method) {
             match first_literal {
                 Some(literal) => {

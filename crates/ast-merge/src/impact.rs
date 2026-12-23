@@ -649,35 +649,40 @@ impl World {
             || self.symbols.get(id).is_some_and(|entry| entry.record.kind == "constant")
     }
 
-    fn dependency_scope_ids(&self) -> Vec<&String> {
-        self.scopes.iter().filter(|(_, scope)| scope.dependency).map(|(id, _)| id).collect()
-    }
-
-    fn extends(&self, id: &str) -> Vec<String> {
-        self.scopes
-            .get(id)
-            .into_iter()
-            .flat_map(|scope| &scope.extends)
-            .map(|(path, nesting)| self.resolve_const(path, nesting))
-            .collect()
-    }
-
-    /// The ancestor chain plus extended modules: everything `id` is a kind of.
+    /// Include modules extended by a superclass, whose singleton methods
+    /// are also visible on its descendants.
     fn lineage(&self, id: &str) -> Vec<String> {
         let mut list = self.ancestors(id);
-        list.extend(self.extends(id));
+        let mut current = Some(id.to_owned());
+        let mut seen = HashSet::new();
+        while let Some(owner) = current {
+            if !seen.insert(owner.clone()) {
+                break;
+            }
+            let Some(scope) = self.scopes.get(&owner) else {
+                break;
+            };
+            for (path, nesting) in &scope.extends {
+                list.extend(self.ancestors(&self.resolve_const(path, nesting)));
+            }
+            current =
+                scope.superclasses.last().map(|(path, nesting)| self.resolve_const(path, nesting));
+        }
         list
     }
 
-    /// Names and visibility of every modelled callable and constant `id` has.
-    fn member_table(&self, id: &str) -> BTreeSet<(bool, String, bool)> {
-        let lineage = self.lineage(id);
-        self.symbols
-            .values()
-            .map(|entry| &entry.record)
-            .filter(|record| lineage.contains(&record.owner))
-            .map(|record| (record.singleton, record.name.clone(), record.exported))
-            .collect()
+    /// Preserve defining owners for queries such as instance_methods(false).
+    /// Index once per world instead of scanning every symbol for every class.
+    fn members_by_owner(&self) -> HashMap<&str, BTreeSet<(&str, bool)>> {
+        let mut members = HashMap::new();
+        for entry in self.symbols.values() {
+            let record = &entry.record;
+            members
+                .entry(record.owner.as_str())
+                .or_insert_with(BTreeSet::new)
+                .insert((record.id.as_str(), record.exported));
+        }
+        members
     }
 
     /// Constant lookup as Ruby does it: lexical scopes first, then the
@@ -685,7 +690,7 @@ impl World {
     /// `::` segment.
     fn lookup_const(&self, path: &str, nesting: &[String]) -> String {
         let id = self.resolve_const(path, nesting);
-        if !self.conv.arity_model || self.known_const(&id) || path.starts_with("::") {
+        if !self.conv.arity_model {
             return id;
         }
         let inherited = |scope: &str, name: &str| {
@@ -694,7 +699,9 @@ impl World {
                 .map(|ancestor| format!("{ancestor}::{name}"))
                 .find(|candidate| self.known_const(candidate))
         };
-        let mut segments = path.split("::");
+        // Leading :: anchors only the first component at the root.
+        let nesting = if path.starts_with("::") { &[][..] } else { nesting };
+        let mut segments = path.trim_start_matches("::").split("::");
         let head = segments.next().unwrap_or_default();
         let lexical = nesting
             .iter()
@@ -702,8 +709,8 @@ impl World {
             .map(|namespace| format!("{namespace}::{head}"))
             .find(|candidate| self.known_const(candidate));
         let start = lexical
-            .or_else(|| self.known_const(head).then(|| head.to_string()))
-            .or_else(|| nesting.last().and_then(|scope| inherited(scope, head)));
+            .or_else(|| nesting.last().and_then(|scope| inherited(scope, head)))
+            .or_else(|| self.known_const(head).then(|| head.to_string()));
         let Some(mut current) = start else { return id };
         for name in segments {
             let direct = format!("{current}::{name}");
@@ -1003,15 +1010,16 @@ impl State {
         if !old.conv.arity_model {
             return;
         }
-        let current: HashSet<&String> = new.dependency_scope_ids().into_iter().collect();
-        for id in old.dependency_scope_ids() {
-            if !current.contains(id) {
+        let before = old.members_by_owner();
+        let after = new.members_by_owner();
+        for id in old.scopes.keys() {
+            if !new.scopes.contains_key(id) {
                 continue;
             }
-            if old.member_table(id) != new.member_table(id) {
+            let (was, now) = (old.lineage(id), new.lineage(id));
+            if was.iter().any(|owner| before.get(owner.as_str()) != after.get(owner.as_str())) {
                 self.retabled.insert(id.clone());
             }
-            let (was, now) = (old.lineage(id), new.lineage(id));
             if was == now {
                 continue;
             }
@@ -1038,7 +1046,10 @@ impl State {
             Dispatch::Constant => self.membership.contains_key(scope),
             Dispatch::Method
                 if unresolved
-                    && matches!(call.receiver_kind, ReceiverKind::Const | ReceiverKind::New) =>
+                    && matches!(
+                        call.receiver_kind,
+                        ReceiverKind::Const | ReceiverKind::New | ReceiverKind::Current
+                    ) =>
             {
                 let name = call.name.as_str();
                 if ANCESTRY_QUERIES.contains(&name) {
@@ -1550,7 +1561,9 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
                 change: SymbolChange {
                     name: observed.rsplit("::").next().unwrap_or_default().to_string(),
                     kind: ChangeKind::BodyChanged,
-                    file: record.map(|record| record.file.clone()).unwrap_or_default(),
+                    file: record
+                        .map(|record| record.file.clone())
+                        .unwrap_or_else(|| call.file.clone()),
                     before_signature: signature.clone(),
                     after_signature: signature,
                     via: state.membership.get(&observed).cloned(),
