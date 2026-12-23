@@ -4,7 +4,13 @@
 
 ### Added
 
+- Document every crate: each crate README now has a synopsis, configuration notes and a usage example, and READMEs were added for `ast-crispr`, `ast-merge-git`, `bash-merge`, `rbs-merge`, `smorg`, `structuredmerge-core-py` and `ingest_observation`. The READMEs are also the crate-level rustdoc, so their examples run as doctests and docs.rs has a front page.
+
 ### Changed
+
+- Reduce the root README to an inventory with short feature pointers that deep-link to the crate READMEs. The `smorg` command reference and the dependency impact analysis guide moved to `crates/smorg-rs/README.md`.
+- Move the `structuredmerge-core` implementation status notes from its README to `crates/structuredmerge-core/STATUS.md`.
+- `kettle-rusty` no longer renders "Compatible with Rust unknown." for a manifest without `rust-version`.
 
 ### Deprecated
 

@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 use std::{
     collections::HashMap,
     fmt, fs, io,
@@ -1179,8 +1180,8 @@ fn render_readme_style(
     sections.extend([
         format!("## 🌻 Synopsis\n\n{}", preserved.get("synopsis").cloned().unwrap_or_default()),
         format!(
-            "## 💡 Info you can shake a stick at\n\nCompatible with Rust {}.\n\n{}",
-            facts.cargo.rust_version.as_deref().unwrap_or("unknown"),
+            "## 💡 Info you can shake a stick at\n\n{}\n\n{}",
+            readme_rust_compatibility(facts.cargo.rust_version.as_deref()),
             readme_family_intro_and_backend_matrix()
         ),
         format!("## ✨ Installation\n\n```console\ncargo add {}\n```", facts.package.name),
@@ -1277,6 +1278,15 @@ fn readme_family_intro_and_backend_matrix() -> String {
         "</details>",
     ]
     .join("\n")
+}
+
+/// A manifest without `rust-version` declares no minimum, so the README must
+/// not print one.
+fn readme_rust_compatibility(rust_version: Option<&str>) -> String {
+    match rust_version {
+        Some(version) => format!("Compatible with Rust {version}."),
+        None => "Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.".to_string(),
+    }
 }
 
 fn default_readme_config(config: &mut ReadmeConfig) {

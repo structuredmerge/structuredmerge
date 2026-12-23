@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Conservative top-level declaration profile. LibCST supplies syntax only.
 use ast_merge::native_analysis::NativeOwnerAnalysis;
 use ast_merge::{SourcePreservingOwner, SourcePreservingOwnerDocument};

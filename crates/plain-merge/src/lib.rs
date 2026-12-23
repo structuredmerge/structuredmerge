@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 use ast_merge::{FamilyFeatureProfile, MergeResult, PolicyReference};
 use tree_haver::{AnalysisHandle, ParserAdapter, ParserRequest};
 

@@ -4,11 +4,36 @@
 
 ## 🌻 Synopsis
 
+`ast-merge` is the format-neutral core of StructuredMerge. It defines the
+result, diagnostic and conflict types every format crate returns, and it holds
+the merge machinery those crates share. You rarely call it for a merge
+yourself: pick a format crate, and read its results with the types defined here.
 
+What lives here:
+
+- **Result contracts.** `ParseResult<T>`, `MergeResult<T>`,
+  `ThreeWayMergeResult<T>`, `Diagnostic`, `MergeConflict` and
+  `ThreeWayMergeOutcome` (`Clean`, `Conflict`, `Error`).
+- **Shared merge engines.** `sequence_merge`, `owner_merge2`, `typed_merge`,
+  `declaration_merge`, `owner_diff` and `typed_diff` do matching, conflict
+  classification and source-preserving rendering for the language crates.
+- **Layout and comments.** `layout`, `comment`, `line_selection` and
+  `source_render` keep bytes outside the changed owners untouched.
+- **Providers.** `provider_registry` and `provider_selection` describe merge
+  providers and record why one was chosen.
+- **Templates and review.** Template tree planning and execution
+  (`plan_template_tree_execution`, `run_template_tree_execution`), token
+  resolution, review state and replay.
+- **Structural edits.** `structural_edit` backs
+  [`ast-crispr`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-crispr).
+- **Byte evidence.** `byte_evidence` proves which input bytes each output byte
+  came from. See [BYTE_EVIDENCE.md](https://github.com/structuredmerge/structuredmerge/blob/main/crates/ast-merge/BYTE_EVIDENCE.md).
+- **Impact analysis.** `impact` compares two versions of a dependency against a
+  consumer. It is the engine behind `smorg impact`; see below.
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +57,73 @@ cargo add ast-merge
 
 ## ⚙️ Configuration
 
-
+There is no global configuration. Behaviour is chosen per call through the
+format crate's dialect and backend arguments and, for template runs, a
+`TemplateTokenConfig` (`default_template_token_config()` gives the standard
+token delimiters).
 
 ## 🔧 Basic Usage
 
+Read a result from any format crate. This example uses
+[`json-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/json-merge),
+which is a separate crate:
 
+```rust,ignore
+use ast_merge::ThreeWayMergeOutcome;
+use json_merge::{JsonDialect, merge_json_three_way};
+
+let result = merge_json_three_way("{\"a\":1}\n", "{\"a\":2}\n", "{\"a\":3}\n", JsonDialect::Json);
+
+assert_eq!(result.outcome, ThreeWayMergeOutcome::Conflict);
+assert_eq!(result.conflicts[0].category, "modify_modify");
+assert_eq!(result.conflicts[0].path, "/a");
+```
+
+### Impact analysis
+
+`ast_merge::impact` answers one question without running any code: does this
+dependency upgrade change something my code calls?
+
+Language crates extract `FileFacts` (symbols, calls, scopes); this crate diffs
+them and classifies each call site. The verdict is `SAFE`, `BEHAVIORAL`,
+`BREAKING` or `UNKNOWN`.
+
+```rust,ignore
+use ast_merge::impact::{Verdict, analyze_impact};
+use ruby_merge::impact::extract_symbol_facts;
+
+let before = extract_symbol_facts(
+    "class Greeter\n  def greet(name)\n    \"hi #{name}\"\n  end\nend\n",
+    "lib/greeter.rb",
+);
+let after = extract_symbol_facts(
+    "class Greeter\n  def greet(name, mark)\n    \"hi #{name}#{mark}\"\n  end\nend\n",
+    "lib/greeter.rb",
+);
+let consumer = extract_symbol_facts("Greeter.new.greet(\"sam\")\n", "app.rb");
+
+let report = analyze_impact(&[before], &[after], &[consumer]);
+assert_eq!(report.verdict, Verdict::Breaking);
+```
+
+Each verdict maps to the exit status `smorg impact` uses:
+
+```rust
+use ast_merge::impact::Verdict;
+
+assert_eq!(Verdict::Safe.exit_code(), 0);
+assert_eq!(Verdict::Behavioral.exit_code(), 1);
+assert_eq!(Verdict::Breaking.exit_code(), 2);
+assert_eq!(Verdict::Unknown.exit_code(), 3);
+assert_eq!(Verdict::Breaking.as_str(), "BREAKING");
+```
+
+Extractors live in the language crates:
+[`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge#impact-facts),
+[`rust-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/rust-merge) and
+[`typescript-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/typescript-merge).
+The command-line entry point and the full description of the model are in the
+[`smorg` README](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#dependency-impact-analysis).
 
 ## 🤝 Contributing
 

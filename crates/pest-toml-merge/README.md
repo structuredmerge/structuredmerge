@@ -4,11 +4,21 @@
 
 ## 🌻 Synopsis
 
+`pest-toml-merge` is a TOML *provider*: it plugs a [Pest][pest] parser (using
+[`pest_grammars`][pest-grammars]) into the TOML family defined by
+[`structuredmerge-toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/toml-merge).
 
+Use it when you want TOML merging without tree-sitter grammars. Merge behaviour
+is the family's; only the parser differs. The crate registers its backend with
+[`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver)
+on first use.
+
+[pest]: https://pest.rs/
+[pest-grammars]: https://docs.rs/pest_grammars
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +42,30 @@ cargo add pest-toml-merge
 
 ## ⚙️ Configuration
 
-
+The backend id is `pest` (`pest_toml_merge::BACKEND_ID`). The last argument of
+`parse_toml` and `merge_toml` selects the backend: `None` means this crate's
+Pest backend. Asking for a backend this crate does not provide returns an error
+result instead of silently using another parser.
 
 ## 🔧 Basic Usage
 
+```rust
+use pest_toml_merge::{BACKEND_ID, merge_toml};
+use toml_merge::TomlDialect;
 
+assert_eq!(BACKEND_ID, "pest");
+
+let template = "[package]\nname = \"template\"\nedition = \"2024\"\n";
+let destination = "[package]\nname = \"mine\"\n";
+
+let result = merge_toml(template, destination, TomlDialect::Toml, None);
+
+assert!(result.ok);
+assert_eq!(
+    result.output.as_deref(),
+    Some("[package]\nname = \"mine\"\nedition = \"2024\"\n")
+);
+```
 
 ## 🤝 Contributing
 

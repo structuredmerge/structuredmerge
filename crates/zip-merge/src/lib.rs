@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 use std::collections::{BTreeSet, HashMap};
 
 use tree_haver::{

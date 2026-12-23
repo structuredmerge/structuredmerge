@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 use ast_merge::{
     ConformanceFamilyPlanContext, ConformanceFeatureProfileView, Diagnostic, DiagnosticCategory,
     DiagnosticSeverity, FamilyFeatureProfile, MergeConflict, MergeResult, ParseResult,
