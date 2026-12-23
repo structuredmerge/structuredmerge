@@ -4,7 +4,7 @@ module StructuredmergeCore
   # Version namespace for this gem.
   module Version
     # Current gem version.
-    VERSION = "0.5.1"
+    VERSION = "0.6.0"
   end
   # Current gem version exposed at the traditional constant location.
   # Traditional Constant Location

@@ -31,8 +31,8 @@ class PublishMacosHardeningTest(unittest.TestCase):
         cls.workflow = load_workflow()
         cls.macos = dict(macos_jobs(cls.workflow))
 
-    def test_the_release_still_builds_on_macos_for_wheels_and_cli_archives(self):
-        self.assertEqual(sorted(self.macos), ["build-python-wheels", "release-binaries"])
+    def test_the_release_does_not_block_on_macos_runners(self):
+        self.assertEqual(sorted(self.macos), [])
 
     def test_every_macos_job_removes_the_roots_before_any_other_step(self):
         for name, job in self.macos.items():

@@ -9,7 +9,6 @@ from pathlib import Path
 PLATFORMS = {
     "linux-x86_64": ("linux", "x86_64"),
     "linux-aarch64": ("linux", "aarch64"),
-    "macos-arm64": ("macos", "arm64"),
     "windows-x86_64": ("windows", "x86_64"),
     "windows-arm64": ("windows", "arm64"),
 }
@@ -49,11 +48,13 @@ def render_homebrew(version: str, assets: dict[str, dict[str, str]]) -> str:
         f'  version "{version}"',
         "",
     ]
-    lines.extend(["  on_macos do", "    if Hardware::CPU.arm?"])
-    macos_asset = assets["macos-arm64"]
-    macos_url = f"https://github.com/structuredmerge/structuredmerge/releases/download/v{version}/{macos_asset['name']}"
-    lines.extend([f'      url "{macos_url}"', f'      sha256 "{macos_asset["sha256"]}"'])
-    lines.extend(["    end", "  end", "  on_linux do", "    if Hardware::CPU.arm?"])
+    if "macos-arm64" in assets:
+        lines.extend(["  on_macos do", "    if Hardware::CPU.arm?"])
+        macos_asset = assets["macos-arm64"]
+        macos_url = f"https://github.com/structuredmerge/structuredmerge/releases/download/v{version}/{macos_asset['name']}"
+        lines.extend([f'      url "{macos_url}"', f'      sha256 "{macos_asset["sha256"]}"'])
+        lines.extend(["    end", "  end"])
+    lines.extend(["  on_linux do", "    if Hardware::CPU.arm?"])
     for platform in ("linux-aarch64", "linux-x86_64"):
         asset = assets[platform]
         url = f"https://github.com/structuredmerge/structuredmerge/releases/download/v{version}/{asset['name']}"
