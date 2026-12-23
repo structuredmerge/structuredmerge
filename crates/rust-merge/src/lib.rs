@@ -16,6 +16,7 @@ use tree_haver::{
 pub const PACKAGE_NAME: &str = "rust-merge";
 
 pub mod directional;
+pub mod impact;
 pub mod syn_parser;
 pub mod typed;
 pub use syn_parser::RustSynParserProvider;

@@ -14,6 +14,7 @@ use tree_haver::{
 pub const PACKAGE_NAME: &str = "typescript-merge";
 
 pub mod directional;
+pub mod impact;
 pub mod oxc_provider;
 pub mod typed;
 

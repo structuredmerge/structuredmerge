@@ -1,0 +1,692 @@
+//! Thin CLI shell for `smorg impact`.
+//!
+//! All parsing, canonical AST fingerprinting, symbol extraction, diffing,
+//! transitive callee propagation, and verdict classification live in the SM
+//! toolkit (`tree-haver`, `ast-merge::impact`, `ruby-merge::impact`,
+//! `rust-merge::impact`, `typescript-merge::impact`).
+
+use ast_merge::impact::{FileFacts, ImpactReport, analyze_impact};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug)]
+pub struct ImpactOptions {
+    pub before: PathBuf,
+    pub after: PathBuf,
+    pub consumer: PathBuf,
+    pub format: String,
+    pub lang: Option<String>,
+}
+
+pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> i32 {
+    let opts = match parse_args(args) {
+        Ok(Some(opts)) => opts,
+        Ok(None) => {
+            let _ = writeln!(
+                stdout,
+                "Usage: smorg impact --before PATH --after PATH --consumer PATH [--lang ruby|rust|typescript] [--json]"
+            );
+            return 0;
+        }
+        Err(msg) => {
+            let _ = writeln!(stderr, "smorg impact: {msg}");
+            return 4;
+        }
+    };
+
+    let before_facts = match collect_facts(&opts.before, opts.lang.as_deref()) {
+        Ok(f) => f,
+        Err(err) => {
+            let _ = writeln!(stderr, "smorg impact: failed reading --before: {err}");
+            return 4;
+        }
+    };
+    let after_facts = match collect_facts(&opts.after, opts.lang.as_deref()) {
+        Ok(f) => f,
+        Err(err) => {
+            let _ = writeln!(stderr, "smorg impact: failed reading --after: {err}");
+            return 4;
+        }
+    };
+    let consumer_facts = match collect_facts(&opts.consumer, opts.lang.as_deref()) {
+        Ok(f) => f,
+        Err(err) => {
+            let _ = writeln!(stderr, "smorg impact: failed reading --consumer: {err}");
+            return 4;
+        }
+    };
+
+    let report = analyze_impact(&before_facts, &after_facts, &consumer_facts);
+
+    if opts.format == "json" {
+        match serde_json::to_string_pretty(&report) {
+            Ok(json) => {
+                let _ = writeln!(stdout, "{json}");
+            }
+            Err(err) => {
+                let _ = writeln!(stderr, "smorg impact: failed serializing JSON: {err}");
+                return 4;
+            }
+        }
+    } else {
+        print_text_report(&report, stdout);
+    }
+
+    report.verdict.exit_code()
+}
+
+fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
+    let mut before: Option<PathBuf> = None;
+    let mut after: Option<PathBuf> = None;
+    let mut consumer: Option<PathBuf> = None;
+    let mut format = "text".to_string();
+    let mut lang: Option<String> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--before" | "--from" => {
+                i += 1;
+                before = Some(PathBuf::from(args.get(i).ok_or("--before requires a path")?));
+            }
+            "--after" | "--to" => {
+                i += 1;
+                after = Some(PathBuf::from(args.get(i).ok_or("--after requires a path")?));
+            }
+            "--consumer" => {
+                i += 1;
+                consumer = Some(PathBuf::from(args.get(i).ok_or("--consumer requires a path")?));
+            }
+            "--json" => format = "json".into(),
+            "--format" => {
+                i += 1;
+                format = args.get(i).ok_or("--format requires text|json")?.clone();
+            }
+            "--lang" => {
+                i += 1;
+                lang = Some(args.get(i).ok_or("--lang requires ruby|rust|typescript")?.clone());
+            }
+            other => return Err(format!("unknown argument: {other}")),
+        }
+        i += 1;
+    }
+
+    if !matches!(format.as_str(), "text" | "json") {
+        return Err("invalid format".into());
+    }
+    lang = match lang.as_deref() {
+        None | Some("auto") => None,
+        Some("ruby" | "rb") => Some("ruby".into()),
+        Some("rust" | "rs") => Some("rust".into()),
+        Some("typescript" | "ts" | "tsx" | "javascript" | "js" | "jsx") => {
+            Some("typescript".into())
+        }
+        Some(other) => return Err(format!("invalid language: {other}")),
+    };
+    Ok(Some(ImpactOptions {
+        before: before.ok_or("missing required --before <path>")?,
+        after: after.ok_or("missing required --after <path>")?,
+        consumer: consumer.ok_or("missing required --consumer <path>")?,
+        format,
+        lang,
+    }))
+}
+
+fn collect_facts(root: &Path, lang: Option<&str>) -> Result<Vec<FileFacts>, String> {
+    let mut files = Vec::new();
+    collect_files(root, true, &mut files)?;
+    files.sort();
+
+    let mut out = Vec::new();
+    for path in files {
+        // An explicitly named file is analyzed in the requested language whatever it is called.
+        let detected = detect_language(&path).or(lang.filter(|_| root.is_file()));
+        let Some(detected) = detected else { continue };
+        let family = if detected == "tsx" { "typescript" } else { detected };
+        if lang.is_some_and(|wanted| wanted != family) {
+            continue;
+        }
+        let bytes = fs::read(&path).map_err(|err| format!("{}: {err}", path.display()))?;
+        let source = String::from_utf8_lossy(&bytes);
+        let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().to_string();
+        let display_name = if relative.is_empty() {
+            path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+        } else {
+            relative
+        };
+
+        out.push(match detected {
+            "ruby" => ruby_merge::impact::extract_symbol_facts(&source, &display_name),
+            "rust" => rust_merge::impact::extract_symbol_facts(&source, &display_name),
+            "tsx" => typescript_merge::impact::extract_symbol_facts(&source, &display_name, true),
+            _ => typescript_merge::impact::extract_symbol_facts(&source, &display_name, false),
+        });
+    }
+    Ok(out)
+}
+
+/// Skipped at any depth.
+const IGNORED_DIRS: &[&str] = &[".git", "node_modules"];
+/// Skipped only directly under a scanned root, where they hold build output or
+/// third-party code rather than the project's own sources.
+const IGNORED_ROOT_DIRS: &[&str] = &["target", "vendor", "tmp"];
+
+fn collect_files(path: &Path, root: bool, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    if path.is_file() {
+        out.push(path.to_path_buf());
+        return Ok(());
+    }
+    if !path.is_dir() {
+        return Err(format!("path does not exist: {}", path.display()));
+    }
+    let entries = fs::read_dir(path).map_err(|err| format!("{}: {err}", path.display()))?;
+    for entry in entries {
+        let child = entry.map_err(|err| err.to_string())?.path();
+        if child.is_symlink() {
+            continue;
+        }
+        if child.is_dir() {
+            let name = child.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            if IGNORED_DIRS.contains(&name) || (root && IGNORED_ROOT_DIRS.contains(&name)) {
+                continue;
+            }
+            collect_files(&child, false, out)?;
+        } else if child.is_file() {
+            out.push(child);
+        }
+    }
+    Ok(())
+}
+
+fn detect_language(path: &Path) -> Option<&'static str> {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("rb" | "rake" | "gemspec" | "ru") => Some("ruby"),
+        Some("rs") => Some("rust"),
+        Some("ts" | "mts" | "cts" | "js" | "mjs" | "cjs") => Some("typescript"),
+        Some("tsx" | "jsx") => Some("tsx"),
+        _ => match path.file_name().and_then(|n| n.to_str()) {
+            Some("Rakefile" | "Gemfile") => Some("ruby"),
+            _ => None,
+        },
+    }
+}
+
+fn print_text_report(report: &ImpactReport, stdout: &mut dyn Write) {
+    let _ = writeln!(stdout, "Verdict: {}", report.verdict.as_str());
+    let _ = writeln!(stdout, "{}", report.summary);
+    for issue in &report.uncertainties {
+        let _ = writeln!(stdout, "  - {issue}");
+    }
+    if !report.affected_calls.is_empty() {
+        let _ = writeln!(stdout, "\nAffected call sites:");
+        for a in &report.affected_calls {
+            let mut via =
+                a.change.via.as_deref().map(|v| format!(" (via {v})")).unwrap_or_default();
+            if let Some(replaced) = &a.change.replaces {
+                via.push_str(&format!(" (replaces {replaced})"));
+            }
+            let _ = writeln!(
+                stdout,
+                "  - {}:{} calls {} -> {} on {}{via} [{}]",
+                a.call.file,
+                a.call.line,
+                a.call.name,
+                a.change.kind.as_str(),
+                a.change.symbol_id,
+                a.matched_by
+            );
+        }
+    }
+    if !report.dynamic_escapes.is_empty() {
+        let _ = writeln!(stdout, "\nDynamic escapes:");
+        for e in &report.dynamic_escapes {
+            let _ = writeln!(stdout, "  - {}:{} [{}] {}", e.file, e.line, e.kind, e.snippet);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ast_merge::impact::Verdict;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A scratch directory holding `before/`, `after/` and `consumer/` trees.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(files: &[(&str, &str)]) -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let root = std::env::temp_dir().join(format!(
+                "smorg-impact-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            for (path, content) in files {
+                let path = root.join(path);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, content).unwrap();
+            }
+            Self(root)
+        }
+
+        /// Run the command and return its exit status, stdout and stderr.
+        fn run(&self, extra: &[&str]) -> (i32, String, String) {
+            let mut args: Vec<String> = ["before", "after", "consumer"]
+                .iter()
+                .flat_map(|role| {
+                    [format!("--{role}"), self.0.join(role).to_string_lossy().to_string()]
+                })
+                .collect();
+            args.extend(extra.iter().map(|arg| arg.to_string()));
+            let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+            let status = run_impact(&args, &mut stdout, &mut stderr);
+            (status, String::from_utf8(stdout).unwrap(), String::from_utf8(stderr).unwrap())
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn analyze(language: &str, before: &str, after: &str, consumer: &str) -> ImpactReport {
+        let facts = |source: &str, file: &str| match language {
+            "rust" => [rust_merge::impact::extract_symbol_facts(source, file)],
+            "ruby" => [ruby_merge::impact::extract_symbol_facts(source, file)],
+            _ => [typescript_merge::impact::extract_symbol_facts(source, file, language == "tsx")],
+        };
+        analyze_impact(
+            &facts(before, "before"),
+            &facts(after, "after"),
+            &facts(consumer, "consumer"),
+        )
+    }
+
+    fn kinds(report: &ImpactReport) -> Vec<&'static str> {
+        let mut kinds: Vec<_> =
+            report.affected_calls.iter().map(|hit| hit.change.kind.as_str()).collect();
+        kinds.sort_unstable();
+        kinds
+    }
+
+    #[test]
+    fn ruby_impact_contract() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../fixtures/conformance/impact-v1/ruby_cases.json");
+        let source = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "checkout structuredmerge-fixtures beside this repository: {}: {e}",
+                path.display()
+            )
+        });
+        let cases: Vec<serde_json::Value> = serde_json::from_str(&source).unwrap();
+        let mut failures = vec![];
+        for case in &cases {
+            let text = |key: &str| case[key].as_str().unwrap();
+            let report = analyze("ruby", text("before"), text("after"), text("consumer"));
+            let expected_kinds: Option<Vec<&str>> = case["expected_kinds"]
+                .as_array()
+                .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect());
+            let coverage =
+                if report.uncertainties.is_empty() { "complete_within_model" } else { "partial" };
+            if case["expected"] != report.verdict.as_str()
+                || case["expected_count"]
+                    .as_u64()
+                    .is_some_and(|n| n as usize != report.affected_calls.len())
+                || expected_kinds.is_some_and(|expected| expected != kinds(&report))
+                || report.coverage != coverage
+            {
+                failures.push(format!(
+                    "{}: got {} {:?}, uncertainties {:?}",
+                    case["label"],
+                    report.verdict.as_str(),
+                    kinds(&report),
+                    report.uncertainties
+                ));
+            }
+        }
+        assert!(failures.is_empty(), "{} of {} failed: {failures:#?}", failures.len(), cases.len());
+    }
+
+    #[test]
+    fn json_report_has_the_shared_shape() {
+        let scratch = Scratch::new(&[
+            ("before/dep.rb", "class A; def self.f(a, b = 1, *r, k:, o: 2, **z); 1; end; end"),
+            ("after/dep.rb", "class A; def self.f(a, b = 1, *r, k:, o: 2, **z); 2; end; end"),
+            ("consumer/app.rb", "A.f(1, k: 2)\n"),
+        ]);
+        let (status, stdout, stderr) = scratch.run(&["--json"]);
+        assert_eq!((status, stderr.as_str()), (1, ""));
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        let hit = &report["affected_calls"][0];
+        assert_eq!(report["verdict"], "BEHAVIORAL");
+        assert_eq!(report["coverage"], "complete_within_model");
+        assert_eq!(hit["matched_by"], "direct");
+        assert_eq!(
+            hit["call"],
+            serde_json::json!({
+                "name": "f", "qualifier": "A", "file": "app.rb", "line": 1, "offset": 0,
+                "target": "A.f", "arguments": {"positional": 1, "keywords": ["k"]}
+            })
+        );
+        assert_eq!(
+            hit["change"],
+            serde_json::json!({
+                "symbol_id": "A.f", "name": "f", "kind": "body_changed", "file": "dep.rb",
+                "before_signature": "(_, _=?, *, k:, o:?, **)",
+                "after_signature": "(_, _=?, *, k:, o:?, **)", "via": null,
+                "replaces": null
+            })
+        );
+        // The top-level keys are emitted in the order `smorg-rb` uses.
+        let order = [
+            "verdict",
+            "summary",
+            "coverage",
+            "uncertainties",
+            "changed_symbols",
+            "affected_calls",
+            "dynamic_escapes",
+            "parse_errors",
+        ];
+        let positions: Vec<usize> = order
+            .iter()
+            .map(|key| stdout.find(&format!("\n  \"{key}\":")).unwrap_or_else(|| panic!("{key}")))
+            .collect();
+        assert!(positions.is_sorted(), "{stdout}");
+        assert_eq!(report.as_object().unwrap().len(), order.len());
+    }
+
+    #[test]
+    fn text_report_names_change_kinds_in_snake_case() {
+        let scratch = Scratch::new(&[
+            ("before/dep.rb", "class A; def self.f; 1; end; end"),
+            ("after/dep.rb", "class A; def self.f; 2; end; end"),
+            ("consumer/app.rb", "A.f\n"),
+        ]);
+        let (status, stdout, _) = scratch.run(&[]);
+        assert_eq!(status, 1);
+        assert!(stdout.contains("app.rb:1 calls f -> body_changed on A.f [direct]"), "{stdout}");
+    }
+
+    #[test]
+    fn scans_nested_vendor_and_non_rb_ruby_files_but_not_a_root_vendor() {
+        let scratch = Scratch::new(&[
+            ("before/lib/dep/vendor/x.rb", "class A; def self.f; 1; end; end"),
+            ("before/vendor/y.rb", "class B; def self.g; 1; end; end"),
+            ("after/lib/dep/vendor/x.rb", "class A; def self.f; 2; end; end"),
+            ("after/vendor/y.rb", "class B; end"),
+            ("consumer/Rakefile", "A.f\n"),
+            ("consumer/tasks/x.rake", "B.g\n"),
+        ]);
+        let (status, stdout, _) = scratch.run(&["--json"]);
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(status, 1);
+        assert_eq!(report["affected_calls"].as_array().unwrap().len(), 1);
+        assert_eq!(report["affected_calls"][0]["call"]["file"], "Rakefile");
+    }
+
+    #[test]
+    fn selects_one_language_from_a_mixed_tree() {
+        let files = [
+            ("before/dep.rb", "class A; def self.f; 1; end; end"),
+            ("before/dep.ts", "export function f(): number { return 1; }"),
+            ("after/dep.rb", "class A; def self.f; 1; end; end"),
+            ("after/dep.ts", "export function f(): number { return 2; }"),
+            ("consumer/app.rb", "A.f\n"),
+            ("consumer/app.ts", "f();\n"),
+        ];
+        assert_eq!(Scratch::new(&files).run(&["--lang", "ruby"]).0, 0);
+        assert_eq!(Scratch::new(&files).run(&["--lang", "ts"]).0, 1);
+        let (status, stdout, _) = Scratch::new(&files).run(&[]);
+        assert_eq!(status, 3);
+        assert!(stdout.contains("mixed languages"), "{stdout}");
+    }
+
+    #[test]
+    fn usage_and_input_errors_exit_4() {
+        let scratch = Scratch::new(&[("before/a.rb", "1"), ("after/a.rb", "1")]);
+        let (status, _, stderr) = scratch.run(&[]);
+        assert_eq!(status, 4);
+        assert!(stderr.contains("failed reading --consumer"), "{stderr}");
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        assert_eq!(run_impact(&["--bogus".into()], &mut stdout, &mut stderr), 4);
+        assert_eq!(run_impact(&["--help".into()], &mut stdout, &mut stderr), 0);
+        assert!(String::from_utf8(stdout).unwrap().starts_with("Usage: smorg impact"));
+    }
+
+    #[test]
+    fn unchanged_dependency_is_safe() {
+        let dep = "module Dep\n  def self.foo(m) = send(m)\nend\n";
+        let report = analyze("ruby", dep, dep, "Dep.foo(:x)\n");
+        assert_eq!(report.verdict, Verdict::Safe);
+        assert!(report.uncertainties.is_empty());
+    }
+
+    #[test]
+    fn modifiers_and_binding_positions() {
+        assert_eq!(
+            analyze(
+                "rust",
+                "pub fn f<T>(x:T) {}",
+                "pub fn f<T>(x:T) where T: Copy {}",
+                "fn main(){dep::f(String::new());}"
+            )
+            .verdict,
+            Verdict::Breaking
+        );
+        for modifier in ["pub(crate) fn", "pub async fn", "pub unsafe fn", "fn"] {
+            let after = format!("{modifier} f()->i32{{1}}");
+            assert_eq!(
+                analyze("rust", "pub fn f()->i32{1}", &after, "fn main(){let x:i32=dep::f();}")
+                    .verdict,
+                Verdict::Breaking,
+                "{modifier}"
+            );
+        }
+        for modifier in ["static", "async", "private"] {
+            let after = format!("export class A {{{modifier} f(){{return 1}}}}");
+            assert_eq!(
+                analyze(
+                    "typescript",
+                    "export class A {f(){return 1}}",
+                    &after,
+                    "const x:number=new A().f();"
+                )
+                .verdict,
+                Verdict::Breaking,
+                "{modifier}"
+            );
+        }
+        assert_eq!(
+            analyze(
+                "rust",
+                "pub fn f(x:i32,y:i32)->i32{x}",
+                "pub fn f(y:i32,x:i32)->i32{x}",
+                "fn main(){f(1,2);}"
+            )
+            .verdict,
+            Verdict::Behavioral
+        );
+        assert_eq!(
+            analyze(
+                "typescript",
+                "export function f(x:number,y:number){return x}",
+                "export function f(y:number,x:number){return x}",
+                "f(1,2);"
+            )
+            .verdict,
+            Verdict::Behavioral
+        );
+    }
+
+    #[test]
+    fn defaults_accessors_generators_and_trait_impls() {
+        let ts = |before: &str, after: &str, consumer: &str| {
+            analyze("typescript", before, after, consumer).verdict
+        };
+        assert_eq!(
+            ts(
+                "export function f(x = 1) { return x; }",
+                "export function f(x = 2) { return x; }",
+                "f();"
+            ),
+            Verdict::Behavioral
+        );
+        assert_eq!(
+            ts("export const f = (x = 1) => x;", "export const f = (x = 2) => x;", "f();"),
+            Verdict::Behavioral
+        );
+        assert_eq!(
+            ts("export function f() { return 1; }", "export function* f() { return 1; }", "f();"),
+            Verdict::Breaking
+        );
+        let base = "export function f(x:number){return x}";
+        let extended = "export function f(x:number,y?:number){return x}";
+        assert_eq!(ts(base, extended, "f(1);"), Verdict::Safe);
+        assert_eq!(ts(extended, base, "f(1,2);"), Verdict::Breaking);
+        assert_eq!(
+            ts(base, "export function f(x:number,y=sideEffect()){return x}", "f(1);"),
+            Verdict::Behavioral
+        );
+        for member in ["get f() { return 1; }", "*f() { return 1; }"] {
+            let after = format!("export class A {{ {member} }}");
+            assert_eq!(
+                ts("export class A { f() { return 1; } }", &after, "new A().f();"),
+                Verdict::Breaking,
+                "{member}"
+            );
+        }
+        // An override added in `impl Trait for T` is as visible as the trait.
+        let dep = |body: &str| {
+            format!(
+                "pub trait T {{ fn d(&self) -> u8 {{ 1 }} }} pub struct A; impl T for A {{{body}}} \
+                 impl A {{ pub fn new() -> Self {{ A }} }}"
+            )
+        };
+        let report = analyze(
+            "rust",
+            &dep(""),
+            &dep(" fn d(&self) -> u8 { 2 } "),
+            "fn main() { let a = A::new(); a.d(); }",
+        );
+        assert_eq!(report.verdict, Verdict::Behavioral);
+        assert_eq!(report.affected_calls[0].matched_by, "dispatch");
+    }
+
+    #[test]
+    fn rust_cases() {
+        let greet =
+            |params: &str, body: &str| format!("pub fn greet({params}) -> String {{ {body} }}");
+        let old = greet("name: &str", "name.to_string()");
+        // (label, before, after, consumer, verdict)
+        let cases = [
+            ("signature", old.clone(), greet("name: &str, loud: bool", "name.to_string()"),
+                "fn main() { greet(\"hi\"); }", Verdict::Breaking),
+            ("parameter rename", old.clone(), greet("n: &str", "n.to_string()"),
+                "fn main() { greet(\"hi\"); }", Verdict::Behavioral),
+            ("module-qualified call", old.clone(), greet("name: &str", "name.to_uppercase()"),
+                "fn main() { dep::greet(\"hi\"); }", Verdict::Behavioral),
+            ("call inside a macro", old.clone(), greet("name: &str", "name.to_uppercase()"),
+                "fn main() { assert_eq!(dep::greet(\"hi\"), \"HI\"); }", Verdict::Behavioral),
+            ("consumer's own function", old.clone(), greet("name: &str", "name.to_uppercase()"),
+                "fn greet() {} fn main() { greet(); }", Verdict::Safe),
+            ("unknown receiver", "pub struct W; impl W { pub fn go(&self) -> u8 { 1 } }".into(),
+                "pub struct W; impl W { pub fn go(&self) -> u8 { 2 } }".into(),
+                "fn main() { thing.go(); }", Verdict::Unknown),
+            ("typed local", "pub struct W; impl W { pub fn new() -> Self { W } pub fn go(&self) -> u8 { 1 } }".into(),
+                "pub struct W; impl W { pub fn new() -> Self { W } pub fn go(&self) -> u8 { 2 } }".into(),
+                "fn main() { let w = W::new(); w.go(); }", Verdict::Behavioral),
+            ("struct field", "pub struct P { pub a: u8 }".into(), "pub struct P { pub a: u16 }".into(),
+                "fn f(p: P) {}", Verdict::Behavioral),
+            ("type removed", "pub struct P;".into(), "pub struct Q;".into(),
+                "fn f(p: P) {}", Verdict::Breaking),
+            ("two trait impls", "pub struct A; impl Display for A { fn fmt(&self) {} } impl Debug for A { fn fmt(&self) {} } pub fn f() -> u8 { 1 }".into(),
+                "pub struct A; impl Display for A { fn fmt(&self) {} } impl Debug for A { fn fmt(&self) {} } pub fn f() -> u8 { 2 }".into(),
+                "fn main() { f(); }", Verdict::Behavioral),
+            ("trait default method", "pub trait T { fn d(&self) -> u8 { 1 } } pub struct A; impl T for A {} impl A { pub fn new() -> Self { A } }".into(),
+                "pub trait T { fn d(&self) -> u8 { 2 } } pub struct A; impl T for A {} impl A { pub fn new() -> Self { A } }".into(),
+                "fn main() { let a = A::new(); a.d(); }", Verdict::Behavioral),
+            (
+                "trailing semicolon",
+                "pub fn f() -> u8 { g() }".into(),
+                "pub fn f() -> u8 { g(); 0 }".into(),
+                "fn main() { f(); }",
+                Verdict::Behavioral,
+            ),
+            (
+                "comments and layout only",
+                "pub fn f() -> u8 { g() }".into(),
+                "pub fn f() -> u8 {\n    // why\n    g()\n}".into(),
+                "fn main() { f(); }",
+                Verdict::Safe,
+            ),
+            ("transitive helper", "pub fn f() -> u8 { helper() } fn helper() -> u8 { 1 }".into(),
+                "pub fn f() -> u8 { helper() } fn helper() -> u8 { 2 }".into(),
+                "fn main() { f(); }", Verdict::Behavioral),
+        ];
+        let failures: Vec<String> = cases
+            .iter()
+            .filter_map(|(label, before, after, consumer, expected)| {
+                let report = analyze("rust", before, after, consumer);
+                (report.verdict != *expected).then(|| {
+                    format!("{label}: got {} {:?}", report.verdict.as_str(), report.uncertainties)
+                })
+            })
+            .collect();
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
+    fn typescript_cases() {
+        let calc = |params: &str, body: &str| {
+            format!("export function calc({params}): number {{ return {body}; }}")
+        };
+        let old = calc("x: number", "x + 1");
+        let class = |body: &str| {
+            format!(
+                "export class A {{ constructor(x: number) {{}} get(): number {{ return {body}; }} }}"
+            )
+        };
+        // (label, language, before, after, consumer, verdict)
+        let cases = [
+            ("body", "typescript", old.clone(), calc("x: number", "x + 2"), "const v = calc(5);".to_string(), Verdict::Behavioral),
+            ("parameter rename", "typescript", old.clone(), calc("y: number", "y + 1"), "calc(5);".into(), Verdict::Behavioral),
+            ("parameter type", "typescript", old.clone(), calc("x: string", "1"), "calc(5);".into(), Verdict::Breaking),
+            ("consumer's own function", "typescript", old.clone(), calc("x: number", "x + 2"),
+                "function calc() {} calc();".into(), Verdict::Safe),
+            ("constructor signature", "typescript", class("1"),
+                "export class A { constructor(x: number, y: number) {} get(): number { return 1; } }".into(),
+                "const a = new A(1);".into(), Verdict::Breaking),
+            ("method on a typed local", "typescript", class("1"), class("2"),
+                "const a = new A(1); a.get();".into(), Verdict::Behavioral),
+            ("inherited method", "typescript", class("1"), class("2"),
+                "class B extends A {} const b = new B(1); b.get();".into(), Verdict::Behavioral),
+            ("unknown receiver", "typescript", class("1"), class("2"), "thing.get();".into(), Verdict::Unknown),
+            ("class removed", "typescript", class("1"), "export class Z {}".into(), "const a = new A(1);".into(), Verdict::Breaking),
+            ("interface changed", "typescript", "export interface I { a: number }".into(),
+                "export interface I { a: string }".into(), "let t: I;".into(), Verdict::Behavioral),
+            ("interface removed", "typescript", "export interface I { a: number }".into(),
+                "export interface J { a: number }".into(), "let t: I;".into(), Verdict::Breaking),
+            ("jsx component", "tsx", "export function Foo() { return 1; }".into(),
+                "export function Foo() { return 2; }".into(), "const el = <Foo />;".into(), Verdict::Behavioral),
+            ("dynamic call", "typescript", old.clone(), calc("x: number", "x + 2"), "obj[k]();".into(), Verdict::Unknown),
+        ];
+        let failures: Vec<String> = cases
+            .iter()
+            .filter_map(|(label, language, before, after, consumer, expected)| {
+                let report = analyze(language, before, after, consumer);
+                (report.verdict != *expected).then(|| {
+                    format!("{label}: got {} {:?}", report.verdict.as_str(), report.uncertainties)
+                })
+            })
+            .collect();
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+}

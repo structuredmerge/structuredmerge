@@ -35,6 +35,7 @@ pub mod diagnostics;
 pub use diagnostics::*;
 pub mod byte_evidence;
 pub mod directional_render;
+pub mod impact;
 pub mod native_analysis;
 pub mod owner_diff;
 pub mod owner_merge2;

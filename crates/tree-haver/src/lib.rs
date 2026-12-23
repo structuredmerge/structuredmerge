@@ -572,6 +572,63 @@ impl<'a> NormalizedTreeIndex<'a> {
             self.collect_descendants(child, descendants);
         }
     }
+
+    /// Produce a deterministic, comment-free, span-free canonical S-expression
+    /// for `node` and its subtree. Useful for semantic equivalence checks and
+    /// AST-level diffing without formatting or comment noise.
+    ///
+    /// Comments and layout-only tokens (statement separators, commas and
+    /// parentheses, whose grouping the tree already encodes) are left out.
+    pub fn canonical_ast_sexp(&self, node: &NormalizedTreeNode) -> String {
+        let mut out = String::new();
+        self.write_canonical_sexp(node, &mut out);
+        out
+    }
+
+    /// SHA-256 hex digest of [`Self::canonical_ast_sexp`].
+    pub fn canonical_ast_fingerprint(&self, node: &NormalizedTreeNode) -> String {
+        use sha2::{Digest, Sha256};
+        format!("{:x}", Sha256::digest(self.canonical_ast_sexp(node).as_bytes()))
+    }
+
+    fn write_canonical_sexp(&self, node: &NormalizedTreeNode, out: &mut String) {
+        if is_layout_node(node) {
+            return;
+        }
+        out.push('(');
+        if let Some(field) = node.field_name.as_deref() {
+            out.push_str(field);
+            out.push(':');
+        }
+        out.push_str(&node.kind);
+        if node.child_ids.is_empty() {
+            out.push(' ');
+            out.push_str(
+                &serde_json::to_string(&node.source_fragment)
+                    .unwrap_or_else(|_| "\"\"".to_string()),
+            );
+        } else {
+            for child in self.children(node) {
+                if !is_layout_node(child) {
+                    out.push(' ');
+                    self.write_canonical_sexp(child, out);
+                }
+            }
+        }
+        out.push(')');
+    }
+}
+
+/// Comments and tokens that only separate or group what the tree already structures.
+fn is_layout_node(node: &NormalizedTreeNode) -> bool {
+    node.role == NodeRole::Comment
+        || matches!(
+            node.kind.as_str(),
+            "comment" | "line_comment" | "block_comment" | "doc_comment"
+        )
+        || (node.anonymous
+            && node.child_ids.is_empty()
+            && matches!(node.kind.as_str(), ";" | "," | "(" | ")"))
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

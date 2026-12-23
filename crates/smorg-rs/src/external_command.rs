@@ -9,6 +9,7 @@ pub fn dispatch(args: &[OsString], legacy_positional: bool) -> Option<i32> {
             "merge-driver"
                 | "diff-driver"
                 | "conflicts"
+                | "impact"
                 | "languages"
                 | "git"
                 | "help"

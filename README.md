@@ -158,6 +158,91 @@ Semantic merge-driver coverage is fixture-backed for JSON. Other language and
 format paths are git-compatible command surfaces without semantic driver
 coverage.
 
+## Experimental dependency impact analysis
+
+Compare two versions of a dependency against a consumer without executing their code.
+
+```sh
+smorg impact --before old/lib --after new/lib --consumer app --lang ruby --json
+```
+
+Each path is a source file or a directory. Directory scans skip symlinks, skip
+`.git` and `node_modules` at any depth, and skip `target`, `vendor` and `tmp`
+directly under the scanned root. Ruby scans read `.rb`, `.rake`, `.gemspec` and
+`.ru` files plus `Rakefile` and `Gemfile`. Analyze one language per run; pass
+`--lang ruby`, `--lang rust` or `--lang typescript` when a tree mixes them.
+
+Exit status:
+
+- **0 SAFE**: no call in the consumer reaches a changed dependency symbol. An
+  unchanged dependency is always SAFE.
+- **1 BEHAVIORAL**: a reached symbol, or a helper it calls, changed its body.
+- **2 BREAKING**: a reached symbol was removed, made less visible, or changed
+  its signature in a way the call does not satisfy.
+- **3 UNKNOWN**: the evidence is incomplete. `uncertainties` says why.
+- **4**: usage, input or internal error.
+
+A confirmed break outranks uncertainty, so read `coverage` and `uncertainties`
+on every result. `coverage` is `complete_within_model` only when there are none.
+
+The Ruby model follows lexical constant lookup, inheritance, `include`,
+`extend`, `prepend`, `super`, aliases, visibility macros, `module_function`,
+`attr_*`, `Struct.new`, `Data.define`, literal `define_method` and `send`,
+delegators, constant references, and locals or instance variables assigned from
+`Const.new`. Signatures are compared by arity and keywords, so adding an optional
+parameter is not a break. It reports UNKNOWN, with the call sites, when a changed
+method could be reached through a receiver it cannot type, through
+non-literal `send`, `eval` or `method_missing`, or when the dependency does not
+parse. Expect UNKNOWN on many real upgrades: duck-typed receivers are common and
+the tool does not guess. It reads no type signatures and does not run code.
+
+A call that resolves to a different symbol after the upgrade (an added
+override, mixin or shadowing constant) is reported with `matched_by: "dispatch"`
+and the symbol it `replaces`. The analyzer compares defaults for omitted
+arguments, tracks keywords captured by `**options` and distinguishes literal
+`send` from `public_send` when visibility changes.
+
+Both CLI test suites read `conformance/impact-v1/ruby_cases.json` from a sibling
+`../fixtures` checkout of [structuredmerge-fixtures](https://github.com/structuredmerge/structuredmerge-fixtures).
+The CLI itself does not need that checkout.
+
+Reparenting is tracked separately from method changes. When a class gains or
+loses an ancestor, references to that ancestor (`rescue P`, `when P`,
+`P === x`, `x.is_a?(P)`) and ancestry or member queries on the class
+(`ancestors`, `<`, `respond_to?`, `instance_methods`, `const_defined?`) are
+reported with `matched_by: "ancestry"`. Constants are looked up lexically and
+then through ancestors, so an inherited constant that changes or disappears is
+followed.
+
+Ruby also runs code that nobody calls by name, and the analyzer follows it:
+
+- Class bodies and top-level statements run when a file loads. When they
+  change, or call something that changed, calls on that class are reported with
+  `matched_by: "receiver"` and the verdict is UNKNOWN, because load-time code
+  can change state any consumer reads.
+- Calls Ruby makes itself are call sites: string interpolation (`to_s`), `for`
+  (`each`), `when` (`===`), `x += 1` (`+`), `!=` (`==`), splats, `&:name`, and
+  the `inherited`, `included`, `extended` and `prepended` hooks.
+- Where an object leaves the model (constructed and stored or passed on, or
+  the receiver of a method the model does not know), a change to its
+  conversion, comparison, hashing or iteration methods is reported with
+  `matched_by: "protocol"`.
+- A method moving between `private` and `protected` is a change.
+- Adding or removing `# frozen_string_literal: true` changes every body that
+  holds a plain string literal.
+- Literal receivers have their core class, and every object inherits from
+  `Object` and `Kernel`, so a changed core extension is found on `"x".blank?`.
+- `using` a refinement of a changed dependency is UNKNOWN.
+
+Rust and TypeScript support is syntactic. It has no type inference, no trait or
+overload resolution, no `use`/`import` resolution, and no macro expansion. Calls
+match by path and name, receivers are typed only from an obvious constructor on
+the same local. TypeScript allows trailing optional parameters to be added.
+Other signature changes at matched calls are classified as BREAKING. Treat a
+SAFE result there as weaker than a Ruby one.
+
+Run the consumer's tests before upgrading.
+
 ## Crates
 
 Core:
