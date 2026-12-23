@@ -4,6 +4,8 @@
 
 ### Added
 
+- Add experimental `smorg impact` to compare dependency versions against Ruby, Rust and TypeScript consumers and report affected calls and analysis gaps in text or JSON.
+
 ### Changed
 
 ### Deprecated

@@ -21,6 +21,7 @@ mod build_info;
 mod conflict_review;
 mod external_command;
 mod git_install;
+mod impact;
 mod path_safety;
 mod staged_file;
 mod typed_driver;
@@ -163,6 +164,7 @@ fn run(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> i32 {
         "merge-driver" => run_merge_driver(&args[1..], stdout, stderr),
         "diff-driver" => run_diff_driver(&args[1..], stdout, stderr),
         "conflicts" => run_conflicts(&args[1..], stdout, stderr),
+        "impact" => impact::run_impact(&args[1..], stdout, stderr),
         "languages" => run_languages(&args[1..], stdout, stderr),
         "git" => run_git(&args[1..], stdout, stderr),
         "help" | "-h" | "--help" => {
@@ -227,6 +229,10 @@ fn print_usage(out: &mut dyn Write) {
     let _ = writeln!(
         out,
         "       smorg-rs conflicts diff [--path-name PATH] [--exit-code] [--json] FILE"
+    );
+    let _ = writeln!(
+        out,
+        "       smorg-rs impact --from DIR --to DIR --consumer DIR [--lang auto|rust|typescript|ruby] [--json] [--exit-code]"
     );
     let _ = writeln!(out, "       smorg-rs languages --gitattributes");
     let _ = writeln!(
