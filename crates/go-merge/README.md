@@ -4,11 +4,23 @@
 
 ## 🌻 Synopsis
 
+`go-merge` merges Go source by declaration instead of by line. Functions,
+types and other top-level declarations are matched by name, so two edits to
+different declarations never conflict.
 
+- `parse_go` returns the declaration analysis.
+- `merge_go` is the two-way template merge: the destination keeps its own
+  declarations, and declarations that exist only in the template are added.
+- `merge_go_three_way` is a Git-style merge of `base`, `ours` and `theirs`.
+- `go_merge::typed` holds the typed-kernel lane used by
+  [`smorg`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs).
+
+Parsing uses the tree-sitter Go grammar through
+[`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver).
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +44,24 @@ cargo add go-merge
 
 ## ⚙️ Configuration
 
-
+The only dialect is `GoDialect::Go`. There is nothing else to configure.
 
 ## 🔧 Basic Usage
 
+```rust
+use go_merge::{GoDialect, merge_go};
 
+let template = "package main\n\nfunc a() int { return 1 }\n\nfunc b() int { return 2 }\n";
+let destination = "package main\n\nfunc a() int { return 9 }\n";
+
+let result = merge_go(template, destination, GoDialect::Go);
+
+assert!(result.ok);
+assert_eq!(
+    result.output.as_deref(),
+    Some("package main\n\nfunc a() int { return 9 }\n\nfunc b() int { return 2 }\n")
+);
+```
 
 ## 🤝 Contributing
 

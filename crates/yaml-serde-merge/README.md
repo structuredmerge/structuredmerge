@@ -4,11 +4,20 @@
 
 ## 🌻 Synopsis
 
+`yaml-serde-merge` is a YAML *provider*: it plugs [`serde_yaml`][serde-yaml]
+into the YAML family defined by
+[`yaml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-merge).
 
+Use it when you want YAML merging without tree-sitter grammars. Merge behaviour
+is the family's; only the parser differs. The crate registers its backend with
+[`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver)
+on first use.
+
+[serde-yaml]: https://docs.rs/serde_yaml
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +41,26 @@ cargo add yaml-serde-merge
 
 ## ⚙️ Configuration
 
-
+The backend id is `yaml_serde` (`yaml_serde_merge::BACKEND_ID`). The last
+argument of `parse_yaml` and `merge_yaml` selects the backend: `None` means this
+crate's `serde_yaml` backend.
 
 ## 🔧 Basic Usage
 
+```rust
+use yaml_merge::YamlDialect;
+use yaml_serde_merge::{BACKEND_ID, merge_yaml};
 
+assert_eq!(BACKEND_ID, "yaml_serde");
+
+let template = "name: template\nversion: 1\n";
+let destination = "name: mine\nextra: true\n";
+
+let result = merge_yaml(template, destination, YamlDialect::Yaml, None);
+
+assert!(result.ok);
+assert_eq!(result.output.as_deref(), Some("name: mine\nversion: 1\nextra: true\n"));
+```
 
 ## 🤝 Contributing
 

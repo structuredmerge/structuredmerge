@@ -4,11 +4,21 @@
 
 ## 🌻 Synopsis
 
+`pulldown-cmark-merge` is a Markdown *provider*: it plugs
+[pulldown-cmark][pulldown-cmark] into the Markdown family defined by
+[`markdown-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/markdown-merge).
 
+Use it when you want Markdown merging without tree-sitter grammars. Merge
+behaviour is the family's; only the parser differs. The crate registers its
+backend with
+[`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver)
+on first use.
+
+[pulldown-cmark]: https://github.com/pulldown-cmark/pulldown-cmark
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +42,28 @@ cargo add pulldown-cmark-merge
 
 ## ⚙️ Configuration
 
-
+The backend id is `pulldown-cmark` (`pulldown_cmark_merge::BACKEND_ID`). The
+last argument of each function selects the backend: `None` means this crate's
+pulldown-cmark backend.
 
 ## 🔧 Basic Usage
 
+```rust
+use markdown_merge::MarkdownDialect;
+use pulldown_cmark_merge::{BACKEND_ID, merge_markdown, parse_markdown};
 
+assert_eq!(BACKEND_ID, "pulldown-cmark");
+
+let template = "# Tool\n\n## Install\n\nnew text\n";
+let destination = "# Tool\n\n## Install\n\nmy text\n\n## Mine\n\nnotes\n";
+
+assert!(parse_markdown(destination, MarkdownDialect::Markdown, None).ok);
+
+let result = merge_markdown(template, destination, MarkdownDialect::Markdown, None);
+
+assert!(result.ok);
+assert_eq!(result.output.as_deref(), Some(destination));
+```
 
 ## 🤝 Contributing
 

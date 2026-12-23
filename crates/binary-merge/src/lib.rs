@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 use ast_merge::PolicyReference;
 use tree_haver::{
     BinaryDiagnostic, BinaryMergeReport, BinaryNestedDispatch, BinaryRenderPolicy, ByteRange,

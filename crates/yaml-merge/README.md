@@ -4,11 +4,26 @@
 
 ## 🌻 Synopsis
 
+`yaml-merge` merges YAML documents by structure. Mappings are matched by key,
+so the destination keeps its own values while keys that exist only in the
+template are added.
 
+- `parse_yaml` returns the analysis (owners, diagnostics).
+- `merge_yaml` is the two-way template merge.
+- `merge_yaml_with_backend` does the same with an explicit backend.
+- `available_yaml_backends` reports which backends this build can use.
+
+This crate is the YAML *family*: it owns behaviour, not a parser. The default
+parser path is [tree-sitter-language-pack][tslp] through
+[`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver).
+[`yaml-serde-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-serde-merge)
+adds a `serde_yaml` provider.
+
+[tslp]: https://github.com/kreuzberg-dev/tree-sitter-language-pack
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +47,29 @@ cargo add yaml-merge
 
 ## ⚙️ Configuration
 
+- Dialect: `YamlDialect::Yaml`.
+- Backends: `YamlBackend::KreuzbergLanguagePack` (default) and
+  `YamlBackend::YamlSerde` (needs the provider crate).
 
+```rust
+use yaml_merge::{YamlBackend, available_yaml_backends};
+
+assert!(available_yaml_backends().contains(&YamlBackend::KreuzbergLanguagePack));
+```
 
 ## 🔧 Basic Usage
 
+```rust
+use yaml_merge::{YamlDialect, merge_yaml};
 
+let template = "name: template\nversion: 1\n";
+let destination = "name: mine\nextra: true\n";
+
+let result = merge_yaml(template, destination, YamlDialect::Yaml);
+
+assert!(result.ok);
+assert_eq!(result.output.as_deref(), Some("name: mine\nversion: 1\nextra: true\n"));
+```
 
 ## 🤝 Contributing
 

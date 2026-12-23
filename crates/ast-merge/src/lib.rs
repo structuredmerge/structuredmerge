@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 pub mod comment_layout_emission;
 pub mod line_selection;
 pub use comment_layout_emission::*;

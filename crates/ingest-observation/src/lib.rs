@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 //! Ingest observation validation — shared, stdlib-only, no I/O.
 //!
 //! Canonical verification logic for the

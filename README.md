@@ -40,9 +40,9 @@ specific languages and data formats; provider crates bind a format family to a
 parser or serializer; workflow crates package Rust project maintenance and
 Git-driver behavior.
 
-Each crate README keeps this section short and links here. This root guide is
-the implementation inventory for Rust users who need to choose crates,
-understand backend coverage, or wire a focused backend into a test suite.
+Every crate has its own README with a synopsis, configuration notes and a
+checked usage example. This root guide is only the inventory: use it to pick a
+crate, then follow the link.
 
 The family is intentionally layered:
 
@@ -50,50 +50,51 @@ The family is intentionally layered:
 - [`ast-merge`][rust-ast-merge] provides the cross-format merge substrate: shared contracts, diagnostics, review state, and execution reports.
 - Family crates such as [`markdown-merge`][rust-markdown-merge], [`yaml-merge`][rust-yaml-merge], and [`toml-merge`][rust-toml-merge] own parser-neutral behavior for one format family.
 - Provider crates such as [`pulldown-cmark-merge`][rust-pulldown-cmark-merge], [`yaml-serde-merge`][rust-yaml-serde-merge], and [`pest-toml-merge`][rust-pest-toml-merge] bind those families to concrete Rust parser libraries.
+- [`structuredmerge-core`][rust-core] is the typed facade the generated host bindings are built from, and [`smorg`][rust-smorg] is the command line.
 
 | Crate | Layer | What it provides |
 | --- | --- | --- |
-| [`tree-haver`][rust-tree-haver] | Parser substrate | Parser backend registry, byte ranges, node wrappers, source locations, and binary tree contracts. |
-| [`ast-merge`][rust-ast-merge] | Merge substrate | AST merge contracts, diagnostics, planning, review, replay, and nested merge vocabulary. |
-| [`ast-template`][rust-ast-template] | Template substrate | Template/session transport contracts. |
-| [`ast-crispr`][rust-ast-crispr] | Structured edits | AST edit recipes for generated blocks and template-owned regions. |
-| [`ast-merge-git`][rust-ast-merge-git] | Git integration | Merge-driver, diff-driver, conflict inspection, and language registry plumbing for `smorg-rs`. |
-| [`plain-merge`][rust-plain-merge] | Text | Plain-text fallback contracts. |
-| [`json-merge`][rust-json-merge] | JSON and JSONC | Object/array-aware JSON merge behavior using [tree-sitter-language-pack][tree-sitter-language-pack] where selected. |
-| [`yaml-merge`][rust-yaml-merge] | YAML | YAML-family merge contracts. |
-| [`toml-merge`][rust-toml-merge] | TOML | TOML-family merge contracts. |
-| [`markdown-merge`][rust-markdown-merge] | Markdown | Markdown-family merge contracts. |
-| [`ruby-merge`][rust-ruby-merge] | Ruby source | Ruby source merge contracts. |
-| [`go-merge`][rust-go-merge] | Go source | Go source merge contracts. |
-| [`rust-merge`][rust-rust-merge] | Rust source | Rust source merge contracts. |
-| [`typescript-merge`][rust-typescript-merge] | TypeScript source | TypeScript source merge contracts. |
-| [`binary-merge`][rust-binary-merge] | Binary | Binary tree planning contracts. |
-| [`zip-merge`][rust-zip-merge] | Archives | ZIP archive planning helpers. |
-| [`yaml-serde-merge`][rust-yaml-serde-merge] | YAML provider | Uses [`serde_yaml`][serde-yaml] as the YAML parser/emitter provider path. |
-| [`pest-toml-merge`][rust-pest-toml-merge] | TOML provider | Uses [Pest][pest] with [`pest_grammars`][pest-grammars] as the TOML parser provider path. |
-| [`pulldown-cmark-merge`][rust-pulldown-cmark-merge] | Markdown provider | Uses [pulldown-cmark][pulldown-cmark] as the Markdown parser provider path. |
+| [`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver#readme) | Parser substrate | Normalized parse trees, backend registry, byte ranges, source descriptors, and binary/ZIP inventory types. |
+| [`ast-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge#readme) | Merge substrate | Result, diagnostic and conflict types; shared merge engines; template planning; byte evidence; impact analysis. |
+| [`structuredmerge-core`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/structuredmerge-core#readme) | Typed facade | The typed kernel API the Ruby, Python and C bindings are generated from. |
+| [`ast-template`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-template#readme) | Templates | Apply a template directory to a destination: plan, apply, converge, and report. |
+| [`ast-crispr`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-crispr#readme) | Structural edits | Selector, limit and operation contracts for replace, delete, insert and move edits. |
+| [`ast-merge-git`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge-git#readme) | Git integration | Three-way merge requests and responses for Git drivers, and conflict-marker review. |
+| [`plain-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/plain-merge#readme) | Text | Paragraph-block merge for text with no grammar. |
+| [`json-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/json-merge#readme) | JSON, JSONC, JSON5 | Key-aware two-way and three-way merge, and semantic equality. |
+| [`yaml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-merge#readme) | YAML | Key-aware YAML template merge. |
+| [`structuredmerge-toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/toml-merge#readme) | TOML | Table- and key-aware TOML template merge. |
+| [`markdown-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/markdown-merge#readme) | Markdown | Heading-section merge, with nested merges for fenced code. |
+| [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge#readme) | Ruby source | Declaration-aware merge, and the Ruby extractor for impact analysis. |
+| [`rust-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/rust-merge#readme) | Rust source | Item-aware two-way and three-way merge; tree-sitter and `syn` backends. |
+| [`go-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/go-merge#readme) | Go source | Declaration-aware two-way and three-way merge. |
+| [`typescript-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/typescript-merge#readme) | TypeScript, TSX | Declaration-aware two-way and three-way merge; Oxc provider. |
+| [`bash-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/bash-merge#readme) | Bash | Function-aware three-way merge. |
+| [`rbs-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/rbs-merge#readme) | RBS signatures | Declaration matching and template merge for RBS files. |
+| [`python-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/python-merge#readme) | Python | Top-level declaration owners derived from LibCST facts supplied by a host. |
+| [`generic-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/generic-merge#readme) | Any named top-level grammar | Deliberately limited three-way merge for languages without a dedicated crate. |
+| [`structuredmerge-binary-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/binary-merge#readme) | Binary | Preservation planning and reporting vocabulary for binary formats. |
+| [`structuredmerge-zip-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/zip-merge#readme) | ZIP archives | Member inventory, merge planning, and raw-preserving rendering. |
+| [`yaml-serde-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-serde-merge#readme) | YAML provider | [`serde_yaml`][serde-yaml] as the YAML parser. |
+| [`pest-toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/pest-toml-merge#readme) | TOML provider | [Pest][pest] with [`pest_grammars`][pest-grammars] as the TOML parser. |
+| [`pulldown-cmark-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/pulldown-cmark-merge#readme) | Markdown provider | [pulldown-cmark][pulldown-cmark] as the Markdown parser. |
+| [`smorg`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#readme) | Command line | The `smorg` executable: Git merge and diff drivers, conflict inspection, impact analysis, Git setup. |
+| [`kettle-rusty`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/kettle-rusty#readme) | Project tooling | Keep a crate's README, changelog and project files in step with a shared template. |
+| [`structuredmerge-core-ffi`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/structuredmerge-core-ffi#readme) | C bindings | Generated C/C++ bindings for the typed facade. Not published to crates.io. |
+| [`structuredmerge-core-py`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/structuredmerge-core-py#readme) | Python bindings | Generated PyO3 extension behind the Python package. Not published to crates.io. |
+| [`ingest_observation`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ingest-observation#readme) | Internal | Verifier for ingest-observation envelopes. Not published. |
 
-[rust-tree-haver]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver
-[rust-ast-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge
-[rust-ast-template]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-template
-[rust-ast-crispr]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-crispr
-[rust-ast-merge-git]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge-git
-[rust-plain-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/plain-merge
-[rust-json-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/json-merge
-[rust-yaml-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-merge
-[rust-toml-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/toml-merge
-[rust-markdown-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/markdown-merge
-[rust-ruby-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge
-[rust-go-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/go-merge
-[rust-rust-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/rust-merge
-[rust-typescript-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/typescript-merge
-[rust-binary-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/binary-merge
-[rust-zip-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/zip-merge
-[rust-yaml-serde-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-serde-merge
-[rust-pest-toml-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/pest-toml-merge
-[rust-pulldown-cmark-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/pulldown-cmark-merge
-[rust-kettle-rusty]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/kettle-rusty
-[tree-sitter-language-pack]: https://github.com/kreuzberg-dev/tree-sitter-language-pack
+[rust-tree-haver]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver#readme
+[rust-ast-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge#readme
+[rust-markdown-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/markdown-merge#readme
+[rust-yaml-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-merge#readme
+[rust-toml-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/toml-merge#readme
+[rust-yaml-serde-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-serde-merge#readme
+[rust-pest-toml-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/pest-toml-merge#readme
+[rust-pulldown-cmark-merge]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/pulldown-cmark-merge#readme
+[rust-kettle-rusty]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/kettle-rusty#readme
+[rust-core]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/structuredmerge-core#readme
+[rust-smorg]: https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#readme
 [serde-yaml]: https://docs.rs/serde_yaml
 [pest]: https://pest.rs/
 [pest-grammars]: https://docs.rs/pest_grammars
@@ -103,173 +104,55 @@ The family is intentionally layered:
 
 Add the crates your tool needs:
 
-```toml
-[dependencies]
-ast-merge = "0.1"
-tree-haver = "0.1"
+```sh
+cargo add json-merge ast-merge
 ```
 
-Binary and ZIP use StructuredMerge-prefixed package names on crates.io:
-
-```toml
-structuredmerge-binary-merge = "0.1"
-structuredmerge-zip-merge = "0.1"
-```
-
-## Command
-
-Rust crate `smorg` ships the kernel executable `smorg` and the compatibility alias
-`smorg-rs`. Both execute the same kernel commands; no symlink is required. For a
-local development build:
+TOML, binary and ZIP use StructuredMerge-prefixed package names on crates.io.
+Their library names are still `toml_merge`, `binary_merge` and `zip_merge`:
 
 ```sh
-cargo build -p smorg --locked
-target/debug/smorg --help
+cargo add structuredmerge-toml-merge structuredmerge-binary-merge structuredmerge-zip-merge
 ```
 
-Existing opt-in Git configurations may continue to use the compatibility alias:
+Install the command line with:
 
 ```sh
-git config merge.smorg-rs.driver 'smorg-rs merge-driver %O %A %B %P'
-git config diff.smorg-rs.command 'smorg-rs diff-driver'
-smorg-rs conflicts diff path/to/file-with-conflicts.go
-smorg-rs languages --gitattributes
+cargo install smorg
 ```
 
-This naming change does not approve a default Git-driver switch or establish
-registry/platform release readiness. `smorg NAME ARGS...` runs `smorg-NAME` on
-PATH, passing arguments and standard streams without a shell. Built-in commands
-take precedence; missing executables fail explicitly. Language suffixes (`rb`,
-`go`, `ts`, `py`) select native-layer CLIs, while `cloud` names the SaaS client.
-These commands are not bundled merely because dispatch supports their names.
-The canonical benchmark merge entry point is `smorg benchmark-provider-merge3`;
-the old unlabelled positional form remains supported only by `smorg-rs`.
-See the spec repository's `CLI_DISPATCH_CONTRACT.md` for routing and exit rules.
-The source directory remains `crates/smorg-rs` while path-based
-benchmark mappings and consumers migrate.
+## Features
 
-`merge-driver` updates Git's `%A` file by default, or writes to `--output` when
-used outside git. `diff-driver` accepts both the two-argument local form and the
-seven- or nine-argument forms Git passes to external diff commands.
-`conflicts diff` reports conflict-marker regions in a file that already contains
-Git conflict markers.
+Short pointers only. Each feature is documented where it lives.
 
-Semantic merge-driver coverage is fixture-backed for JSON. Other language and
-format paths are git-compatible command surfaces without semantic driver
-coverage.
-
-## Experimental dependency impact analysis
-
-Compare two versions of a dependency against a consumer without executing their code.
-
-```sh
-smorg impact --before old/lib --after new/lib --consumer app --lang ruby --json
-```
-
-Each path is a source file or a directory. Directory scans skip symlinks, skip
-`.git` and `node_modules` at any depth, and skip `target`, `vendor` and `tmp`
-directly under the scanned root. Ruby scans read `.rb`, `.rake`, `.gemspec` and
-`.ru` files plus `Rakefile` and `Gemfile`. Analyze one language per run; pass
-`--lang ruby`, `--lang rust` or `--lang typescript` when a tree mixes them.
-
-Exit status:
-
-- **0 SAFE**: no call in the consumer reaches a changed dependency symbol. An
-  unchanged dependency is always SAFE.
-- **1 BEHAVIORAL**: a reached symbol, or a helper it calls, changed its body.
-- **2 BREAKING**: a reached symbol was removed, made less visible, or changed
-  its signature in a way the call does not satisfy.
-- **3 UNKNOWN**: the evidence is incomplete. `uncertainties` says why.
-- **4**: usage, input or internal error.
-
-A confirmed break outranks uncertainty, so read `coverage` and `uncertainties`
-on every result. `coverage` is `complete_within_model` only when there are none.
-
-The Ruby model follows lexical constant lookup, inheritance, `include`,
-`extend`, `prepend`, `super`, aliases, visibility macros, `module_function`,
-`attr_*`, `Struct.new`, `Data.define`, literal `define_method` and `send`,
-delegators, constant references, and locals or instance variables assigned from
-`Const.new`. Signatures are compared by arity and keywords, so adding an optional
-parameter is not a break. It reports UNKNOWN, with the call sites, when a changed
-method could be reached through a receiver it cannot type, through
-non-literal `send`, `eval` or `method_missing`, or when the dependency does not
-parse. Expect UNKNOWN on many real upgrades: duck-typed receivers are common and
-the tool does not guess. It reads no type signatures and does not run code.
-
-A call that resolves to a different symbol after the upgrade (an added
-override, mixin or shadowing constant) is reported with `matched_by: "dispatch"`
-and the symbol it `replaces`. The analyzer compares defaults for omitted
-arguments, tracks keywords captured by `**options` and distinguishes literal
-`send` from `public_send` when visibility changes.
-
-Both CLI test suites read `conformance/impact-v1/ruby_cases.json` from a sibling
-`../fixtures` checkout of [structuredmerge-fixtures](https://github.com/structuredmerge/structuredmerge-fixtures).
-The CLI itself does not need that checkout.
-
-Reparenting is tracked separately from method changes. When a class gains or
-loses an ancestor, references to that ancestor (`rescue P`, `when P`,
-`P === x`, `x.is_a?(P)`) and ancestry or member queries on the class
-(`ancestors`, `<`, `respond_to?`, `instance_methods`, `const_defined?`) are
-reported with `matched_by: "ancestry"`. Constants are looked up lexically and
-then through ancestors, so an inherited constant that changes or disappears is
-followed.
-
-Ruby also runs code that nobody calls by name, and the analyzer follows it:
-
-- Class bodies and top-level statements run when a file loads. When they
-  change, or call something that changed, calls on that class are reported with
-  `matched_by: "receiver"` and the verdict is UNKNOWN, because load-time code
-  can change state any consumer reads.
-- Calls Ruby makes itself are call sites: string interpolation (`to_s`), `for`
-  (`each`), `when` (`===`), `x += 1` (`+`), `!=` (`==`), splats, `&:name`, and
-  the `inherited`, `included`, `extended` and `prepended` hooks.
-- Where an object leaves the model (constructed and stored or passed on, or
-  the receiver of a method the model does not know), a change to its
-  conversion, comparison, hashing or iteration methods is reported with
-  `matched_by: "protocol"`.
-- A method moving between `private` and `protected` is a change.
-- Adding or removing `# frozen_string_literal: true` changes every body that
-  holds a plain string literal.
-- Literal receivers have their core class, and every object inherits from
-  `Object` and `Kernel`, so a changed core extension is found on `"x".blank?`.
-- `using` a refinement of a changed dependency is UNKNOWN.
-
-Rust and TypeScript support is syntactic. It has no type inference, no trait or
-overload resolution, no `use`/`import` resolution, and no macro expansion. Calls
-match by path and name, receivers are typed only from an obvious constructor on
-the same local. TypeScript allows trailing optional parameters to be added.
-Other signature changes at matched calls are classified as BREAKING. Treat a
-SAFE result there as weaker than a Ruby one.
-
-Run the consumer's tests before upgrading.
-
-## Crates
-
-Core:
-
-- [`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver) - parser substrate, byte ranges, backend adapters, and binary tree contracts.
-- [`ast-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge) - AST merge contracts, diagnostics, planning, review, replay, and nested-merge vocabulary.
-- [`ast-template`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-template) - template/session transport contracts.
-
-Format libraries:
-
-- [`plain-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/plain-merge)
-- [`json-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/json-merge)
-- [`yaml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-merge)
-- [`toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/toml-merge)
-- [`markdown-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/markdown-merge)
-- [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge)
-- [`go-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/go-merge)
-- [`rust-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/rust-merge)
-- [`typescript-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/typescript-merge)
-- [`binary-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/binary-merge)
-- [`zip-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/zip-merge)
-
-Provider crates:
-
-- [`yaml-serde-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-serde-merge)
-- [`pest-toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/pest-toml-merge)
-- [`pulldown-cmark-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/pulldown-cmark-merge)
+- **Structure-aware merging.** Two-way template merges and Git-style three-way
+  merges that match by key, heading or declaration instead of by line. Start
+  with [`json-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/json-merge#readme) or the crate for your format
+  in the table above.
+- **Command line.** [`smorg`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#readme) ships the kernel executable
+  `smorg` and the compatibility alias `smorg-rs`.
+- **Git integration.** [`smorg merge-driver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#git-merge-driver),
+  [`smorg diff-driver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#git-diff-driver),
+  [`smorg conflicts diff`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#conflict-inspection) and
+  [`smorg git install`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#readme). Opt-in only;
+  semantic merge-driver coverage is fixture-backed for JSON. The library side
+  is [`ast-merge-git`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge-git#readme).
+- **Dependency impact analysis (experimental).**
+  [`smorg impact`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#dependency-impact-analysis) compares two versions
+  of a dependency against the code that uses it, without running either, and
+  reports SAFE, BEHAVIORAL, BREAKING or UNKNOWN. The engine is
+  [`ast_merge::impact`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge#impact-analysis); the Ruby extractor is in
+  [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge#impact-facts).
+- **Templates.** [`ast-template`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-template#readme) applies a template
+  directory to a project and converges;
+  [`kettle-rusty`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/kettle-rusty#readme) keeps a Rust crate's
+  README, changelog and project files in step with a shared template.
+- **Structural edits.** [`ast-crispr`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-crispr#readme) defines
+  selector-driven replace, delete, insert and move.
+- **Archives and binaries.** [`structuredmerge-zip-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/zip-merge#readme)
+  plans ZIP merges member by member and preserves untouched bytes.
+- **Host bindings.** [`structuredmerge-core`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/structuredmerge-core#readme)
+  is the typed facade behind the generated Ruby, Python and C packages.
 
 ## Portability
 

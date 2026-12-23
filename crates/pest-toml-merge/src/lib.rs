@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 use std::sync::Once;
 
 use ast_merge::{

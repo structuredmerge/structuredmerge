@@ -4,11 +4,29 @@
 
 ## 🌻 Synopsis
 
+`structuredmerge-toml-merge` merges TOML documents by structure. The library
+name is `toml_merge`. Tables and keys are matched by path, so the destination
+keeps its own values while tables and keys that exist only in the template are
+added.
 
+- `parse_toml` returns the analysis (owners, diagnostics).
+- `merge_toml` is the two-way template merge.
+- `analyze_toml_source` exposes the lower-level source analysis.
+
+This crate is the TOML *family*: it owns behaviour, not a parser. The default
+parser path is [tree-sitter-language-pack][tslp] through
+[`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver).
+[`pest-toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/pest-toml-merge)
+adds a Pest provider.
+
+The package is named `structuredmerge-toml-merge` because `toml-merge` was
+taken on crates.io.
+
+[tslp]: https://github.com/kreuzberg-dev/tree-sitter-language-pack
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +50,33 @@ cargo add structuredmerge-toml-merge
 
 ## ⚙️ Configuration
 
+- Dialect: `TomlDialect::Toml`.
+- Backend: pass `None` for the default, or `Some(TomlBackend::TreeSitter)` to
+  ask for it by name.
 
+To keep the short import name, rename the dependency:
+
+```toml
+[dependencies]
+toml-merge = { package = "structuredmerge-toml-merge", version = "0.6" }
+```
 
 ## 🔧 Basic Usage
 
+```rust
+use toml_merge::{TomlDialect, merge_toml};
 
+let template = "[package]\nname = \"template\"\nedition = \"2024\"\n";
+let destination = "[package]\nname = \"mine\"\n";
+
+let result = merge_toml(template, destination, TomlDialect::Toml, None);
+
+assert!(result.ok);
+assert_eq!(
+    result.output.as_deref(),
+    Some("[package]\nname = \"mine\"\nedition = \"2024\"\n")
+);
+```
 
 ## 🤝 Contributing
 

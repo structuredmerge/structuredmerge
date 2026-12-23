@@ -4,11 +4,23 @@
 
 ## 🌻 Synopsis
 
+`typescript-merge` merges TypeScript and TSX source by declaration instead of
+by line. Functions, classes, types and other top-level declarations are
+matched by name, so two edits to different declarations never conflict.
 
+- `parse_typescript` returns the declaration analysis.
+- `merge_typescript` is the two-way template merge: the destination keeps its
+  own declarations, and declarations that exist only in the template are added.
+- `merge_typescript_three_way` is a Git-style merge of `base`, `ours`, `theirs`.
+- `typescript_merge::impact` extracts symbol and call facts for dependency
+  impact analysis.
+- `typescript_merge::typed` and `typescript_merge::directional` hold the
+  typed-kernel merge and diff lanes; `typescript_merge::oxc_provider` is the
+  [Oxc](https://oxc.rs) parser provider for them.
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +44,32 @@ cargo add typescript-merge
 
 ## ⚙️ Configuration
 
-
+Dialects: `TypeScriptDialect::TypeScript` and `TypeScriptDialect::Tsx`.
 
 ## 🔧 Basic Usage
 
+```rust
+use typescript_merge::{TypeScriptDialect, merge_typescript};
 
+let template = "export function a() { return 1 }\n\nexport function b() { return 2 }\n";
+let destination = "export function a() { return 9 }\n";
+
+let result = merge_typescript(template, destination, TypeScriptDialect::TypeScript);
+
+assert!(result.ok);
+assert_eq!(
+    result.output.as_deref(),
+    Some("export function a() { return 9 }\n\nexport function b() { return 2 }\n")
+);
+```
+
+### Impact facts
+
+`typescript_merge::impact::extract_symbol_facts(source, file, is_tsx)` feeds
+[`ast_merge::impact`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge#impact-analysis).
+TypeScript support is syntactic: no type inference, no overload resolution and
+no `import` resolution. Adding a trailing optional parameter is not a break;
+other signature changes at a matched call are.
 
 ## 🤝 Contributing
 

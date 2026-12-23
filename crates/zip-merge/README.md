@@ -4,11 +4,28 @@
 
 ## 🌻 Synopsis
 
+`structuredmerge-zip-merge` plans merges of ZIP archives member by member. The
+library name is `zip_merge`.
 
+- `parse_zip_inventory` reads the central directory and lists every member with
+  its byte ranges. Unsafe entries (path traversal, colliding names, encrypted
+  or signature-bearing members) are reported, not followed.
+- `plan_zip_merge` compares an ancestor, a current and an incoming inventory and
+  decides per member what rendering the incoming archive requires: `preserve`
+  (unchanged, copy the bytes), `add`, `delete`, `rewrite`, `delegate` (a
+  structured member, such as a JSON file, that a nested format merge can
+  handle first) or `reject` (unsafe entry).
+- `render_with_raw_preservation` writes the planned archive. Members that did
+  not change are copied byte for byte, compressed data included.
+- `new_stored_zip` builds a small uncompressed archive, mainly for tests.
+
+Reports use the shared types in
+[`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver)
+and [`structuredmerge-binary-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/binary-merge).
 
 ## 💡 Info you can shake a stick at
 
-Compatible with Rust unknown.
+Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.
 
 <details markdown="1">
 <summary>StructuredMerge package family</summary>
@@ -32,11 +49,39 @@ cargo add structuredmerge-zip-merge
 
 ## ⚙️ Configuration
 
+There is nothing to configure. To keep the short import name, rename the
+dependency:
 
+```toml
+[dependencies]
+zip-merge = { package = "structuredmerge-zip-merge", version = "0.6" }
+```
 
 ## 🔧 Basic Usage
 
+```rust
+use zip_merge::{new_stored_zip, parse_zip_inventory, plan_zip_merge};
 
+let ancestor = new_stored_zip(&[("a.txt", "one")]);
+let current = new_stored_zip(&[("a.txt", "one"), ("mine.txt", "local")]);
+let incoming = new_stored_zip(&[("a.txt", "two")]);
+
+let ancestor = parse_zip_inventory(&ancestor).unwrap();
+let current = parse_zip_inventory(&current).unwrap();
+let incoming = parse_zip_inventory(&incoming).unwrap();
+
+assert_eq!(current.archive.entry_count, 2);
+assert!(current.unsafe_entries.is_empty());
+
+let plan = plan_zip_merge(&ancestor, &current, &incoming);
+let decisions: Vec<(&str, &str)> = plan
+    .member_decisions
+    .iter()
+    .map(|decision| (decision.normalized_path.as_str(), decision.operation.as_str()))
+    .collect();
+
+assert_eq!(decisions, vec![("a.txt", "rewrite"), ("mine.txt", "delete")]);
+```
 
 ## 🤝 Contributing
 

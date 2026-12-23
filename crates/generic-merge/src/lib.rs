@@ -1,3 +1,4 @@
+#![doc = include_str!("../README.md")]
 use ast_merge::{
     CommentAttachmentPolicy, NamedOwnerProjectionPolicy, ParseResult,
     SourcePreservingOwnerDocument, ThreeWayMergeResult, merge_source_preserving_owners,
