@@ -206,6 +206,14 @@ Both CLI test suites read `conformance/impact-v1/ruby_cases.json` from a sibling
 `../fixtures` checkout of [structuredmerge-fixtures](https://github.com/structuredmerge/structuredmerge-fixtures).
 The CLI itself does not need that checkout.
 
+Reparenting is tracked separately from method changes. When a class gains or
+loses an ancestor, references to that ancestor (`rescue P`, `when P`,
+`P === x`, `x.is_a?(P)`) and ancestry or member queries on the class
+(`ancestors`, `<`, `respond_to?`, `instance_methods`, `const_defined?`) are
+reported with `matched_by: "ancestry"`. Constants are looked up lexically and
+then through ancestors, so an inherited constant that changes or disappears is
+followed.
+
 Rust and TypeScript support is syntactic. It has no type inference, no trait or
 overload resolution, no `use`/`import` resolution, and no macro expansion. Calls
 match by path and name, receivers are typed only from an obvious constructor on

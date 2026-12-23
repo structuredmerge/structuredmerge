@@ -649,6 +649,73 @@ impl World {
             || self.symbols.get(id).is_some_and(|entry| entry.record.kind == "constant")
     }
 
+    fn dependency_scope_ids(&self) -> Vec<&String> {
+        self.scopes.iter().filter(|(_, scope)| scope.dependency).map(|(id, _)| id).collect()
+    }
+
+    fn extends(&self, id: &str) -> Vec<String> {
+        self.scopes
+            .get(id)
+            .into_iter()
+            .flat_map(|scope| &scope.extends)
+            .map(|(path, nesting)| self.resolve_const(path, nesting))
+            .collect()
+    }
+
+    /// The ancestor chain plus extended modules: everything `id` is a kind of.
+    fn lineage(&self, id: &str) -> Vec<String> {
+        let mut list = self.ancestors(id);
+        list.extend(self.extends(id));
+        list
+    }
+
+    /// Names and visibility of every modelled callable and constant `id` has.
+    fn member_table(&self, id: &str) -> BTreeSet<(bool, String, bool)> {
+        let lineage = self.lineage(id);
+        self.symbols
+            .values()
+            .map(|entry| &entry.record)
+            .filter(|record| lineage.contains(&record.owner))
+            .map(|record| (record.singleton, record.name.clone(), record.exported))
+            .collect()
+    }
+
+    /// Constant lookup as Ruby does it: lexical scopes first, then the
+    /// ancestors of the innermost one, and ancestors again for each further
+    /// `::` segment.
+    fn lookup_const(&self, path: &str, nesting: &[String]) -> String {
+        let id = self.resolve_const(path, nesting);
+        if !self.conv.arity_model || self.known_const(&id) || path.starts_with("::") {
+            return id;
+        }
+        let inherited = |scope: &str, name: &str| {
+            self.ancestors(scope)
+                .into_iter()
+                .map(|ancestor| format!("{ancestor}::{name}"))
+                .find(|candidate| self.known_const(candidate))
+        };
+        let mut segments = path.split("::");
+        let head = segments.next().unwrap_or_default();
+        let lexical = nesting
+            .iter()
+            .rev()
+            .map(|namespace| format!("{namespace}::{head}"))
+            .find(|candidate| self.known_const(candidate));
+        let start = lexical
+            .or_else(|| self.known_const(head).then(|| head.to_string()))
+            .or_else(|| nesting.last().and_then(|scope| inherited(scope, head)));
+        let Some(mut current) = start else { return id };
+        for name in segments {
+            let direct = format!("{current}::{name}");
+            current = if self.known_const(&direct) {
+                direct
+            } else {
+                inherited(&current, name).unwrap_or(direct)
+            };
+        }
+        current
+    }
+
     /// Resolve a constant path against a lexical nesting (innermost last).
     fn resolve_const(&self, path: &str, nesting: &[String]) -> String {
         if let Some(absolute) = path.strip_prefix("::") {
@@ -775,7 +842,7 @@ impl World {
         let path = call.receiver_path.as_deref().unwrap_or_default();
         match call.dispatch {
             Dispatch::Constant => {
-                let id = self.resolve_const(path, &call.nesting);
+                let id = self.lookup_const(path, &call.nesting);
                 Resolution {
                     entry: self.symbols.get(&id).cloned(),
                     matched_by: "constant",
@@ -794,7 +861,7 @@ impl World {
             }
             Dispatch::Method => match call.receiver_kind {
                 ReceiverKind::Const => {
-                    let scope = self.resolve_const(path, &call.nesting);
+                    let scope = self.lookup_const(path, &call.nesting);
                     let mut entry = self.singleton_method(&scope, &call.name, None);
                     let mut matched_by = Self::matched_by(entry, Some(&scope));
                     if entry.is_none() && call.name == "new" && self.conv.arity_model {
@@ -809,7 +876,7 @@ impl World {
                     Resolution { entry: entry.cloned(), matched_by, scope: Some(scope) }
                 }
                 ReceiverKind::New => {
-                    let scope = self.resolve_const(path, &call.nesting);
+                    let scope = self.lookup_const(path, &call.nesting);
                     let entry = self.instance_method(&scope, &call.name, None);
                     Resolution {
                         entry: entry.cloned(),
@@ -844,7 +911,7 @@ impl World {
         if call.dispatch == Dispatch::Method
             && matches!(call.receiver_kind, ReceiverKind::Const | ReceiverKind::New)
             && let Some(path) = &call.receiver_path
-            && let Some(entry) = self.symbols.get(&self.resolve_const(path, &call.nesting))
+            && let Some(entry) = self.symbols.get(&self.lookup_const(path, &call.nesting))
             && !found.iter().any(|known| known.record.id == entry.record.id)
         {
             found.push(entry.clone());
@@ -878,6 +945,12 @@ struct State {
     edge_calls: HashMap<(String, String), Vec<CallSite>>,
     /// (target, alias) edges.
     aliases: HashSet<(String, String)>,
+    /// Scopes whose ancestor chain changed.
+    reparented: HashSet<String>,
+    /// Ancestors some scope gained or lost, with that scope.
+    membership: BTreeMap<String, String>,
+    /// Scopes with a different set of callables and constants.
+    retabled: HashSet<String>,
     /// Class-level escapes per scope, for the before and after version.
     scope_escapes: [HashMap<String, Vec<DynamicEscape>>; 2],
     changed_names: HashMap<String, Vec<SymbolRecord>>,
@@ -885,7 +958,101 @@ struct State {
     affected: Vec<AffectedCall>,
 }
 
+/// Built-in queries that observe a class's ancestors rather than call into them.
+const ANCESTRY_QUERIES: &[&str] = &[
+    "is_a?",
+    "kind_of?",
+    "===",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "<=>",
+    "ancestors",
+    "superclass",
+    "include?",
+    "included_modules",
+    "subclasses",
+];
+/// Built-in queries that observe which methods and constants a class has.
+const TABLE_QUERIES: &[&str] = &[
+    "const_defined?",
+    "constants",
+    "const_get",
+    "respond_to?",
+    "method_defined?",
+    "public_method_defined?",
+    "private_method_defined?",
+    "protected_method_defined?",
+    "instance_methods",
+    "public_instance_methods",
+    "private_instance_methods",
+    "methods",
+    "public_methods",
+    "private_methods",
+    "singleton_methods",
+    "instance_method",
+    "public_instance_method",
+    "method",
+    "public_method",
+];
+
 impl State {
+    /// Scopes whose ancestry or method table differs between the versions.
+    fn find_reparented(&mut self, old: &World, new: &World) {
+        if !old.conv.arity_model {
+            return;
+        }
+        let current: HashSet<&String> = new.dependency_scope_ids().into_iter().collect();
+        for id in old.dependency_scope_ids() {
+            if !current.contains(id) {
+                continue;
+            }
+            if old.member_table(id) != new.member_table(id) {
+                self.retabled.insert(id.clone());
+            }
+            let (was, now) = (old.lineage(id), new.lineage(id));
+            if was == now {
+                continue;
+            }
+            self.reparented.insert(id.clone());
+            for ancestor in was.iter().chain(&now) {
+                if was.contains(ancestor) != now.contains(ancestor) {
+                    self.membership.entry(ancestor.clone()).or_insert_with(|| id.clone());
+                }
+            }
+        }
+    }
+
+    /// The scope whose ancestry or method table this call observes, when that
+    /// changed. Reparenting a class changes `rescue P`, `when P`, `P === x`
+    /// and `x.is_a?(P)` without changing any callable.
+    fn observed_scope(
+        &self,
+        call: &CallSite,
+        unresolved: bool,
+        scope: Option<&str>,
+    ) -> Option<String> {
+        let scope = scope?;
+        let hit = match call.dispatch {
+            Dispatch::Constant => self.membership.contains_key(scope),
+            Dispatch::Method
+                if unresolved
+                    && matches!(call.receiver_kind, ReceiverKind::Const | ReceiverKind::New) =>
+            {
+                let name = call.name.as_str();
+                if ANCESTRY_QUERIES.contains(&name) {
+                    self.reparented.contains(scope) || self.membership.contains_key(scope)
+                } else {
+                    TABLE_QUERIES.contains(&name)
+                        && (self.retabled.contains(scope) || self.reparented.contains(scope))
+                }
+            }
+            _ => false,
+        };
+        hit.then(|| scope.to_string())
+    }
+
     fn note(&mut self, message: String) {
         if !self.uncertainties.contains(&message) {
             self.uncertainties.push(message);
@@ -959,10 +1126,18 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
 
     // Callee -> callers edges inside the dependency, from both versions so that
     // a caller of a removed callable is still reached.
+    state.find_reparented(old, new);
+    let mut observed: BTreeMap<String, String> = BTreeMap::new();
     let mut reached: [BTreeMap<String, BTreeSet<String>>; 2] = Default::default();
     for (version, (files, world)) in [(before, old), (after, new)].into_iter().enumerate() {
         for call in files.iter().flat_map(|facts| &facts.calls) {
             let Some(owner) = &call.owner else { continue };
+            let resolution = world.resolve(call);
+            if let Some(scope) =
+                state.observed_scope(call, resolution.entry.is_none(), resolution.scope.as_deref())
+            {
+                observed.entry(owner.clone()).or_insert(scope);
+            }
             for entry in world.targets(call) {
                 reached[version].entry(owner.clone()).or_default().insert(entry.record.id.clone());
                 if entry.dependency && &entry.record.id != owner {
@@ -990,7 +1165,8 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
     // An unchanged body can still call something else: an added override,
     // mixin or shadowing constant changes what its calls resolve to.
     let [old_targets, new_targets] = &reached;
-    let owners: BTreeSet<&String> = old_targets.keys().chain(new_targets.keys()).collect();
+    let owners: BTreeSet<&String> =
+        old_targets.keys().chain(new_targets.keys()).chain(observed.keys()).collect();
     let none = BTreeSet::new();
     for owner in owners {
         let (Some(prior), Some(current)) = (old.effective.get(owner), new.effective.get(owner))
@@ -999,7 +1175,9 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
         };
         let was = old_targets.get(owner).unwrap_or(&none);
         let now = new_targets.get(owner).unwrap_or(&none);
-        if let Some(moved) = was.symmetric_difference(now).next() {
+        let moved =
+            was.symmetric_difference(now).next().into_iter().chain(observed.get(owner)).min();
+        if let Some(moved) = moved {
             if let Some(direct) = state.changes.get_mut(owner) {
                 if matches!(
                     direct.kind,
@@ -1360,16 +1538,25 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             });
             continue;
         }
-        if old.conv.arity_model
-            && resolution.entry.is_none()
-            && matches!(call.name.as_str(), "is_a?" | "kind_of?" | "ancestors" | "superclass")
-            && let Some(scope) = &resolution.scope
-            && old.ancestors(scope) != new.ancestors(scope)
-            && let Some(record) = old.effective.get(scope)
-        {
+        if let Some(observed) = state.observed_scope(
+            call,
+            resolution.entry.is_none() && next_resolution.entry.is_none(),
+            resolution.scope.as_deref(),
+        ) {
+            let record = old.effective.get(&observed).or_else(|| new.effective.get(&observed));
+            let signature = record.map(|record| record.signature.clone());
             state.affected.push(AffectedCall {
                 call: call.clone(),
-                change: change(record, new.effective.get(scope), ChangeKind::BodyChanged, None),
+                change: SymbolChange {
+                    name: observed.rsplit("::").next().unwrap_or_default().to_string(),
+                    kind: ChangeKind::BodyChanged,
+                    file: record.map(|record| record.file.clone()).unwrap_or_default(),
+                    before_signature: signature.clone(),
+                    after_signature: signature,
+                    via: state.membership.get(&observed).cloned(),
+                    replaces: None,
+                    symbol_id: observed,
+                },
                 matched_by: "ancestry".into(),
             });
             continue;

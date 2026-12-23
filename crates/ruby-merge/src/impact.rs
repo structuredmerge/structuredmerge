@@ -238,8 +238,10 @@ impl<'a> Walker<'a> {
                     let shape = CallShape { positional: 1, keywords: vec![] };
                     let left = self.field(node, "left");
                     self.record_plain_call(node, &operator, left, Some(shape), ctx);
+                    self.visit_except_constant_receiver(node, left, ctx);
+                } else {
+                    self.visit_children(node, ctx);
                 }
-                self.visit_children(node, ctx);
             }
             "block" | "do_block" | "lambda" => self.visit_block(node, ctx),
             "exception_variable" | "left_assignment_list" => {
@@ -565,6 +567,11 @@ impl<'a> Walker<'a> {
                     );
                 }
             }
+            // `binding` and `eval` can read any local by name.
+            let reflective =
+                ["binding", "eval", "instance_eval", "local_variable_get", "local_variables"]
+                    .iter()
+                    .any(|name| names.contains(name));
             let mut bindings = vec![];
             let mut position = 0;
             let mut optional = 0;
@@ -587,7 +594,7 @@ impl<'a> Walker<'a> {
                             .descendants(value)
                             .iter()
                             .any(|n| n.kind == "interpolation"));
-                    if !inert || names.contains(name) {
+                    if !inert || reflective || names.contains(name) {
                         let fp = self.index.canonical_ast_fingerprint(value);
                         signature
                             .defaults
