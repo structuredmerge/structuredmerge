@@ -19,7 +19,7 @@ run = "cargo check --workspace"
 run = "cargo test --workspace"
 
 [tasks.alef-verify]
-run = "alef verify --exit-code"
+run = "alef verify"
 
 [tasks.ruby-spec]
 run = "bundle check || bundle install && bundle exec rake spec"

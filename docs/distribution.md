@@ -73,7 +73,7 @@ may require a new protocol version without renaming a package. Provider-native
 extensions may evolve without forcing unrelated providers to adopt a lossy
 common AST.
 
-Generated code is release input. `alef verify --exit-code`, host binding tests,
+Generated code is release input. `alef verify`, host binding tests,
 and an isolated install of each platform package must pass from a clean
 checkout before publication.
 

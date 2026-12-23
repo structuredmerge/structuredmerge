@@ -292,7 +292,7 @@ def main(argv=None) -> int:
             print("\n".join(changes) if changes else "nothing to update")
             if changes:
                 print(
-                    "\nNow regenerate and verify: alef generate, alef verify --exit-code, then the full test suites."
+                    "\nNow regenerate and verify: alef generate, alef verify, then the full test suites."
                 )
             return 0
         for name, hits, latest in (

@@ -12,6 +12,8 @@
 
 ### Fixed
 
+- [kc] pin-bump-pull-request: The `Pin bump` workflow can open its pull request again: it ignores the git hooks `alef all` installs, and reports a missing `PIN_BUMP_TOKEN` before trying to push workflow edits. Drop `alef verify --exit-code`, a no-op that alef 1.0.0 removed.
+
 ### Security
 
 ## [0.5.0] - 2026-12-06

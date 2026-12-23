@@ -21,7 +21,7 @@ JSON strings. Native syntax failures retain their parse diagnostics.
 
 Ruby and Python bindings are generated from the active `alef.toml` with the upstream
 release pinned in `workspace-scripts/alef-version` (bumped to the latest release often;
-no local Alef fork is used). `alef verify --exit-code` must stay clean.
+no local Alef fork is used). `alef verify` must stay clean.
 
 The facade also exposes `merge_yaml_mapping`, a concrete projection of the
 existing YAML block-mapping operation. Generated Ruby/Psych tests exercise real

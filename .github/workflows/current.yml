@@ -403,7 +403,7 @@ jobs:
             workspace-scripts/alef-version "$PWD/tmp/alef-bin"
           echo "$PWD/tmp/alef-bin" >> "$GITHUB_PATH"
       - name: Verify generated bindings
-        run: alef verify --exit-code
+        run: alef verify
       - name: Reproduce generated tree twice
         shell: bash
         run: |
