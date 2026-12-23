@@ -4,6 +4,7 @@
 
 ### Added
 
+- Show the StructuredMerge logo at the top of the root README and every hand-written crate README, as the Ruby implementation does.
 - Document every crate: each crate README now has a synopsis, configuration notes and a usage example, and READMEs were added for `ast-crispr`, `ast-merge-git`, `bash-merge`, `rbs-merge`, `smorg`, `structuredmerge-core-py` and `ingest_observation`. The READMEs are also the crate-level rustdoc, so their examples run as doctests and docs.rs has a front page.
 
 ### Changed

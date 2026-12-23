@@ -1,3 +1,8 @@
+[![structuredmerge Logo by Aboling0, CC BY-SA 4.0][🖼️structuredmerge-i]][🖼️structuredmerge]
+
+[🖼️structuredmerge-i]: https://logos.galtzo.com/assets/images/structuredmerge/avatar-192px.svg
+[🖼️structuredmerge]: https://github.com/structuredmerge
+
 # StructuredMerge Kernel
 
 StructuredMerge provides a Rust kernel and generated bindings for tools that need portable
