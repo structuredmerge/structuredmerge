@@ -20,6 +20,8 @@ const SEND_METHODS: &[&str] = &["send", "public_send", "__send__"];
 const EVAL_METHODS: &[&str] = &["eval", "instance_eval", "class_eval", "module_eval"];
 const LOOKUP_METHODS: &[&str] =
     &["const_get", "method", "public_method", "instance_method", "constantize", "safe_constantize"];
+/// Fingerprint of a method removed with `undef`.
+const UNDEFINED: &str = "undefined";
 const IGNORED_CALLS: &[&str] = &["require", "require_relative"];
 const PRIVATE_BY_DEFAULT: &[&str] =
     &["initialize", "initialize_copy", "method_missing", "respond_to_missing?"];
@@ -162,6 +164,11 @@ impl<'a> Walker<'a> {
 
     /// An instance variable only ever assigned `Const.new` is typed as that constant.
     fn finish(mut self, facts: &mut FileFacts) {
+        // A later definition replaces an `undef` marker.
+        let undefined = |symbol: &SymbolRecord| symbol.body_fingerprint == UNDEFINED;
+        let defined: HashSet<String> =
+            self.symbols.iter().filter(|s| !undefined(s)).map(|s| s.id.clone()).collect();
+        self.symbols.retain(|symbol| !undefined(symbol) || !defined.contains(&symbol.id));
         for (at, key) in std::mem::take(&mut self.ivar_calls) {
             let types = self.ivars.get(&key);
             let path = types
@@ -254,7 +261,15 @@ impl<'a> Walker<'a> {
                     self.visit(value, ctx);
                 }
             }
-            "undef" | "simple_symbol" | "hash_key_symbol" | "string_content" | "comment" => {}
+            "undef" => {
+                if ctx.scope.is_some() && ctx.owner.is_none() {
+                    for name in self.named_children(node) {
+                        let name = Self::text(name).trim_start_matches(':').to_string();
+                        self.undefine(node, &name, true, ctx);
+                    }
+                }
+            }
+            "simple_symbol" | "hash_key_symbol" | "string_content" | "comment" => {}
             _ => self.visit_children(node, ctx),
         }
     }
@@ -743,6 +758,15 @@ impl<'a> Walker<'a> {
                 }
                 self.add_alias(node, &names[0], &names[1], ctx);
             }
+            "undef_method" | "remove_method" => {
+                let names = self.literals(&args);
+                if names.len() != args.len() {
+                    return self.dynamic_declaration(node, name, ctx);
+                }
+                for method in names {
+                    self.undefine(node, &method, name == "undef_method", ctx);
+                }
+            }
             "define_method" | "define_singleton_method" => {
                 return self.define_method(node, name, &args, ctx);
             }
@@ -911,6 +935,27 @@ impl<'a> Walker<'a> {
         let target = Self::method_id(ctx.scope.as_deref(), old_name, ctx.singleton);
         let exported = self.states[ctx.state].public;
         self.add_symbol(node, ctx, new_name, ctx.singleton, None, "alias", exported, Some(target));
+    }
+
+    /// Drop a method declared earlier in this file. `undef` also leaves a
+    /// private marker, which hides an inherited method of the same name.
+    fn undefine(&mut self, node: Node<'_>, name: &str, marker: bool, ctx: &Ctx) {
+        let id = Self::method_id(ctx.scope.as_deref(), name, ctx.singleton);
+        // An alias keeps the implementation it was made from.
+        if let Some(source) = self.symbols.iter().rev().find(|symbol| symbol.id == id).cloned() {
+            for symbol in &mut self.symbols {
+                if symbol.alias_of.as_deref() == Some(id.as_str()) {
+                    symbol.signature = source.signature.clone();
+                    symbol.parameters = source.parameters.clone();
+                    symbol.body_fingerprint = source.body_fingerprint.clone();
+                    symbol.alias_of = source.alias_of.clone();
+                }
+            }
+        }
+        self.symbols.retain(|symbol| symbol.id != id);
+        if marker {
+            self.add_symbol(node, ctx, name, ctx.singleton, None, UNDEFINED, false, None);
+        }
     }
 
     fn add_delegator(&mut self, node: Node<'_>, name: &str, target: &str, ctx: &Ctx) {
@@ -1275,6 +1320,63 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// Note the literal member a reflective call asks for.
+    fn record_member(
+        &mut self,
+        node: Node<'_>,
+        name: &str,
+        member: String,
+        receiver: Option<Node<'_>>,
+        at: usize,
+        ctx: &Ctx,
+    ) {
+        match name {
+            "respond_to?"
+            | "method_defined?"
+            | "public_method_defined?"
+            | "private_method_defined?"
+            | "protected_method_defined?" => {}
+            // The returned object runs the named method.
+            "method" | "public_method" | "instance_method" | "public_instance_method" => {
+                let instance = name.ends_with("instance_method");
+                if !instance || self.calls[at].receiver_kind == ReceiverKind::Const {
+                    let fetched = self.record_plain_call(node, &member, receiver, None, ctx);
+                    let call = &mut self.calls[fetched];
+                    call.bypass_visibility = !name.starts_with("public");
+                    if instance {
+                        call.receiver_kind = ReceiverKind::New;
+                        call.target = call.target.take().map(|target| {
+                            let scope = target.len() - member.len() - 1;
+                            format!("{}#{member}", &target[..scope])
+                        });
+                    }
+                }
+            }
+            "const_defined?" | "const_get" if member.contains("::") => {
+                // Every segment is looked up in the one before it.
+                let mut step = self.calls[at].clone();
+                if step.receiver_kind != ReceiverKind::Const || member.starts_with("::") {
+                    return;
+                }
+                let mut path = step.receiver_path.take().unwrap_or_default();
+                for (depth, segment) in member.split("::").enumerate() {
+                    step.receiver_path = Some(path.clone());
+                    step.member_name = Some(segment.to_string());
+                    path = format!("{path}::{segment}");
+                    if depth == 0 {
+                        self.calls[at] = step.clone();
+                    } else {
+                        self.calls.push(step.clone());
+                    }
+                }
+                return;
+            }
+            "const_defined?" | "const_get" => {}
+            _ => return,
+        }
+        self.calls[at].member_name = Some(member);
+    }
+
     /// Record a method call. Returns false when the call was consumed as a
     /// dynamic declaration and its children must not be walked again.
     fn record_call(
@@ -1326,6 +1428,10 @@ impl<'a> Walker<'a> {
         }
         let shape = self.shape(&args);
         let at = self.record_plain_call(node, &name, receiver, shape, ctx);
+        let member = args.first().and_then(|arg| self.literal(arg)).filter(|k| !k.contains('\\'));
+        if let Some(member) = member {
+            self.record_member(node, &name, member, receiver, at, ctx);
+        }
         self.calls[at].bypass_visibility = matches!(method, "send" | "__send__");
         if let Some(kind) = dynamic {
             self.escape(kind, node, ctx.owner.clone(), ctx.scope.clone(), Some(at));

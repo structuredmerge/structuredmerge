@@ -272,6 +272,9 @@ pub struct CallSite {
     pub in_block: bool,
     #[serde(skip)]
     pub bypass_visibility: bool,
+    /// Literal member requested by a Ruby reflection predicate.
+    #[serde(skip)]
+    pub member_name: Option<String>,
 }
 
 /// A construct the static model cannot follow. `call` carries the receiver of
@@ -671,18 +674,23 @@ impl World {
         list
     }
 
-    /// Preserve defining owners for queries such as instance_methods(false).
-    /// Index once per world instead of scanning every symbol for every class.
-    fn members_by_owner(&self) -> HashMap<&str, BTreeSet<(&str, bool)>> {
-        let mut members = HashMap::new();
-        for entry in self.symbols.values() {
+    /// Compare by full id before projecting to names: moving an override to a
+    /// parent is observable through instance_methods(false).
+    fn changed_members(&self, other: &Self) -> HashMap<&str, Vec<Member>> {
+        let mut changes = HashMap::new();
+        for (id, entry) in &self.symbols {
             let record = &entry.record;
-            members
+            if let Some(peer) = other.symbols.get(id)
+                && record.exported == peer.record.exported
+            {
+                continue;
+            }
+            changes
                 .entry(record.owner.as_str())
-                .or_insert_with(BTreeSet::new)
-                .insert((record.id.as_str(), record.exported));
+                .or_insert_with(Vec::new)
+                .push(Member { name: record.name.clone(), callable: record.is_callable() });
         }
-        members
+        changes
     }
 
     /// Constant lookup as Ruby does it: lexical scopes first, then the
@@ -910,10 +918,67 @@ impl World {
         }
     }
 
+    /// What a Ruby lookup falls back to when the named member is missing:
+    /// `respond_to_missing?`, `const_missing`, or a top-level constant.
+    fn fallback(&self, call: &CallSite) -> Option<&Entry> {
+        if !self.conv.arity_model || self.resolve(call).entry.is_some() {
+            return None;
+        }
+        let path = call.receiver_path.as_deref().unwrap_or_default();
+        if call.dispatch == Dispatch::Constant {
+            if self.known_const(&self.lookup_const(path, &call.nesting)) {
+                return None;
+            }
+            let scope = match path.rsplit_once("::") {
+                Some((scope, _)) => self.lookup_const(scope, &call.nesting),
+                None => call.nesting.last()?.clone(),
+            };
+            return self.singleton_method(&scope, "const_missing", None);
+        }
+        if call.dispatch != Dispatch::Method {
+            return None;
+        }
+        let (scope, singleton) = match call.receiver_kind {
+            ReceiverKind::Const => (self.lookup_const(path, &call.nesting), true),
+            ReceiverKind::New => (self.lookup_const(path, &call.nesting), false),
+            ReceiverKind::Current => (call.self_scope.clone()?, call.self_singleton),
+            _ => return None,
+        };
+        let member = call.member_name.as_deref();
+        match call.name.as_str() {
+            "respond_to?" | "method" | "public_method" => {
+                let found = member.and_then(|name| self.lookup(&scope, name, singleton, None));
+                if found.is_some_and(|entry| entry.record.exported || call.name == "method") {
+                    return None;
+                }
+                self.lookup(&scope, "respond_to_missing?", singleton, None)
+            }
+            "const_get" | "const_defined?" if singleton => {
+                if let Some(name) = member {
+                    if self.known_const(&self.lookup_const(&format!("::{scope}::{name}"), &[])) {
+                        return None;
+                    }
+                    if self.known_const(name) {
+                        return self.symbols.get(name);
+                    }
+                }
+                // A literal const_get on a constant is also recorded as a
+                // constant reference, which reaches const_missing itself.
+                let recorded = member.is_some() && call.receiver_kind == ReceiverKind::Const;
+                if call.name == "const_defined?" || recorded {
+                    return None;
+                }
+                self.singleton_method(&scope, "const_missing", None)
+            }
+            _ => None,
+        }
+    }
+
     /// Every symbol a call may dispatch to, including overrides in descendants
     /// when the receiver is the current object.
     fn targets(&self, call: &CallSite) -> Vec<Entry> {
         let mut found: Vec<Entry> = self.resolve(call).entry.into_iter().collect();
+        found.extend(self.fallback(call).cloned());
         // A call on a constant also depends on the constant's own value.
         if call.dispatch == Dispatch::Method
             && matches!(call.receiver_kind, ReceiverKind::Const | ReceiverKind::New)
@@ -957,7 +1022,7 @@ struct State {
     /// Ancestors some scope gained or lost, with that scope.
     membership: BTreeMap<String, String>,
     /// Scopes with a different set of callables and constants.
-    retabled: HashSet<String>,
+    retabled: HashMap<String, Vec<Member>>,
     /// Class-level escapes per scope, for the before and after version.
     scope_escapes: [HashMap<String, Vec<DynamicEscape>>; 2],
     changed_names: HashMap<String, Vec<SymbolRecord>>,
@@ -981,6 +1046,22 @@ const ANCESTRY_QUERIES: &[&str] = &[
     "included_modules",
     "subclasses",
 ];
+#[derive(Clone, Debug)]
+struct Member {
+    name: String,
+    callable: bool,
+}
+
+impl Member {
+    fn observed_by(&self, call: &CallSite) -> bool {
+        let constant = matches!(call.name.as_str(), "const_defined?" | "const_get" | "constants");
+        if constant == self.callable {
+            return false;
+        }
+        call.member_name.as_ref().is_none_or(|name| name == &self.name)
+    }
+}
+
 /// Built-in queries that observe which methods and constants a class has.
 const TABLE_QUERIES: &[&str] = &[
     "const_defined?",
@@ -1010,17 +1091,21 @@ impl State {
         if !old.conv.arity_model {
             return;
         }
-        let before = old.members_by_owner();
-        let after = new.members_by_owner();
+        let before = old.changed_members(new);
+        let after = new.changed_members(old);
         for id in old.scopes.keys() {
             if !new.scopes.contains_key(id) {
                 continue;
             }
             let (was, now) = (old.lineage(id), new.lineage(id));
-            if was.iter().any(|owner| before.get(owner.as_str()) != after.get(owner.as_str())) {
-                self.retabled.insert(id.clone());
-            }
             if was == now {
+                for owner in was {
+                    for changes in [&before, &after] {
+                        if let Some(members) = changes.get(owner.as_str()) {
+                            self.retabled.entry(id.clone()).or_default().extend_from_slice(members);
+                        }
+                    }
+                }
                 continue;
             }
             self.reparented.insert(id.clone());
@@ -1056,12 +1141,33 @@ impl State {
                     self.reparented.contains(scope) || self.membership.contains_key(scope)
                 } else {
                     TABLE_QUERIES.contains(&name)
-                        && (self.retabled.contains(scope) || self.reparented.contains(scope))
+                        && (self.reparented.contains(scope)
+                            || self.retabled.get(scope).is_some_and(|members| {
+                                members.iter().any(|member| member.observed_by(call))
+                            }))
                 }
             }
             _ => false,
         };
         hit.then(|| scope.to_string())
+    }
+
+    /// The receiver whose fallback for a missing member changed. See
+    /// [`World::fallback`].
+    fn observed_fallback(&mut self, call: &CallSite, old: &World, new: &World) -> Option<String> {
+        let (was, now) = (old.fallback(call), new.fallback(call));
+        let id = |entry: Option<&Entry>| entry.map(|entry| entry.record.id.clone());
+        let (was, now) = (id(was), id(now));
+        let hook = was.clone().or_else(|| now.clone())?;
+        // Whether a constant is defined does not depend on its value.
+        let changed = call.name != "const_defined?" && self.changes.contains_key(&hook);
+        if was != now || changed {
+            return Some(hook);
+        }
+        if let Some(reason) = self.suspects.get(&hook).cloned() {
+            self.note(format!("{hook} may reach changed code: {reason}"));
+        }
+        None
     }
 
     fn note(&mut self, message: String) {
@@ -1412,14 +1518,15 @@ fn match_redirect(
         replaces: entry.map(|entry| entry.record.id.clone()),
     };
     let mut result = match prior {
-        // The previous initializer was inherited from outside the model, so
-        // its arity is unknown. The consumer's call worked before; it breaks
-        // when the added initializer rejects it.
+        // The previous callable was inherited from outside the model, so its
+        // arity is unknown. The consumer's call worked before; it breaks
+        // when the added one rejects it.
         None => match (&call.arguments, &target.parameters) {
             (Some(arguments), Some(parameters)) if parameters.accepts(arguments) => Some(delta),
             (Some(_), Some(_)) => {
                 Some(SymbolChange { kind: ChangeKind::SignatureChanged, ..delta })
             }
+            _ if call.name != "new" => Some(delta),
             _ => {
                 state.note(format!(
                     "unresolved arguments for {} at {}:{}",
@@ -1465,6 +1572,16 @@ fn match_redirect(
 /// still satisfies does nothing new for the caller.
 fn unaffected_caller(callee: &str, caller: &str, old: &World, new: &World, state: &State) -> bool {
     let Some(found) = state.changes.get(callee) else { return false };
+    let edge = (callee.to_string(), caller.to_string());
+    let calls = state.edge_calls.get(&edge);
+    // An alias is the same callable: its own diff already shows a direct change.
+    if calls.is_none()
+        && state.aliases.contains(&edge)
+        && found.via.is_none()
+        && found.kind != ChangeKind::TransitiveBodyChanged
+    {
+        return true;
+    }
     if found.kind != ChangeKind::SignatureChanged || found.via.is_some() {
         return false;
     }
@@ -1481,18 +1598,15 @@ fn unaffected_caller(callee: &str, caller: &str, old: &World, new: &World, state
     if prior.body_fingerprint != current.body_fingerprint {
         return false;
     }
-    let edge = (callee.to_string(), caller.to_string());
-    match state.edge_calls.get(&edge) {
-        // An alias is the same callable: its own diff already shows the signature.
-        None => state.aliases.contains(&edge),
-        Some(calls) => calls.iter().all(|call| {
+    calls.is_some_and(|calls| {
+        calls.iter().all(|call| {
             call.arguments.as_ref().is_some_and(|shape| {
                 before.accepts(shape)
                     && after.accepts(shape)
                     && before.same_bindings(after, Some(shape))
             })
-        }),
-    }
+        })
+    })
 }
 
 /// A callable that is not declared statically on a scope whose ancestry
@@ -1549,17 +1663,21 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             });
             continue;
         }
-        if let Some(observed) = state.observed_scope(
-            call,
-            resolution.entry.is_none() && next_resolution.entry.is_none(),
-            resolution.scope.as_deref(),
-        ) {
+        let unresolved_call = resolution.entry.is_none() && next_resolution.entry.is_none();
+        let mut observed = state.observed_scope(call, unresolved_call, resolution.scope.as_deref());
+        if observed.is_none() && unresolved_call {
+            observed = state.observed_fallback(call, old, new);
+        }
+        if let Some(observed) = observed {
             let record = old.effective.get(&observed).or_else(|| new.effective.get(&observed));
             let signature = record.map(|record| record.signature.clone());
             state.affected.push(AffectedCall {
                 call: call.clone(),
                 change: SymbolChange {
-                    name: observed.rsplit("::").next().unwrap_or_default().to_string(),
+                    name: record.map_or_else(
+                        || observed.rsplit("::").next().unwrap_or_default().to_string(),
+                        |record| record.name.clone(),
+                    ),
                     kind: ChangeKind::BodyChanged,
                     file: record
                         .map(|record| record.file.clone())
@@ -1575,15 +1693,16 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             continue;
         }
         // The call resolves to a different dependency symbol after the upgrade:
-        // an added override or mixin replaces an unchanged inherited callable.
+        // an added override or mixin replaces an unchanged inherited callable,
+        // or a method such as `to_s` that comes from outside the model.
         if let Some(next) = next_resolution.entry
             && next.dependency
             && resolution.entry.as_ref().is_none_or(|e| e.record.id != next.record.id)
             && (resolution.entry.is_some()
                 || (old.conv.arity_model
                     && call.dispatch == Dispatch::Method
-                    && call.name == "new"
-                    && resolution.scope.as_deref().is_some_and(|s| old.dependency_scope(s))))
+                    && (call.name != "new"
+                        || resolution.scope.as_deref().is_some_and(|s| old.dependency_scope(s)))))
         {
             match_redirect(call, resolution.entry.as_ref(), &next, old, new, state);
             continue;
