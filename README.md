@@ -196,6 +196,11 @@ non-literal `send`, `eval` or `method_missing`, or when the dependency does not
 parse. Expect UNKNOWN on many real upgrades: duck-typed receivers are common and
 the tool does not guess. It reads no type signatures and does not run code.
 
+A call that resolves to a different symbol after the upgrade (an added
+override, mixin or shadowing constant) is reported with `matched_by: "dispatch"`
+and the symbol it `replaces`. A changed default, or an added parameter, counts
+only when the body mentions that parameter.
+
 Rust and TypeScript support is syntactic. It has no type inference, no trait or
 overload resolution, no `use`/`import` resolution, and no macro expansion. Calls
 match by path and name, receivers are typed only from an obvious constructor on

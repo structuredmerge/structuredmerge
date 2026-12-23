@@ -559,8 +559,9 @@ impl<'a> Walker<'a> {
                 let value = self.field(parameter, "value");
                 let name = Self::text(self.field(parameter, "name").unwrap_or(parameter));
                 match parameter.kind.as_str() {
+                    // A default only matters when the body mentions its parameter.
                     "keyword_parameter" => {
-                        if let Some(value) = value {
+                        if let Some(value) = value.filter(|_| names.contains(name)) {
                             let default = self.index.canonical_ast_fingerprint(value);
                             keyword_defaults.push(format!("{name}={default}"));
                         }
@@ -571,7 +572,7 @@ impl<'a> Walker<'a> {
                         position += 1;
                     }
                     "identifier" | "optional_parameter" | "splat_parameter" => {
-                        if let Some(value) = value {
+                        if let Some(value) = value.filter(|_| names.contains(name)) {
                             parts.push(format!("={}", self.index.canonical_ast_fingerprint(value)));
                         }
                         if names.contains(name) {

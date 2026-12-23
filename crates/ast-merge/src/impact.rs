@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Body fingerprint for grammars whose parameters carry `pattern` and `value`
 /// fields (Rust and TypeScript). It adds what a types-only signature and the
-/// body miss: default values, and the position of each binding the body
-/// mentions, so swapping two same-typed parameters is a change.
+/// body miss, for each binding the body mentions: its position, so swapping
+/// two same-typed parameters is a change, and its default value.
 pub fn positional_body_fingerprint(
     index: &tree_haver::NormalizedTreeIndex<'_>,
     parameters: Option<&tree_haver::NormalizedTreeNode>,
@@ -39,13 +39,14 @@ pub fn positional_body_fingerprint(
         let field = |name: &str| {
             index.children(param).into_iter().find(|n| n.field_name.as_deref() == Some(name))
         };
-        if let Some(pattern) = field("pattern")
-            && names.contains(pattern.source_fragment.as_str())
-        {
-            result.push_str(&format!(":{i}:{}", pattern.source_fragment));
-        }
+        // A parameter the body never mentions cannot change what it does.
+        let Some(pattern) = field("pattern").filter(|p| names.contains(p.source_fragment.as_str()))
+        else {
+            continue;
+        };
+        result.push_str(&format!(":{i}:{}", pattern.source_fragment));
         if let Some(value) = field("value") {
-            result.push_str(&format!(":{i}={}", index.canonical_ast_fingerprint(value)));
+            result.push_str(&format!("={}", index.canonical_ast_fingerprint(value)));
         }
     }
     result
@@ -288,7 +289,13 @@ pub struct SymbolChange {
     pub file: String,
     pub before_signature: Option<String>,
     pub after_signature: Option<String>,
+    /// The changed symbol this one reaches, when the change is (also) in
+    /// something it calls.
     pub via: Option<String>,
+    /// The symbol the call resolved to before the upgrade, when it now
+    /// resolves to `symbol_id` instead.
+    #[serde(default)]
+    pub replaces: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -494,9 +501,14 @@ impl World {
             if !scope.dependency || self.symbols.contains_key(id) {
                 continue;
             }
+            // Only ancestors outside the model: a change among modelled
+            // ancestors shows up as calls resolving to different symbols.
             let resolve = |refs: &[ConstRef]| {
-                let mut ids: Vec<String> =
-                    refs.iter().map(|(path, nesting)| self.resolve_const(path, nesting)).collect();
+                let mut ids: Vec<String> = refs
+                    .iter()
+                    .map(|(path, nesting)| self.resolve_const(path, nesting))
+                    .filter(|id| !self.scopes.contains_key(id))
+                    .collect();
                 let mut seen = HashSet::new();
                 ids.retain(|id| seen.insert(id.clone()));
                 ids.join(",")
@@ -505,6 +517,7 @@ impl World {
                 .superclasses
                 .last()
                 .map(|(path, nesting)| self.resolve_const(path, nesting))
+                .filter(|id| !self.scopes.contains_key(id))
                 .unwrap_or_default();
             let ancestry = format!(
                 "ancestry:{superclass};{};{};{}",
@@ -813,6 +826,10 @@ struct State {
     callers: HashMap<String, BTreeSet<String>>,
     unknown_calls: BTreeMap<String, Vec<CallSite>>,
     suspects: BTreeMap<String, String>,
+    /// Calls behind each (callee, caller) edge, from both versions.
+    edge_calls: HashMap<(String, String), Vec<CallSite>>,
+    /// (target, alias) edges.
+    aliases: HashSet<(String, String)>,
     /// Class-level escapes per scope, for the before and after version.
     scope_escapes: [HashMap<String, Vec<DynamicEscape>>; 2],
     changed_names: HashMap<String, Vec<SymbolRecord>>,
@@ -862,6 +879,7 @@ fn change(
         before_signature: Some(before.signature.clone()),
         after_signature: after.map(|record| record.signature.clone()),
         via,
+        replaces: None,
     }
 }
 
@@ -893,6 +911,11 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
             for entry in world.targets(call) {
                 reached[version].entry(owner.clone()).or_default().insert(entry.record.id.clone());
                 if entry.dependency && &entry.record.id != owner {
+                    state
+                        .edge_calls
+                        .entry((entry.record.id.clone(), owner.clone()))
+                        .or_default()
+                        .push(call.clone());
                     state.callers.entry(entry.record.id).or_default().insert(owner.clone());
                 }
             }
@@ -902,11 +925,9 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
         }
         for record in world.effective.values() {
             if let Some(target) = world.alias_target(record) {
-                state
-                    .callers
-                    .entry(target.record.id.clone())
-                    .or_default()
-                    .insert(record.id.clone());
+                let edge = (target.record.id.clone(), record.id.clone());
+                state.callers.entry(edge.0.clone()).or_default().insert(edge.1.clone());
+                state.aliases.insert(edge);
             }
         }
     }
@@ -942,6 +963,9 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
         let callers: Vec<String> =
             state.callers.get(&callee).into_iter().flatten().cloned().collect();
         for caller in callers {
+            if unaffected_caller(&callee, &caller, old, new, &state) {
+                continue;
+            }
             if let Some(direct) = state.changes.get_mut(&caller) {
                 if matches!(
                     direct.kind,
@@ -949,6 +973,8 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
                 ) && direct.via.is_none()
                 {
                     direct.via = Some(callee.clone());
+                    // Its own callers may have been skipped while it looked signature-only.
+                    queue.push(caller);
                 }
                 continue;
             }
@@ -1045,22 +1071,8 @@ fn classify(
 ) -> Option<SymbolChange> {
     let prior = &old.effective[&entry.record.id];
     match found.kind {
-        ChangeKind::Removed => {
-            if !prior.is_callable() {
-                return Some(found.clone());
-            }
-            let moved = new.resolve(call).entry.filter(|moved| moved.dependency);
-            let Some(moved) = moved else {
-                return Some(found.clone());
-            };
-            let current = new.effective.get(&moved.record.id).unwrap_or(&moved.record);
-            let relocated = SymbolChange {
-                after_signature: Some(current.signature.clone()),
-                via: Some(current.id.clone()),
-                ..found.clone()
-            };
-            compare_arity(call, prior, current, relocated, old.conv, state)
-        }
+        // A call that falls back to another dependency symbol is a redirect.
+        ChangeKind::Removed => Some(found.clone()),
         ChangeKind::SignatureChanged => {
             let current = &new.effective[&entry.record.id];
             compare_arity(call, prior, current, found.clone(), old.conv, state)
@@ -1086,9 +1098,8 @@ fn compare_arity(
     conv: Conventions,
     state: &mut State,
 ) -> Option<SymbolChange> {
-    let same_body = prior.body_fingerprint == current.body_fingerprint
-        && !(matches!(found.kind, ChangeKind::SignatureChanged | ChangeKind::VisibilityRestricted)
-            && found.via.is_some());
+    // `via` on a direct change means something it calls changed too.
+    let same_body = prior.body_fingerprint == current.body_fingerprint && found.via.is_none();
     let body_change = || SymbolChange { kind: ChangeKind::BodyChanged, ..found.clone() };
     if prior.signature == current.signature {
         return (!same_body).then(body_change);
@@ -1138,7 +1149,8 @@ fn match_redirect(
         file: target.file.clone(),
         before_signature: Some(prior.map_or_else(|| "(?)".into(), |p| p.signature.clone())),
         after_signature: Some(target.signature.clone()),
-        via: entry.map(|entry| entry.record.id.clone()),
+        via: None,
+        replaces: entry.map(|entry| entry.record.id.clone()),
     };
     let mut result = match prior {
         // The previous initializer was inherited from outside the model, so
@@ -1186,6 +1198,35 @@ fn match_redirect(
                 state.note(format!("{id} may reach changed code: {reason}"));
             }
         }
+    }
+}
+
+/// A callee whose only change is a signature every call from this caller
+/// still satisfies does nothing new for the caller.
+fn unaffected_caller(callee: &str, caller: &str, old: &World, new: &World, state: &State) -> bool {
+    let Some(found) = state.changes.get(callee) else { return false };
+    if found.kind != ChangeKind::SignatureChanged || found.via.is_some() {
+        return false;
+    }
+    let (Some(prior), Some(current)) = (old.effective.get(callee), new.effective.get(callee))
+    else {
+        return false;
+    };
+    let (Some(before), Some(after)) = (&prior.parameters, &current.parameters) else {
+        return false;
+    };
+    if prior.body_fingerprint != current.body_fingerprint {
+        return false;
+    }
+    let edge = (callee.to_string(), caller.to_string());
+    match state.edge_calls.get(&edge) {
+        // An alias is the same callable: its own diff already shows the signature.
+        None => state.aliases.contains(&edge),
+        Some(calls) => calls.iter().all(|call| {
+            call.arguments
+                .as_ref()
+                .is_some_and(|shape| before.accepts(shape) && after.accepts(shape))
+        }),
     }
 }
 

@@ -224,7 +224,11 @@ fn print_text_report(report: &ImpactReport, stdout: &mut dyn Write) {
     if !report.affected_calls.is_empty() {
         let _ = writeln!(stdout, "\nAffected call sites:");
         for a in &report.affected_calls {
-            let via = a.change.via.as_deref().map(|v| format!(" (via {v})")).unwrap_or_default();
+            let mut via =
+                a.change.via.as_deref().map(|v| format!(" (via {v})")).unwrap_or_default();
+            if let Some(replaced) = &a.change.replaces {
+                via.push_str(&format!(" (replaces {replaced})"));
+            }
             let _ = writeln!(
                 stdout,
                 "  - {}:{} calls {} -> {} on {}{via} [{}]",
@@ -311,6 +315,21 @@ mod tests {
         kinds
     }
 
+    /// `smorg-rb` asserts the same digest for its copy
+    /// (`gems/smorg-rb/spec/fixtures/impact/ruby_cases.json`). When the cases
+    /// change, update the file and this value in both repositories.
+    #[test]
+    fn shared_cases_match_the_ruby_copy() {
+        // FNV-1a, ignoring carriage returns a checkout may add.
+        let digest = include_bytes!("ruby_cases.json")
+            .iter()
+            .filter(|byte| **byte != b'\r')
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+        assert_eq!(format!("{digest:016x}"), "afc643aa15ae62d6");
+    }
+
     /// The cases in `ruby_cases.json` are shared verbatim with `smorg-rb`.
     #[test]
     fn ruby_impact_contract() {
@@ -370,7 +389,8 @@ mod tests {
             serde_json::json!({
                 "symbol_id": "A.f", "name": "f", "kind": "body_changed", "file": "dep.rb",
                 "before_signature": "(_, _=?, *, k:, o:?, **)",
-                "after_signature": "(_, _=?, *, k:, o:?, **)", "via": null
+                "after_signature": "(_, _=?, *, k:, o:?, **)", "via": null,
+                "replaces": null
             })
         );
         // The top-level keys are emitted in the order `smorg-rb` uses.
