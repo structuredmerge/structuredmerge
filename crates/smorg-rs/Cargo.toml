@@ -27,8 +27,8 @@ go-merge = { version = "0.6.0", path = "../go-merge" }
 json-merge = { version = "0.6.0", path = "../json-merge" }
 markdown-merge = { version = "0.6.0", path = "../markdown-merge" }
 plain-merge = { version = "0.6.0", path = "../plain-merge" }
-rbs-merge = { version = "0.6.0", path = "../rbs-merge" }
 prism-merge = { version = "0.6.0", path = "../prism-merge" }
+rbs-merge = { version = "0.6.0", path = "../rbs-merge" }
 ruby-merge = { version = "0.6.0", path = "../ruby-merge" }
 rust-merge = { version = "0.6.0", path = "../rust-merge" }
 same-file = "1.0.6"

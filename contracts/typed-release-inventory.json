@@ -179,6 +179,15 @@
       ]
     },
     {
+      "package": "prism-merge",
+      "version": "0.6.0",
+      "manifest": "crates/prism-merge/Cargo.toml",
+      "local_dependencies": [
+        "ast-merge",
+        "tree-haver"
+      ]
+    },
+    {
       "package": "rbs-merge",
       "version": "0.6.0",
       "manifest": "crates/rbs-merge/Cargo.toml",
@@ -200,6 +209,7 @@
         "json-merge",
         "markdown-merge",
         "plain-merge",
+        "prism-merge",
         "rbs-merge",
         "ruby-merge",
         "rust-merge",
