@@ -265,6 +265,9 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
   taken to set up its own class: it is named when the consumer reaches that
   class by naming it, inheriting from it, or through the code its calls run.
   Classes it does not reach are counted in one further unchecked finding.
+- A method, class or constant declared inside a conditional (`if RUBY_VERSION >= "3.4"`)
+  is a declaration like any other. Only the condition, the other statements
+  in its branches, and which branch declares what count as load-time code.
 - Calls Ruby makes itself are call sites: string interpolation (`to_s`), `for`
   (`each`), `when` (`===`), `x += 1` (`+`), `!=` (`==`), splats, `&:name`, and
   the `inherited`, `included`, `extended` and `prepended` hooks.

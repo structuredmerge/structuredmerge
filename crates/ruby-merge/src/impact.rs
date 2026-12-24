@@ -169,7 +169,11 @@ pub fn extract_symbol_facts(source: &str, file: &str) -> FileFacts {
     let mut ctx = Ctx::default();
     walker.visit(root, &mut ctx);
     let residue = walker.residue(root);
-    if let Some(first) = residue.first() {
+    let first = residue.iter().find_map(|item| match item {
+        Residue::Statement(node) => Some(*node),
+        Residue::Mark(_) => None,
+    });
+    if let Some(first) = first {
         walker.scopes.push(ScopeRecord {
             id: MAIN_SCOPE.to_string(),
             kind: "module".to_string(),
@@ -184,6 +188,13 @@ pub fn extract_symbol_facts(source: &str, file: &str) -> FileFacts {
 }
 
 type Node<'a> = &'a NormalizedTreeNode;
+
+/// Load-time code of a body: a statement, or a marker for the shape of the
+/// conditional around it.
+enum Residue<'a> {
+    Statement(Node<'a>),
+    Mark(String),
+}
 
 /// Mixins declared in one class body: include, extend, prepend.
 #[derive(Default)]
@@ -655,12 +666,16 @@ impl<'a> Walker<'a> {
 
     /// Statements of a class body or file that run at load time and are not
     /// declarations the model follows.
-    fn residue(&self, body: Node<'a>) -> Vec<Node<'a>> {
+    fn residue(&self, body: Node<'a>) -> Vec<Residue<'a>> {
         let statements = self.named_children(body);
         if statements.iter().any(|s| matches!(s.kind.as_str(), "rescue" | "ensure" | "else")) {
-            return vec![body];
+            return vec![Residue::Statement(body)];
         }
-        let mut found: Vec<Node<'a>> = Vec::new();
+        self.residue_of(statements)
+    }
+
+    fn residue_of(&self, statements: Vec<Node<'a>>) -> Vec<Residue<'a>> {
+        let mut found: Vec<Residue<'a>> = Vec::new();
         let mut previous = String::new();
         for statement in statements {
             let before = std::mem::replace(&mut previous, statement.id.clone());
@@ -673,48 +688,122 @@ impl<'a> Walker<'a> {
                     match self.field(statement, "body") {
                         Some(inner) if on_self => found.extend(self.residue(inner)),
                         None if on_self => {}
-                        _ => found.push(statement),
+                        _ => found.push(Residue::Statement(statement)),
                     }
                 }
                 // A heredoc's text follows the statement that opens it.
                 "heredoc_body" => {
-                    if found.last().is_some_and(|last| last.id == previous) {
-                        found.push(statement);
+                    let follows = matches!(
+                        found.last(),
+                        Some(Residue::Statement(last)) if last.id == previous
+                    );
+                    if follows {
+                        found.push(Residue::Statement(statement));
                     }
                     continue;
                 }
-                "method" | "singleton_method" | "class" | "module" | "alias" | "undef"
-                | "empty_statement" => {}
-                "assignment" | "operator_assignment" => {
-                    let constant =
-                        self.field(statement, "left").is_some_and(|left| self.is_constant(left));
-                    let operator = self.field(statement, "operator").map(|op| op.kind.as_str());
-                    let declares = statement.kind == "assignment" || operator == Some("||=");
-                    if !(constant && declares) {
-                        found.push(statement);
-                    }
+                "if" | "unless" => {
+                    found.extend(self.conditional_residue(statement, statement.kind.as_str()));
                 }
-                "call" => {
-                    let declaration = self.field(statement, "receiver").is_none()
-                        && self
-                            .field(statement, "method")
-                            .is_some_and(|method| DECLARATIONS.contains(&Self::text(method)));
-                    if !declaration {
-                        found.push(statement);
-                    }
+                "if_modifier" | "unless_modifier" => {
+                    let keyword = statement.kind.trim_end_matches("_modifier");
+                    let body: Vec<Node<'a>> = self.field(statement, "body").into_iter().collect();
+                    found.extend(self.field(statement, "condition").map(Residue::Statement));
+                    found.push(Residue::Mark(format!("{keyword}({})", self.declared(&body))));
+                    found.extend(self.residue_of(body));
+                    found.push(Residue::Mark("end".into()));
                 }
-                "identifier" if DECLARATIONS.contains(&Self::text(statement)) => {}
-                _ => found.push(statement),
+                _ if self.declares(statement) => {}
+                _ => found.push(Residue::Statement(statement)),
             }
         }
         found
     }
 
-    fn residue_fingerprint(&self, nodes: &[Node<'_>]) -> Option<String> {
-        if nodes.is_empty() {
+    /// Whether a statement is a declaration the model follows.
+    fn declares(&self, statement: Node<'_>) -> bool {
+        match statement.kind.as_str() {
+            "method" | "singleton_method" | "class" | "module" | "alias" | "undef"
+            | "empty_statement" => true,
+            "assignment" | "operator_assignment" => {
+                let constant =
+                    self.field(statement, "left").is_some_and(|left| self.is_constant(left));
+                let operator = self.field(statement, "operator").map(|op| op.kind.as_str());
+                constant && (statement.kind == "assignment" || operator == Some("||="))
+            }
+            "call" => {
+                self.field(statement, "receiver").is_none()
+                    && self
+                        .field(statement, "method")
+                        .is_some_and(|method| DECLARATIONS.contains(&Self::text(method)))
+            }
+            "identifier" => DECLARATIONS.contains(&Self::text(statement)),
+            _ => false,
+        }
+    }
+
+    /// A conditional runs its condition and the statements of the branch
+    /// taken. The declarations in a branch are symbols like any other, so only
+    /// which branch declares what is load-time code.
+    fn conditional_residue(&self, node: Node<'a>, keyword: &str) -> Vec<Residue<'a>> {
+        let mut found: Vec<Residue<'a>> = Vec::new();
+        found.extend(self.field(node, "condition").map(Residue::Statement));
+        let taken = self
+            .field(node, "consequence")
+            .map(|branch| self.named_children(branch))
+            .unwrap_or_default();
+        found.push(Residue::Mark(format!("{keyword}({})", self.declared(&taken))));
+        found.extend(self.residue_of(taken));
+        match self.field(node, "alternative") {
+            Some(other) if other.kind == "elsif" => {
+                found.extend(self.conditional_residue(other, "elsif"));
+            }
+            Some(other) => {
+                let statements = self.named_children(other);
+                found.push(Residue::Mark(format!("else({})", self.declared(&statements))));
+                found.extend(self.residue_of(statements));
+            }
+            None => {}
+        }
+        found.push(Residue::Mark("end".into()));
+        found
+    }
+
+    /// The declarations directly in a branch, by what they declare.
+    fn declared(&self, statements: &[Node<'a>]) -> String {
+        let name = |node: Node<'a>, field: &str| {
+            self.field(node, field).map(Self::text).unwrap_or_default().to_string()
+        };
+        let mut found: Vec<String> = Vec::new();
+        for statement in statements.iter().copied().filter(|s| self.declares(s)) {
+            found.push(match statement.kind.as_str() {
+                "empty_statement" => continue,
+                "method" => format!("def .{}", name(statement, "name")),
+                "singleton_method" => {
+                    format!("def {}.{}", name(statement, "object"), name(statement, "name"))
+                }
+                "class" | "module" => format!("scope {}", name(statement, "name")),
+                "assignment" | "operator_assignment" => {
+                    format!("const {}", name(statement, "left"))
+                }
+                _ => Self::text(statement).split_whitespace().collect::<Vec<_>>().join(" "),
+            });
+        }
+        found.join(";")
+    }
+
+    fn residue_fingerprint(&self, items: &[Residue<'_>]) -> Option<String> {
+        if items.is_empty() {
             return None;
         }
-        Some(nodes.iter().map(|node| self.fingerprint(node)).collect::<Vec<_>>().join(":"))
+        let parts: Vec<String> = items
+            .iter()
+            .map(|item| match item {
+                Residue::Statement(node) => self.fingerprint(node),
+                Residue::Mark(mark) => mark.clone(),
+            })
+            .collect();
+        Some(parts.join(":"))
     }
 
     fn fingerprint(&self, node: Node<'_>) -> String {
