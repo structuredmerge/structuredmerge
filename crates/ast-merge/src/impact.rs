@@ -342,6 +342,9 @@ const CORE_CONSTANTS: &[&str] = &[
     "Warning",
 ];
 
+/// Dynamic escapes that dispatch a callable by name.
+const SEND_KINDS: &[&str] = &["send", "public_send", "__send__"];
+
 /// Besides operators and `to_*` conversions: see [`is_common_name`].
 const COMMON_NAMES: &[&str] = &["inspect", "hash", "eql?", "equal?", "coerce"];
 
@@ -2198,10 +2201,16 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
 
     // Unchanged dependency callables that may still reach changed code through
     // something the model cannot follow.
+    // `send` can only run a callable: with none changed, directly or through
+    // what it calls, there is nothing for it to reach.
+    let callables_changed =
+        state.changes.keys().any(|id| old.effective.get(id).is_some_and(SymbolRecord::is_callable));
     for (role, files) in [before, after].into_iter().enumerate() {
         for escape in files.iter().flat_map(|facts| &facts.dynamic_escapes) {
+            let reaches = !state.changes.is_empty()
+                && (callables_changed || !SEND_KINDS.contains(&escape.kind.as_str()));
             match &escape.owner {
-                Some(owner) if !state.changes.is_empty() => {
+                Some(owner) if reaches => {
                     state.suspects.entry(owner.clone()).or_insert_with(|| {
                         format!(
                             "dynamic dispatch ({}) at {}:{}",
