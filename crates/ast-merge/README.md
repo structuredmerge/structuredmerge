@@ -87,8 +87,11 @@ assert_eq!(result.conflicts[0].path, "/a");
 dependency upgrade change something my code calls?
 
 Language crates extract `FileFacts` (symbols, calls, scopes); this crate diffs
-them and classifies each call site. The verdict is `SAFE`, `BEHAVIORAL`,
-`BREAKING` or `UNKNOWN`.
+them and classifies each call site. The report lists findings in four levels
+(`breaks`, `changed`, `unchecked`, `ruled_out`). The `verdict` is `SAFE`,
+`BEHAVIORAL` or `BREAKING` from the first two, or `UNKNOWN` when the versions
+could not be compared; `strict_verdict` is `UNKNOWN` whenever anything could not
+be checked.
 
 ```rust,ignore
 use ast_merge::impact::{Verdict, analyze_impact};

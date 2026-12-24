@@ -163,7 +163,7 @@ Experimental. Compare two versions of a dependency against a consumer without
 executing their code.
 
 ```console
-smorg impact --before old/lib --after new/lib --consumer app --lang ruby --json
+smorg impact --before old/lib --after new/lib --consumer app --lang ruby [--json] [--strict]
 ```
 
 Each path is a source file or a directory. Directory scans skip symlinks, skip
@@ -172,6 +172,39 @@ directly under the scanned root. Ruby scans read `.rb`, `.rake`, `.gemspec` and
 `.ru` files plus `Rakefile` and `Gemfile`. Analyze one language per run; pass
 `--lang ruby`, `--lang rust` or `--lang typescript` when a tree mixes them.
 
+The report is a list of findings in four levels, most urgent first:
+
+- 🛑 **BREAKS**: a reached symbol was removed, made less visible, or changed
+  its signature in a way the call does not satisfy.
+- ⚠️ **BEHAVIOR CHANGED**: a reached symbol, or a helper it calls, changed its
+  body.
+- ❓ **COULD NOT CHECK**: something the model could not follow, such as code a
+  class runs when it loads, or a call on a receiver it cannot type that shares
+  a name with a changed method. It proves nothing either way.
+- ✅ **RULED OUT**: a danger the analysis looked for and did not find.
+
+```text
+⚠️ BEHAVIOR CHANGED, ❓ 1 not checked
+
+🛑 BREAKS (0)
+
+⚠️ BEHAVIOR CHANGED (2)
+  - Rack::Response#finish: body_changed
+      app.rb:12
+  - Rack::Utils.escape_html: body_changed
+      app.rb:10
+
+❓ COULD NOT CHECK (1)
+  - load-time code of Rack::Utils changed (rack/utils.rb)
+
+✅ RULED OUT (6)
+  - No call on a receiver of unknown type could be a call to a changed method
+  ...
+```
+
+The verdict is the worst of the first two levels. What could not be checked is
+listed and counted, and does not decide the verdict unless you pass `--strict`.
+
 Exit status:
 
 - **0 SAFE**: no call in the consumer reaches a changed dependency symbol. An
@@ -179,16 +212,22 @@ Exit status:
 - **1 BEHAVIORAL**: a reached symbol, or a helper it calls, changed its body.
 - **2 BREAKING**: a reached symbol was removed, made less visible, or changed
   its signature in a way the call does not satisfy.
-- **3 UNKNOWN**: the evidence is incomplete. `uncertainties` says why.
+- **3 UNKNOWN**: the versions could not be compared: one side has no supported
+  files, or the dependency does not parse. With `--strict`, also whenever
+  anything could not be checked.
 - **4**: usage, input or internal error.
 
-A confirmed break outranks uncertainty, so read `coverage` and `uncertainties`
-on every result. `coverage` is `complete_within_model` only when there are none.
+SAFE does not mean nothing was missed. Read the ❓ findings on every result, or
+gate on `--strict`.
 
-The JSON report has `verdict`, `summary`, `coverage`, `uncertainties`,
-`changed_symbols`, `affected_calls`, `dynamic_escapes` and `parse_errors`. Each
-affected call names the call site (file, line), the change it reaches, and
-`matched_by`, which says how the two were connected.
+The JSON report has `verdict`, `strict_verdict`, `summary`, `coverage`,
+`findings`, `uncertainties`, `changed_symbols`, `affected_calls`,
+`dynamic_escapes` and `parse_errors`. `strict_verdict` is UNKNOWN whenever
+`uncertainties` is not empty, and `coverage` is `complete_within_model` only
+when it is. Each finding has a `level` (`breaks`, `changed`, `unchecked` or
+`ruled_out`), a `check`, the `subject` symbol when there is one, a `message`,
+and the consumer `sites` (file, line). Each affected call names the call site,
+the change it reaches, and `matched_by`, which says how the two were connected.
 
 #### The Ruby model
 
@@ -197,11 +236,11 @@ The Ruby model follows lexical constant lookup, inheritance, `include`,
 `attr_*`, `Struct.new`, `Data.define`, literal `define_method` and `send`,
 delegators, constant references, and locals or instance variables assigned from
 `Const.new`. Signatures are compared by arity and keywords, so adding an optional
-parameter is not a break. It reports UNKNOWN, with the call sites, when a changed
-method could be reached through a receiver it cannot type, through
-non-literal `send`, `eval` or `method_missing`, or when the dependency does not
-parse. Expect UNKNOWN on many real upgrades: duck-typed receivers are common and
-the tool does not guess. It reads no type signatures and does not run code.
+parameter is not a break. It reports an unchecked finding, with the call sites,
+when a changed method could be reached through a receiver it cannot type or
+through non-literal `send`, `eval` or `method_missing`. Expect unchecked
+findings on many real upgrades: duck-typed receivers are common and the tool
+does not guess. It reads no type signatures and does not run code.
 
 A call that resolves to a different symbol after the upgrade (an added
 override, mixin or shadowing constant) is reported with `matched_by: "dispatch"`
@@ -221,8 +260,11 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
 
 - Class bodies and top-level statements run when a file loads. When they
   change, or call something that changed, calls on that class are reported with
-  `matched_by: "receiver"` and the verdict is UNKNOWN, because load-time code
-  can change state any consumer reads.
+  `matched_by: "receiver"`, and the load-time change is an unchecked finding,
+  because load-time code can change state any consumer reads. Load-time code is
+  taken to set up its own class: it is named when the consumer reaches that
+  class by naming it, inheriting from it, or through the code its calls run.
+  Classes it does not reach are counted in one further unchecked finding.
 - Calls Ruby makes itself are call sites: string interpolation (`to_s`), `for`
   (`each`), `when` (`===`), `x += 1` (`+`), `!=` (`==`), splats, `&:name`, and
   the `inherited`, `included`, `extended` and `prepended` hooks.
@@ -235,7 +277,7 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
   holds a plain string literal.
 - Literal receivers have their core class, and every object inherits from
   `Object` and `Kernel`, so a changed core extension is found on `"x".blank?`.
-- `using` a refinement of a changed dependency is UNKNOWN.
+- `using` a refinement of a changed dependency is an unchecked finding.
 
 #### Rust and TypeScript
 
