@@ -32,6 +32,7 @@
 
 ### Changed
 
+- CI and the publish workflow fail when `Cargo.lock` holds a crate that is yanked, differs from the crates.io index or has a known vulnerability (`workspace-scripts/check_locked_crates.py`).
 - [kc] alef-1-0-1: Upgrade `alef` from `1.0.0` to `1.0.1` (with the reviewed GitHub-published checksum) and regenerate bindings, docs, e2e suites, and test apps for `0.6.0`.
 - Promote `ruby-prism` to the Ruby provider in `contracts/PARSER_PROMOTION_EVIDENCE.md`. Ruby merging stays on tree-sitter in `ruby-merge` until it is ported to `prism-merge`.
 - `smorg impact` reads Ruby with Prism, the parser Ruby itself ships, in the new `prism-merge` crate (the counterpart of the `prism-merge` gem). Files the tree-sitter grammar rejected (in `parser`, `rubocop`, `rubocop-ast`, `dry-core`, `dry-schema`, `dry-types` and `pry`) are now analyzed, and the Rust and Ruby analyzers agree on all 86 dependency upgrades swept. The tree-sitter extractor stays in `ruby_merge::impact` as a best-effort fallback: `smorg` built with `--no-default-features` (no C compiler or libclang needed) uses it and says so on stderr. Prism is a TreeHaver parser provider (`prism_merge::PrismProvider`), and `smorg impact` picks its Ruby backend through TreeHaver's parse service with the ordered preference `prism`, then `kreuzberg-language-pack`. `TREE_HAVER_BACKEND` names the backend to use instead, as in the Ruby `tree_haver` (`tree_haver::requested_backend_id`).
@@ -71,6 +72,10 @@
 - `smorg impact` no longer counts the top-level code of a Ruby file as reached because the file reopens a namespace the consumer got from a file it requires. A file the consumer is not seen to load now counts only for what no loaded file declares.
 - `smorg impact` reads a load path anchored at `__dir__` (`load "#{__dir__}/lib/version.rb"`) as a file beside the one that loads it. It counted as a load by a computed name.
 - `smorg impact` no longer answers SAFE when a Ruby dependency changed, added or removed a `method_missing` that may answer a consumer call on a receiver of unknown type. Such calls are now one unchecked finding, UNKNOWN under `--strict`. A changed `respond_to_missing?` does the same for `respond_to?`.
+
+### Security
+
+- Update the locked crates with published advisories, among them `serde_json` (RUSTSEC-2026-0650: parsing untrusted JSON can overflow the stack), `rustls-webpki`, `webpki-roots`, `rustix` and `zstd-safe`, all of which are built into the `smorg` executable. Replace the yanked `serde` 1.0.229 and `pin-project-lite` 0.2.17.
 
 ## [0.5.1] - 2026-12-23
 
