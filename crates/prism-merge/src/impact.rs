@@ -10,7 +10,7 @@ use crate::prism_tree::{children, kind, write_canonical};
 use ast_merge::impact::{
     ArgType, AutoloadRecord, CallShape, CallSite, CallableSignature, ChainRoot, Dispatch,
     DynamicEscape, FileFacts, IvarRecord, MAIN_SCOPE, MixinRecord, PROTECTED_MARK, ReceiverChain,
-    ReceiverKind, RequireRecord, ReturnRecord, ScopeRecord, SymbolRecord,
+    ReceiverKind, RequireRecord, ReturnRecord, ScopeRecord, SymbolRecord, TagRecord,
 };
 use ruby_prism::{CallNode, ConstantId, DefNode, IfNode, Node, ParametersNode};
 use sha2::{Digest, Sha256};
@@ -237,8 +237,81 @@ pub fn extract_symbol_facts(source: &str, file: &str) -> FileFacts {
             ..ScopeRecord::default()
         });
     }
+    let hidden = std::mem::take(&mut walker.hidden);
     walker.finish(&mut facts);
+    facts.tags = tags(&parsed, source, &facts, hidden);
     facts
+}
+
+fn word_ends(text: &str, at: usize) -> bool {
+    !text[at..].starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_')
+}
+
+fn has_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| word_ends(text, at + word.len()))
+}
+
+/// `@api private`, `@private` or `:nodoc:`.
+fn says_private(text: &str) -> bool {
+    text.contains(":nodoc:")
+        || has_word(text, "@private")
+        || text.match_indices("@api").any(|(at, _)| {
+            let rest = &text[at + 4..];
+            let word = rest.trim_start();
+            word.len() < rest.len() && word.starts_with("private") && word_ends(word, 7)
+        })
+}
+
+/// What the comments say about each declaration: the comment lines right
+/// above it, and a comment after it on its own line.
+fn tags(
+    parsed: &ruby_prism::ParseResult<'_>,
+    source: &str,
+    facts: &FileFacts,
+    hidden: Vec<String>,
+) -> Vec<TagRecord> {
+    let lines: Vec<&str> = source.split_inclusive('\n').collect();
+    let mut text: HashMap<usize, String> = HashMap::new();
+    let mut above: HashSet<usize> = HashSet::new();
+    for comment in parsed.comments() {
+        let location = comment.location();
+        let line = usize::try_from(location.start_line()).unwrap_or_default();
+        if location.end_line() != location.start_line() {
+            continue;
+        }
+        text.insert(line, String::from_utf8_lossy(comment.text()).into_owned());
+        if lines.get(line.wrapping_sub(1)).is_some_and(|code| code.trim_start().starts_with('#')) {
+            above.insert(line);
+        }
+    }
+    let mut declared: Vec<(&str, usize)> = facts
+        .symbols
+        .iter()
+        .map(|record| (record.id.as_str(), record.line))
+        .chain(facts.scopes.iter().map(|scope| (scope.id.as_str(), scope.line)))
+        .collect();
+    declared.sort_unstable();
+    declared.dedup();
+    let mut found: Vec<TagRecord> =
+        hidden.into_iter().map(|id| TagRecord { id, tag: "private".to_string() }).collect();
+    for (id, line) in declared {
+        let mut said: Vec<&str> = text.get(&line).map(String::as_str).into_iter().collect();
+        let mut cursor = line.wrapping_sub(1);
+        while above.contains(&cursor) {
+            said.extend(text.get(&cursor).map(String::as_str));
+            cursor = cursor.wrapping_sub(1);
+        }
+        let said = said.join("\n");
+        if says_private(&said) {
+            found.push(TagRecord { id: id.to_string(), tag: "private".to_string() });
+        }
+        if has_word(&said, "@deprecated") {
+            found.push(TagRecord { id: id.to_string(), tag: "deprecated".to_string() });
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// Load-time code of a body: a statement, or a marker for the shape of the
@@ -545,6 +618,8 @@ struct Walker<'s> {
     requires: Vec<RequireRecord>,
     autoloads: Vec<AutoloadRecord>,
     dynamic_loads: Vec<String>,
+    /// Classes and modules a `private_constant` hides.
+    hidden: Vec<String>,
 }
 
 impl<'s> Walker<'s> {
@@ -574,6 +649,7 @@ impl<'s> Walker<'s> {
             requires: Vec::new(),
             autoloads: Vec::new(),
             dynamic_loads: Vec::new(),
+            hidden: Vec::new(),
         }
     }
 
@@ -1793,6 +1869,11 @@ impl<'s> Walker<'s> {
         if let Some(symbol) = self.symbols.iter_mut().rev().find(|symbol| symbol.id == id) {
             symbol.exported = visibility == Visibility::Public;
             symbol.body_fingerprint = mark(&symbol.body_fingerprint, visibility);
+        } else if visibility == Visibility::Private {
+            // A class or module is not a symbol of its own: keep the word.
+            self.hidden.push(id.to_string());
+        } else {
+            self.hidden.retain(|hidden| hidden != id);
         }
     }
 
@@ -2802,6 +2883,25 @@ mod tests {
         );
         assert_eq!(facts.global_writes, ["$count", "$first", "$memo", "$seen"]);
         assert_eq!(facts.global_reads, ["$!", "$-w", "$new", "$old", "$seen", "$stderr"]);
+    }
+
+    #[test]
+    fn records_what_comments_and_private_constant_say_about_declarations() {
+        let facts = extract(
+            "# Kept apart.\n\n# @api private\nmodule Lib\n  # Sizes things.\n  # @deprecated use {#count}\n  def size; end\n\n  def b; end # :nodoc:\n\n  # @privateer is not a tag\n  def c; end\n  LIMIT = 1 # @private\n  class Inner; end\n  class Shown; end\n  private_constant :Inner, :Shown\n  public_constant :Shown\nend\n",
+        );
+        let found: Vec<(&str, &str)> =
+            facts.tags.iter().map(|record| (record.id.as_str(), record.tag.as_str())).collect();
+        assert_eq!(
+            found,
+            [
+                ("Lib", "private"),
+                ("Lib#b", "private"),
+                ("Lib#size", "deprecated"),
+                ("Lib::Inner", "private"),
+                ("Lib::LIMIT", "private")
+            ]
+        );
     }
 
     #[test]

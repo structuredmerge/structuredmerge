@@ -5,7 +5,9 @@
 //! toolkit (`tree-haver`, `ast-merge::impact`, `prism-merge::impact`,
 //! `rust-merge::impact`, `typescript-merge::impact`).
 
-use ast_merge::impact::{FileFacts, ImpactReport, Level, Verdict, analyze_impact};
+use ast_merge::impact::{
+    ApiReport, FileFacts, ImpactReport, Level, Verdict, analyze_api, analyze_impact,
+};
 use std::{
     fs,
     io::Write,
@@ -16,7 +18,12 @@ use std::{
 pub struct ImpactOptions {
     pub before: PathBuf,
     pub after: PathBuf,
-    pub consumer: PathBuf,
+    /// Absent with `api`.
+    pub consumer: Option<PathBuf>,
+    /// Report public API changes between `before` and `after`, with no consumer.
+    pub api: bool,
+    /// With `api`: namespaces that are not public API.
+    pub internal: Vec<String>,
     pub format: String,
     pub lang: Option<String>,
     /// Exit 3 (`UNKNOWN`) when anything could not be checked.
@@ -29,7 +36,7 @@ pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Writ
         Ok(None) => {
             let _ = writeln!(
                 stdout,
-                "Usage: smorg impact --before PATH --after PATH --consumer PATH [--lang ruby|rust|typescript] [--json] [--strict]"
+                "Usage: smorg impact --before PATH --after PATH --consumer PATH [--lang ruby|rust|typescript] [--json] [--strict]\n       smorg impact --api --before PATH --after PATH [--internal NAMESPACE]... [--json]"
             );
             return 0;
         }
@@ -54,7 +61,21 @@ pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Writ
             return 4;
         }
     };
-    let consumer_facts = match collect_facts(&opts.consumer, opts.lang.as_deref(), &ruby_backend) {
+    if opts.api {
+        if before_facts.iter().chain(&after_facts).any(|file| file.language == "ruby")
+            && ruby_backend == FALLBACK_RUBY_BACKEND
+        {
+            let _ = writeln!(stderr, "{FALLBACK_RUBY_NOTE}");
+        }
+        return print_api(
+            &analyze_api(&before_facts, &after_facts, &opts.internal),
+            &opts,
+            stdout,
+            stderr,
+        );
+    }
+    let consumer = opts.consumer.clone().unwrap_or_default();
+    let consumer_facts = match collect_facts(&consumer, opts.lang.as_deref(), &ruby_backend) {
         Ok(f) => f,
         Err(err) => {
             let _ = writeln!(stderr, "smorg impact: failed reading --consumer: {err}");
@@ -87,7 +108,54 @@ pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Writ
     if opts.strict { report.strict_verdict.exit_code() } else { report.verdict.exit_code() }
 }
 
+/// Print what changed in the public API. Exit 0, or 3 when a file could not
+/// be parsed.
+fn print_api(
+    report: &ApiReport,
+    opts: &ImpactOptions,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> i32 {
+    if opts.format == "json" {
+        match serde_json::to_string_pretty(report) {
+            Ok(json) => {
+                let _ = writeln!(stdout, "{json}");
+            }
+            Err(err) => {
+                let _ = writeln!(stderr, "smorg impact: failed serializing JSON: {err}");
+                return 4;
+            }
+        }
+    } else {
+        let _ = writeln!(stdout, "{}", report.summary);
+        for error in &report.parse_errors {
+            let _ = writeln!(stdout, "  {error}");
+        }
+        for fact in &report.facts {
+            let place = match fact.line {
+                Some(line) => format!(" ({}:{line})", fact.file),
+                None => format!(" ({})", fact.file),
+            };
+            let moved = if fact.before.is_some() || fact.after.is_some() {
+                format!(
+                    "  {} -> {}",
+                    fact.before.as_deref().unwrap_or("-"),
+                    fact.after.as_deref().unwrap_or("-")
+                )
+            } else {
+                String::new()
+            };
+            let detail =
+                fact.detail.as_ref().map(|detail| format!("  [{detail}]")).unwrap_or_default();
+            let _ = writeln!(stdout, "  {:<26} {}{place}{moved}{detail}", fact.kind, fact.symbol);
+        }
+    }
+    if report.parse_errors.is_empty() { 0 } else { 3 }
+}
+
 fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
+    let mut api = false;
+    let mut internal: Vec<String> = Vec::new();
     let mut before: Option<PathBuf> = None;
     let mut after: Option<PathBuf> = None;
     let mut consumer: Option<PathBuf> = None;
@@ -110,6 +178,11 @@ fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
             "--consumer" => {
                 i += 1;
                 consumer = Some(PathBuf::from(args.get(i).ok_or("--consumer requires a path")?));
+            }
+            "--api" => api = true,
+            "--internal" => {
+                i += 1;
+                internal.push(args.get(i).ok_or("--internal requires a namespace")?.clone());
             }
             "--json" => format = "json".into(),
             "--strict" => strict = true,
@@ -138,10 +211,22 @@ fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
         }
         Some(other) => return Err(format!("invalid language: {other}")),
     };
+    if api && consumer.is_some() {
+        return Err("--api takes no --consumer".into());
+    }
+    if !api && !internal.is_empty() {
+        return Err("--internal requires --api".into());
+    }
     Ok(Some(ImpactOptions {
         before: before.ok_or("missing required --before <path>")?,
         after: after.ok_or("missing required --after <path>")?,
-        consumer: consumer.ok_or("missing required --consumer <path>")?,
+        consumer: if api {
+            None
+        } else {
+            Some(consumer.ok_or("missing required --consumer <path>")?)
+        },
+        api,
+        internal,
         format,
         lang,
         strict,
@@ -379,6 +464,19 @@ mod tests {
             Self(root)
         }
 
+        /// Run `--api` on the two versions.
+        fn run_api(&self, extra: &[&str]) -> (i32, String, String) {
+            let mut args: Vec<String> = vec!["--api".to_string()];
+            for role in ["before", "after"] {
+                args.push(format!("--{role}"));
+                args.push(self.0.join(role).to_string_lossy().to_string());
+            }
+            args.extend(extra.iter().map(|arg| arg.to_string()));
+            let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+            let status = run_impact(&args, &mut stdout, &mut stderr);
+            (status, String::from_utf8(stdout).unwrap(), String::from_utf8(stderr).unwrap())
+        }
+
         /// Run the command and return its exit status, stdout and stderr.
         fn run(&self, extra: &[&str]) -> (i32, String, String) {
             let mut args: Vec<String> = ["before", "after", "consumer"]
@@ -447,6 +545,100 @@ mod tests {
         .unwrap();
         assert_eq!(backend, FALLBACK_RUBY_BACKEND);
         assert_eq!(report.verdict.as_str(), "BREAKING");
+    }
+
+    #[test]
+    #[cfg(feature = "prism")]
+    fn ruby_api_contract() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../fixtures/conformance/impact-v1/api_cases.json");
+        let source = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "checkout structuredmerge-fixtures beside this repository: {}: {e}",
+                path.display()
+            )
+        });
+        let cases: Vec<serde_json::Value> = serde_json::from_str(&source).unwrap();
+        let mut failures = vec![];
+        for case in &cases {
+            let text = |key: &str| case[key].as_str().unwrap();
+            let scratch =
+                Scratch::new(&[("before/dep.rb", text("before")), ("after/dep.rb", text("after"))]);
+            let mut extra = vec!["--json"];
+            for name in case["internal"].as_array().into_iter().flatten() {
+                extra.extend(["--internal", name.as_str().unwrap()]);
+            }
+            let (status, stdout, stderr) = scratch.run_api(&extra);
+            let report: serde_json::Value = serde_json::from_str(&stdout).unwrap_or_default();
+            let found: Vec<serde_json::Value> = report["facts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|fact| serde_json::json!([fact["kind"], fact["symbol"]]))
+                .collect();
+            if status != 0
+                || report["mode"] != "api"
+                || serde_json::Value::Array(found.clone()) != case["expected"]
+            {
+                failures.push(format!("{}: {status} {found:?} {stderr}", text("label")));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        assert!(cases.len() > 30);
+    }
+
+    #[test]
+    #[cfg(feature = "prism")]
+    fn api_reports_files_signatures_and_parse_errors() {
+        let scratch = Scratch::new(&[
+            ("before/lib/dep.rb", "class Dep\nend\n"),
+            ("before/lib/dep/old.rb", "class Dep\n  OLD = 1\nend\n"),
+            ("after/lib/dep.rb", "class Dep\nend\n"),
+            ("after/lib/dep/new.rb", "class Dep\n  NEW = 1\nend\n"),
+        ]);
+        let (status, stdout, _) = scratch.run_api(&[]);
+        assert_eq!(status, 0);
+        assert!(
+            stdout.starts_with(
+                "4 public API change(s): 1 added, 1 file_added, 1 file_removed, 1 removed.\n"
+            ),
+            "{stdout}"
+        );
+        assert!(stdout.contains("  file_added                 lib/dep/new.rb (lib/dep/new.rb)\n"));
+        assert!(stdout.contains("  file_removed               lib/dep/old.rb (lib/dep/old.rb)\n"));
+        assert!(stdout.contains("  removed                    Dep::OLD (lib/dep/old.rb:2)"));
+
+        let scratch = Scratch::new(&[
+            ("before/dep.rb", "class Dep\n  def size(a)\n    a\n  end\nend\n"),
+            ("after/dep.rb", "class Dep\n  def size(a, b)\n    [a, b]\n  end\nend\n"),
+        ]);
+        let (_, stdout, _) = scratch.run_api(&[]);
+        assert_eq!(
+            stdout,
+            "1 public API change(s): 1 signature_narrowed.\n  signature_narrowed         Dep#size (dep.rb:2)  (_) -> (_, _)\n"
+        );
+
+        let scratch =
+            Scratch::new(&[("before/dep.rb", "class Dep\n"), ("after/dep.rb", "class Dep\nend\n")]);
+        let (status, stdout, _) = scratch.run_api(&["--json"]);
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(status, 3);
+        assert!(report["facts"].as_array().unwrap().is_empty());
+        assert!(!report["parse_errors"].as_array().unwrap().is_empty());
+        assert!(report["summary"].as_str().unwrap().starts_with("Not analyzed: "));
+    }
+
+    #[test]
+    fn api_rejects_options_that_do_not_go_with_it() {
+        let scratch =
+            Scratch::new(&[("before/a.rb", "1"), ("after/a.rb", "1"), ("consumer/a.rb", "1")]);
+        let consumer = scratch.0.join("consumer").to_string_lossy().to_string();
+        let (status, _, stderr) = scratch.run_api(&["--consumer", &consumer]);
+        assert_eq!(status, 4);
+        assert!(stderr.contains("--api takes no --consumer"), "{stderr}");
+        let (status, _, stderr) = scratch.run(&["--internal", "Dep"]);
+        assert_eq!(status, 4);
+        assert!(stderr.contains("--internal requires --api"), "{stderr}");
     }
 
     // The contract is Prism's. The fallback is best-effort and not held to it.
