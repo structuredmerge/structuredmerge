@@ -5,7 +5,7 @@
 //! toolkit (`tree-haver`, `ast-merge::impact`, `ruby-merge::impact`,
 //! `rust-merge::impact`, `typescript-merge::impact`).
 
-use ast_merge::impact::{FileFacts, ImpactReport, analyze_impact};
+use ast_merge::impact::{FileFacts, ImpactReport, Level, Verdict, analyze_impact};
 use std::{
     fs,
     io::Write,
@@ -19,6 +19,8 @@ pub struct ImpactOptions {
     pub consumer: PathBuf,
     pub format: String,
     pub lang: Option<String>,
+    /// Exit 3 (`UNKNOWN`) when anything could not be checked.
+    pub strict: bool,
 }
 
 pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Write) -> i32 {
@@ -27,7 +29,7 @@ pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Writ
         Ok(None) => {
             let _ = writeln!(
                 stdout,
-                "Usage: smorg impact --before PATH --after PATH --consumer PATH [--lang ruby|rust|typescript] [--json]"
+                "Usage: smorg impact --before PATH --after PATH --consumer PATH [--lang ruby|rust|typescript] [--json] [--strict]"
             );
             return 0;
         }
@@ -75,7 +77,7 @@ pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Writ
         print_text_report(&report, stdout);
     }
 
-    report.verdict.exit_code()
+    if opts.strict { report.strict_verdict.exit_code() } else { report.verdict.exit_code() }
 }
 
 fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
@@ -84,6 +86,7 @@ fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
     let mut consumer: Option<PathBuf> = None;
     let mut format = "text".to_string();
     let mut lang: Option<String> = None;
+    let mut strict = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -102,6 +105,7 @@ fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
                 consumer = Some(PathBuf::from(args.get(i).ok_or("--consumer requires a path")?));
             }
             "--json" => format = "json".into(),
+            "--strict" => strict = true,
             "--format" => {
                 i += 1;
                 format = args.get(i).ok_or("--format requires text|json")?.clone();
@@ -133,6 +137,7 @@ fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
         consumer: consumer.ok_or("missing required --consumer <path>")?,
         format,
         lang,
+        strict,
     }))
 }
 
@@ -215,36 +220,43 @@ fn detect_language(path: &Path) -> Option<&'static str> {
     }
 }
 
+/// Call sites listed under one finding before the rest are counted.
+const SITES_SHOWN: usize = 5;
+
+fn headline(report: &ImpactReport) -> String {
+    let unchecked =
+        report.findings.iter().filter(|finding| finding.level == Level::Unchecked).count();
+    let found = match report.verdict {
+        Verdict::Breaking => "🛑 BREAKS",
+        Verdict::Behavioral => "⚠️ BEHAVIOR CHANGED",
+        Verdict::Safe => "✅ NO CHANGES FOUND",
+        Verdict::Unknown => return "❓ COULD NOT COMPARE".into(),
+    };
+    if unchecked == 0 { found.into() } else { format!("{found}, ❓ {unchecked} not checked") }
+}
+
 fn print_text_report(report: &ImpactReport, stdout: &mut dyn Write) {
     let _ = writeln!(stdout, "Verdict: {}", report.verdict.as_str());
     let _ = writeln!(stdout, "{}", report.summary);
-    for issue in &report.uncertainties {
-        let _ = writeln!(stdout, "  - {issue}");
-    }
-    if !report.affected_calls.is_empty() {
-        let _ = writeln!(stdout, "\nAffected call sites:");
-        for a in &report.affected_calls {
-            let mut via =
-                a.change.via.as_deref().map(|v| format!(" (via {v})")).unwrap_or_default();
-            if let Some(replaced) = &a.change.replaces {
-                via.push_str(&format!(" (replaces {replaced})"));
+    let _ = writeln!(stdout, "{}", headline(report));
+    let sections = [
+        (Level::Breaks, "🛑 BREAKS"),
+        (Level::Changed, "⚠️ BEHAVIOR CHANGED"),
+        (Level::Unchecked, "❓ COULD NOT CHECK"),
+        (Level::RuledOut, "✅ RULED OUT"),
+    ];
+    for (level, title) in sections {
+        let found: Vec<_> =
+            report.findings.iter().filter(|finding| finding.level == level).collect();
+        let _ = writeln!(stdout, "\n{title} ({})", found.len());
+        for finding in found {
+            let _ = writeln!(stdout, "  - {}", finding.message);
+            for site in finding.sites.iter().take(SITES_SHOWN) {
+                let _ = writeln!(stdout, "      {}:{}", site.file, site.line);
             }
-            let _ = writeln!(
-                stdout,
-                "  - {}:{} calls {} -> {} on {}{via} [{}]",
-                a.call.file,
-                a.call.line,
-                a.call.name,
-                a.change.kind.as_str(),
-                a.change.symbol_id,
-                a.matched_by
-            );
-        }
-    }
-    if !report.dynamic_escapes.is_empty() {
-        let _ = writeln!(stdout, "\nDynamic escapes:");
-        for e in &report.dynamic_escapes {
-            let _ = writeln!(stdout, "  - {}:{} [{}] {}", e.file, e.line, e.kind, e.snippet);
+            if finding.sites.len() > SITES_SHOWN {
+                let _ = writeln!(stdout, "      and {} more", finding.sites.len() - SITES_SHOWN);
+            }
         }
     }
 }
@@ -252,7 +264,6 @@ fn print_text_report(report: &ImpactReport, stdout: &mut dyn Write) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ast_merge::impact::Verdict;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A scratch directory holding `before/`, `after/` and `consumer/` trees.
@@ -335,7 +346,21 @@ mod tests {
                 .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect());
             let coverage =
                 if report.uncertainties.is_empty() { "complete_within_model" } else { "partial" };
-            if case["expected"] != report.verdict.as_str()
+            // The contract is the strict verdict: UNKNOWN whenever anything could not be checked.
+            let unchecked = report.findings.iter().any(|finding| finding.level == Level::Unchecked);
+            let relaxed_agrees = if report.verdict == report.strict_verdict {
+                !unchecked || matches!(report.verdict, Verdict::Breaking | Verdict::Unknown)
+            } else {
+                let expected = if report.affected_calls.is_empty() {
+                    Verdict::Safe
+                } else {
+                    Verdict::Behavioral
+                };
+                unchecked && report.verdict == expected
+            };
+            if case["expected"] != report.strict_verdict.as_str()
+                || !relaxed_agrees
+                || !report.findings.is_sorted_by_key(|finding| finding.level)
                 || case["expected_count"]
                     .as_u64()
                     .is_some_and(|n| n as usize != report.affected_calls.len())
@@ -345,7 +370,7 @@ mod tests {
                 failures.push(format!(
                     "{}: got {} {:?}, uncertainties {:?}",
                     case["label"],
-                    report.verdict.as_str(),
+                    report.strict_verdict.as_str(),
                     kinds(&report),
                     report.uncertainties
                 ));
@@ -387,8 +412,10 @@ mod tests {
         // The top-level keys are emitted in the order `smorg-rb` uses.
         let order = [
             "verdict",
+            "strict_verdict",
             "summary",
             "coverage",
+            "findings",
             "uncertainties",
             "changed_symbols",
             "affected_calls",
@@ -412,7 +439,10 @@ mod tests {
         ]);
         let (status, stdout, _) = scratch.run(&[]);
         assert_eq!(status, 1);
-        assert!(stdout.contains("app.rb:1 calls f -> body_changed on A.f [direct]"), "{stdout}");
+        assert!(
+            stdout.contains("⚠️ BEHAVIOR CHANGED (1)\n  - A.f: body_changed\n      app.rb:1\n"),
+            "{stdout}"
+        );
     }
 
     #[test]
@@ -635,8 +665,12 @@ mod tests {
             .iter()
             .filter_map(|(label, before, after, consumer, expected)| {
                 let report = analyze("rust", before, after, consumer);
-                (report.verdict != *expected).then(|| {
-                    format!("{label}: got {} {:?}", report.verdict.as_str(), report.uncertainties)
+                (report.strict_verdict != *expected).then(|| {
+                    format!(
+                        "{label}: got {} {:?}",
+                        report.strict_verdict.as_str(),
+                        report.uncertainties
+                    )
                 })
             })
             .collect();
@@ -682,8 +716,12 @@ mod tests {
             .iter()
             .filter_map(|(label, language, before, after, consumer, expected)| {
                 let report = analyze(language, before, after, consumer);
-                (report.verdict != *expected).then(|| {
-                    format!("{label}: got {} {:?}", report.verdict.as_str(), report.uncertainties)
+                (report.strict_verdict != *expected).then(|| {
+                    format!(
+                        "{label}: got {} {:?}",
+                        report.strict_verdict.as_str(),
+                        report.uncertainties
+                    )
                 })
             })
             .collect();

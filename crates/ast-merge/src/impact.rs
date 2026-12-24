@@ -470,11 +470,77 @@ impl Verdict {
     }
 }
 
+/// What a finding means for the consumer, most urgent first.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    /// A call that will fail or bind differently after the upgrade.
+    Breaks,
+    /// A call whose behaviour may differ.
+    Changed,
+    /// Something the model could not follow, so it proves nothing.
+    Unchecked,
+    /// A danger the analysis looked for and did not find.
+    RuledOut,
+}
+
+/// A consumer location.
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct Site {
+    pub file: String,
+    pub line: usize,
+}
+
+/// One line of the report.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Finding {
+    pub level: Level,
+    /// The kind of change (`breaks`, `changed`) or the key in [`CHECKS`].
+    pub check: String,
+    /// The dependency symbol concerned, when there is one.
+    pub subject: Option<String>,
+    pub message: String,
+    pub sites: Vec<Site>,
+}
+
+/// The dangers the analysis cannot rule in, only out. Each names what is
+/// known when nothing of the kind was found.
+pub const CHECKS: &[(&str, &str)] = &[
+    (
+        "load_time_reached",
+        "No class or file the consumer reaches changed the code it runs at load time",
+    ),
+    ("load_time_unreached", "No other class or file changed the code it runs at load time"),
+    (
+        "unresolved_receiver",
+        "No call on a receiver of unknown type could be a call to a changed method",
+    ),
+    (
+        "unresolved_arguments",
+        "Every call to a re-signatured method passes arguments the model can count",
+    ),
+    (
+        "hidden_reach",
+        "No method the consumer calls hands off to changed code through a call the model cannot follow",
+    ),
+    ("dynamic_definition", "No method the consumer calls is generated at load time"),
+    ("dynamic_dispatch", "No dynamic dispatch in the consumer can reach the dependency"),
+];
+/// The check behind an uncertainty that stopped the comparison.
+const NOT_COMPARABLE: &str = "not_comparable";
+/// Unreached scopes named in one uncertainty before the rest are counted.
+const UNREACHED_SHOWN: usize = 5;
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ImpactReport {
+    /// The worst thing found among the calls the model resolved.
     pub verdict: Verdict,
+    /// `UNKNOWN` whenever anything could not be checked.
+    pub strict_verdict: Verdict,
     pub summary: String,
     pub coverage: String,
+    /// The report as one list, most urgent first.
+    pub findings: Vec<Finding>,
     pub uncertainties: Vec<String>,
     pub changed_symbols: Vec<SymbolChange>,
     pub affected_calls: Vec<AffectedCall>,
@@ -1269,6 +1335,8 @@ struct State {
     scope_escapes: [HashMap<String, Vec<DynamicEscape>>; 2],
     changed_names: HashMap<String, Vec<SymbolRecord>>,
     uncertainties: Vec<String>,
+    /// The check each uncertainty belongs to.
+    checks: HashMap<String, &'static str>,
     affected: Vec<AffectedCall>,
 }
 
@@ -1407,13 +1475,14 @@ impl State {
             return Some(hook);
         }
         if let Some(reason) = self.suspects.get(&hook).cloned() {
-            self.note(format!("{hook} may reach changed code: {reason}"));
+            self.note(format!("{hook} may reach changed code: {reason}"), "hidden_reach");
         }
         None
     }
 
-    fn note(&mut self, message: String) {
+    fn note(&mut self, message: String, check: &'static str) {
         if !self.uncertainties.contains(&message) {
+            self.checks.insert(message.clone(), check);
             self.uncertainties.push(message);
         }
     }
@@ -1748,11 +1817,17 @@ fn compare_arity(
     let (Some(arguments), Some(before), Some(after)) =
         (&call.arguments, &prior.parameters, &current.parameters)
     else {
-        state.note(format!("unresolved arguments for {} at {}:{}", prior.id, call.file, call.line));
+        state.note(
+            format!("unresolved arguments for {} at {}:{}", prior.id, call.file, call.line),
+            "unresolved_arguments",
+        );
         return None;
     };
     if !before.accepts(arguments) {
-        state.note(format!("unresolved arguments for {} at {}:{}", prior.id, call.file, call.line));
+        state.note(
+            format!("unresolved arguments for {} at {}:{}", prior.id, call.file, call.line),
+            "unresolved_arguments",
+        );
         return None;
     }
     if !after.accepts(arguments) {
@@ -1800,10 +1875,13 @@ fn match_redirect(
             }
             _ if call.name != "new" => Some(delta),
             _ => {
-                state.note(format!(
-                    "unresolved arguments for {} at {}:{}",
-                    target.id, call.file, call.line
-                ));
+                state.note(
+                    format!(
+                        "unresolved arguments for {} at {}:{}",
+                        target.id, call.file, call.line
+                    ),
+                    "unresolved_arguments",
+                );
                 None
             }
         },
@@ -1834,7 +1912,7 @@ fn match_redirect(
         }),
         None => {
             if let Some(reason) = state.suspects.get(id).cloned() {
-                state.note(format!("{id} may reach changed code: {reason}"));
+                state.note(format!("{id} may reach changed code: {reason}"), "hidden_reach");
             }
         }
     }
@@ -1908,10 +1986,13 @@ fn note_generated(call: &CallSite, scope: &str, old: &World, new: &World, state:
         if state.changes.is_empty() && snippets(before) == snippets(after) {
             continue;
         }
-        state.note(format!(
-            "{ancestor} defines methods dynamically ({} at {}:{}); `{}` at {}:{} is not statically resolvable",
-            escape.kind, escape.file, escape.line, call.name, call.file, call.line
-        ));
+        state.note(
+            format!(
+                "{ancestor} defines methods dynamically ({} at {}:{}); `{}` at {}:{} is not statically resolvable",
+                escape.kind, escape.file, escape.line, call.name, call.file, call.line
+            ),
+            "dynamic_definition",
+        );
         return;
     }
 }
@@ -1933,12 +2014,15 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
         }
     }
     for (name, calls) in unresolved {
-        state.note(format!(
-            "unresolved receiver for `{name}`: {} call site(s), first at {}:{}",
-            calls.len(),
-            calls[0].file,
-            calls[0].line
-        ));
+        state.note(
+            format!(
+                "unresolved receiver for `{name}`: {} call site(s), first at {}:{}",
+                calls.len(),
+                calls[0].file,
+                calls[0].line
+            ),
+            "unresolved_receiver",
+        );
     }
 }
 
@@ -2017,7 +2101,7 @@ fn match_call(call: &CallSite, old: &World, new: &World, state: &mut State) -> b
                 });
             }
         } else if let Some(reason) = state.suspects.get(id).cloned() {
-            state.note(format!("{id} may reach changed code: {reason}"));
+            state.note(format!("{id} may reach changed code: {reason}"), "hidden_reach");
         }
         return false;
     }
@@ -2117,22 +2201,162 @@ fn match_implicit(
 
 /// Type bodies and top-level code run once, when the file loads, and can
 /// change state any consumer reads. Their reach is not modelled.
-fn note_load_time(old: &World, new: &World, state: &mut State) {
-    let notes: Vec<String> = state
-        .changes
-        .values()
-        .filter(|change| {
-            let (was, now) = (old.scope_body(&change.symbol_id), new.scope_body(&change.symbol_id));
-            (was.is_some() || now.is_some())
-                && (change.via.is_some()
-                    || change.kind == ChangeKind::TransitiveBodyChanged
-                    || was != now)
+fn note_load_time(
+    before: &[FileFacts],
+    after: &[FileFacts],
+    consumer: &[FileFacts],
+    old: &World,
+    new: &World,
+    state: &mut State,
+) {
+    let bodies = [load_time_bodies(before), load_time_bodies(after)];
+    let (scopes, symbols) = reached(consumer, old, new, state);
+    let reached_files: HashSet<&str> = before
+        .iter()
+        .chain(after)
+        .filter(|facts| {
+            facts.scopes.iter().any(|scope| scopes.contains(&scope.id))
+                || facts.symbols.iter().any(|record| symbols.contains(&record.id))
         })
-        .map(|change| format!("load-time code of {} changed ({})", change.symbol_id, change.file))
+        .map(|facts| facts.file.as_str())
         .collect();
-    for message in notes {
-        state.note(message);
+    let mut notes = Vec::new();
+    let mut unreached = Vec::new();
+    for change in state.changes.values() {
+        let id = &change.symbol_id;
+        let (was, now) = (old.scope_body(id), new.scope_body(id));
+        if was.is_none() && now.is_none() {
+            continue;
+        }
+        if change.via.is_none() && change.kind != ChangeKind::TransitiveBodyChanged && was == now {
+            continue;
+        }
+        let files = load_time_files(id, &bodies[0], &bodies[1]);
+        let concerns = if id == MAIN_SCOPE {
+            files.iter().any(|file| reached_files.contains(file.as_str()))
+        } else {
+            scopes.contains(id)
+        };
+        if concerns {
+            let file = files.first().unwrap_or(&change.file);
+            notes.push(format!("load-time code of {id} changed ({file})"));
+        } else {
+            unreached.push(id.clone());
+        }
     }
+    for message in notes {
+        state.note(message, "load_time_reached");
+    }
+    if unreached.is_empty() {
+        return;
+    }
+    let shown = unreached.iter().take(UNREACHED_SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    let more = match unreached.len().saturating_sub(UNREACHED_SHOWN) {
+        0 => String::new(),
+        extra => format!(" and {extra} more"),
+    };
+    state.note(
+        format!(
+            "load-time code changed in {} scope(s) the consumer does not reach: {shown}{more}",
+            unreached.len()
+        ),
+        "load_time_unreached",
+    );
+}
+
+/// Load-time fingerprints: scope id => file => fingerprint.
+fn load_time_bodies(files: &[FileFacts]) -> HashMap<&str, BTreeMap<&str, &str>> {
+    let mut found: HashMap<&str, BTreeMap<&str, &str>> = HashMap::new();
+    for scope in files.iter().flat_map(|facts| &facts.scopes) {
+        if let Some(body) = &scope.body_fingerprint {
+            found.entry(&scope.id).or_default().insert(&scope.file, body);
+        }
+    }
+    found
+}
+
+/// The files whose load-time code of `id` differs, or every file holding
+/// some when only what it calls changed.
+fn load_time_files(
+    id: &str,
+    before: &HashMap<&str, BTreeMap<&str, &str>>,
+    after: &HashMap<&str, BTreeMap<&str, &str>>,
+) -> Vec<String> {
+    let empty = BTreeMap::new();
+    let (was, now) = (before.get(id).unwrap_or(&empty), after.get(id).unwrap_or(&empty));
+    let all: BTreeSet<&str> = was.keys().chain(now.keys()).copied().collect();
+    let changed: Vec<String> = all
+        .iter()
+        .filter(|file| was.get(*file) != now.get(*file))
+        .map(|file| file.to_string())
+        .collect();
+    if changed.is_empty() { all.iter().map(|file| file.to_string()).collect() } else { changed }
+}
+
+/// Load-time code is taken to set up its own scope. It concerns the consumer
+/// when the consumer can reach that scope: by naming it, by inheriting from
+/// it, or through the code its calls run.
+///
+/// Returns the reached scopes and the reached symbols.
+fn reached(
+    consumer: &[FileFacts],
+    old: &World,
+    new: &World,
+    state: &State,
+) -> (HashSet<String>, HashSet<String>) {
+    let mut callees: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (callee, callers) in &state.callers {
+        for caller in callers {
+            callees.entry(caller).or_default().push(callee);
+        }
+    }
+    let consumed = consumed(consumer);
+    let mut scopes: BTreeSet<String> = BTreeSet::new();
+    let mut queue: Vec<String> = Vec::new();
+    for world in [old, new] {
+        for call in consumer.iter().flat_map(|facts| &facts.calls) {
+            scopes.extend(world.named_scope(call));
+            scopes.extend(world.resolve(call).scope);
+            queue.extend(world.targets(call).into_iter().map(|entry| entry.record.id));
+            queue.extend(
+                world.protocols(call, &consumed).into_values().map(|entry| entry.record.id),
+            );
+        }
+        for scope in consumer.iter().flat_map(|facts| &facts.scopes) {
+            scopes.extend(world.ancestors(&scope.id));
+        }
+    }
+    let mut symbols: HashSet<String> = HashSet::new();
+    while let Some(id) = queue.pop() {
+        if !symbols.insert(id.clone()) {
+            continue;
+        }
+        if let Some(next) = callees.get(id.as_str()) {
+            queue.extend(next.iter().map(|callee| callee.to_string()));
+        }
+    }
+    for id in &symbols {
+        let Some(record) = old.effective.get(id).or_else(|| new.effective.get(id)) else {
+            continue;
+        };
+        if matches!(record.kind.as_str(), "class" | "module") {
+            scopes.insert(id.clone());
+        } else {
+            scopes.insert(record.owner.clone());
+        }
+    }
+    let mut closed: HashSet<String> = HashSet::new();
+    for id in &scopes {
+        for world in [old, new] {
+            closed.extend(world.ancestors(id));
+        }
+        let parts: Vec<&str> = id.split("::").collect();
+        for end in 1..=parts.len() {
+            closed.insert(parts[..end].join("::"));
+        }
+    }
+    closed.remove("");
+    (closed, symbols)
 }
 
 /// Dynamic dispatch in the consumer only matters when it can land in the
@@ -2159,19 +2383,22 @@ fn check_consumer_escapes(consumer: &[FileFacts], old: &World, new: &World, stat
             }
         };
         if reaches {
-            state.note(format!(
-                "dynamic dispatch ({}) at {}:{}",
-                escape.kind, escape.file, escape.line
-            ));
+            state.note(
+                format!("dynamic dispatch ({}) at {}:{}", escape.kind, escape.file, escape.line),
+                "dynamic_dispatch",
+            );
         }
     }
     if let Some(first) = unresolved.first() {
-        state.note(format!(
-            "dynamic dispatch on unresolved receivers: {} call site(s), first at {}:{}",
-            unresolved.len(),
-            first.file,
-            first.line
-        ));
+        state.note(
+            format!(
+                "dynamic dispatch on unresolved receivers: {} call site(s), first at {}:{}",
+                unresolved.len(),
+                first.file,
+                first.line
+            ),
+            "dynamic_dispatch",
+        );
     }
 }
 
@@ -2223,7 +2450,7 @@ pub fn analyze_impact(
         let old = World::new(before, consumer, conv);
         let new = World::new(after, consumer, conv);
         state = compare(before, after, &old, &new);
-        note_load_time(&old, &new, &mut state);
+        note_load_time(before, after, consumer, &old, &new, &mut state);
         match_consumer_calls(consumer, &old, &new, &mut state);
         check_consumer_escapes(consumer, &old, &new, &mut state);
     }
@@ -2234,25 +2461,36 @@ pub fn analyze_impact(
     }
 
     let affected_calls = state.affected;
-    let verdict = if affected_calls.iter().any(|hit| hit.change.kind.is_breaking()) {
-        Verdict::Breaking
-    } else if !uncertainties.is_empty() {
-        Verdict::Unknown
-    } else if !affected_calls.is_empty() {
-        Verdict::Behavioral
-    } else {
-        Verdict::Safe
+    let breaking = affected_calls.iter().any(|hit| hit.change.kind.is_breaking());
+    let found = |unknown: bool| {
+        if breaking {
+            Verdict::Breaking
+        } else if unknown {
+            Verdict::Unknown
+        } else if !affected_calls.is_empty() {
+            Verdict::Behavioral
+        } else {
+            Verdict::Safe
+        }
     };
-    let summary = format!(
+    let strict_verdict = found(!uncertainties.is_empty());
+    let verdict = found(!comparable);
+    let mut summary = format!(
         "{}: {} affected call site(s), {} uncertainty reason(s).",
         verdict.as_str(),
         affected_calls.len(),
         uncertainties.len()
     );
+    if strict_verdict != verdict {
+        summary.push_str(&format!(" {} unchecked.", uncertainties.len()));
+    }
+    let findings = findings(&affected_calls, &uncertainties, &state.checks, comparable);
     ImpactReport {
         verdict,
+        strict_verdict,
         summary,
         coverage: if uncertainties.is_empty() { "complete_within_model" } else { "partial" }.into(),
+        findings,
         uncertainties,
         changed_symbols: state.changes.into_values().collect(),
         affected_calls,
@@ -2264,6 +2502,70 @@ pub fn analyze_impact(
             .collect(),
         parse_errors,
     }
+}
+
+/// The report as one list, most urgent first; within a level, the finding
+/// with the most call sites first.
+fn findings(
+    affected: &[AffectedCall],
+    uncertainties: &[String],
+    checks: &HashMap<String, &'static str>,
+    comparable: bool,
+) -> Vec<Finding> {
+    let mut found: Vec<Finding> = Vec::new();
+    for hit in affected {
+        let check = hit.change.kind.as_str();
+        let site = Site { file: hit.call.file.clone(), line: hit.call.line };
+        let known = found.iter_mut().find(|finding| {
+            finding.subject.as_deref() == Some(hit.change.symbol_id.as_str())
+                && finding.check == check
+        });
+        match known {
+            Some(finding) => finding.sites.push(site),
+            None => found.push(Finding {
+                level: if hit.change.kind.is_breaking() { Level::Breaks } else { Level::Changed },
+                check: check.into(),
+                subject: Some(hit.change.symbol_id.clone()),
+                message: format!("{}: {check}", hit.change.symbol_id),
+                sites: vec![site],
+            }),
+        }
+    }
+    for finding in &mut found {
+        finding.sites.sort();
+        finding.sites.dedup();
+    }
+    let mut failed: HashSet<&str> = HashSet::new();
+    for message in uncertainties {
+        let check = checks.get(message).copied().unwrap_or(NOT_COMPARABLE);
+        failed.insert(check);
+        found.push(Finding {
+            level: Level::Unchecked,
+            check: check.into(),
+            subject: None,
+            message: message.clone(),
+            sites: Vec::new(),
+        });
+    }
+    if comparable {
+        for (check, message) in CHECKS.iter().filter(|(check, _)| !failed.contains(check)) {
+            found.push(Finding {
+                level: Level::RuledOut,
+                check: (*check).into(),
+                subject: None,
+                message: (*message).into(),
+                sites: Vec::new(),
+            });
+        }
+    }
+    found.sort_by_key(|finding| {
+        (
+            finding.level,
+            std::cmp::Reverse(finding.sites.len()),
+            finding.subject.clone().unwrap_or_default(),
+        )
+    });
+    found
 }
 
 #[cfg(test)]
