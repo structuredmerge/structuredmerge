@@ -605,6 +605,9 @@ impl<'a> NormalizedTreeIndex<'a> {
         if is_layout_node(node) {
             return;
         }
+        if let Some(expression) = self.single_expression_body(node) {
+            return self.write_canonical_node(expression, field, out);
+        }
         out.push('(');
         if let Some(field) = field {
             out.push_str(field);
@@ -616,6 +619,10 @@ impl<'a> NormalizedTreeIndex<'a> {
                 out.push(' ');
                 self.write_canonical_node(part, None, out);
             }
+        } else if let Some(symbol) = word_operator(node) {
+            out.push_str(symbol);
+            out.push(' ');
+            out.push_str(&serde_json::to_string(symbol).unwrap_or_default());
         } else if node.child_ids.is_empty() {
             out.push_str(&node.kind);
             out.push(' ');
@@ -626,13 +633,34 @@ impl<'a> NormalizedTreeIndex<'a> {
         } else {
             out.push_str(&node.kind);
             for child in self.children(node) {
-                if !is_layout_node(child) && !is_string_quote(node, child) {
+                if !is_layout_node(child)
+                    && !is_string_quote(node, child)
+                    && !is_method_delimiter(node, child)
+                {
                     out.push(' ');
                     self.write_canonical_sexp(child, out);
                 }
             }
         }
         out.push(')');
+    }
+
+    /// Ruby writes a one-expression method two ways: `def name = expression`
+    /// and `def name` / `expression` / `end`. The block form wraps the
+    /// expression in a body node; this returns the expression so both read
+    /// the same.
+    ///
+    /// A body with `rescue`, `else` or `ensure` has no endless form and is
+    /// left alone.
+    fn single_expression_body(&self, node: &NormalizedTreeNode) -> Option<&NormalizedTreeNode> {
+        if node.kind != "body_statement" {
+            return None;
+        }
+        let mut statements = self.children(node).into_iter().filter(|c| !is_layout_node(c));
+        let only = statements.next()?;
+        let alone = statements.next().is_none();
+        let plain = only.named && !matches!(only.kind.as_str(), "rescue" | "else" | "ensure");
+        (alone && plain).then_some(only)
     }
 
     /// Ruby writes one guarded statement two ways: `body if condition` and
@@ -688,6 +716,29 @@ fn is_layout_node(node: &NormalizedTreeNode) -> bool {
         || (node.anonymous
             && node.child_ids.is_empty()
             && matches!(node.kind.as_str(), ";" | "," | "(" | ")"))
+}
+
+/// The `=` of an endless method or the `end` of a block one: the two forms
+/// of the same definition differ only in these.
+fn is_method_delimiter(parent: &NormalizedTreeNode, child: &NormalizedTreeNode) -> bool {
+    matches!(parent.kind.as_str(), "method" | "singleton_method")
+        && !child.named
+        && matches!(child.kind.as_str(), "=" | "end")
+}
+
+/// Ruby spells three operators as words too: `and`, `or`, `not`. They bind
+/// more loosely than `&&`, `||` and `!`, which the shape of the tree already
+/// records, so each reads as its symbol.
+fn word_operator(node: &NormalizedTreeNode) -> Option<&'static str> {
+    if node.named || !node.child_ids.is_empty() {
+        return None;
+    }
+    match node.kind.as_str() {
+        "and" => Some("&&"),
+        "or" => Some("||"),
+        "not" => Some("!"),
+        _ => None,
+    }
 }
 
 /// The quote that opens or closes a plain string. Escapes and interpolation

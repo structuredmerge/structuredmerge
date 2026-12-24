@@ -280,6 +280,83 @@ const PROTOCOL_METHODS: &[&str] = &[
     "deconstruct",
     "deconstruct_keys",
 ];
+/// How a bare call is matched when only its name ties it to a dependency
+/// callable.
+const NAME_MATCH: &str = "name";
+
+/// Methods every object has, besides [`INERT_QUERIES`]. A bare call to one
+/// is never matched to a dependency method by name alone.
+const CORE_CALLS: &[&str] = &[
+    "raise",
+    "fail",
+    "puts",
+    "print",
+    "p",
+    "pp",
+    "warn",
+    "require",
+    "require_relative",
+    "load",
+    "format",
+    "sprintf",
+    "printf",
+    "putc",
+    "gets",
+    "open",
+    "loop",
+    "lambda",
+    "proc",
+    "catch",
+    "throw",
+    "sleep",
+    "rand",
+    "srand",
+    "exit",
+    "exit!",
+    "abort",
+    "at_exit",
+    "binding",
+    "block_given?",
+    "caller",
+    "system",
+    "exec",
+    "fork",
+    "spawn",
+    "trap",
+    "select",
+    "test",
+    "freeze",
+    "dup",
+    "clone",
+    "tap",
+    "then",
+    "yield_self",
+    "itself",
+    "send",
+    "__send__",
+    "public_send",
+    "inspect",
+    "to_s",
+    "hash",
+    "display",
+    "instance_exec",
+    "instance_eval",
+    "define_method",
+    "attr_reader",
+    "attr_writer",
+    "attr_accessor",
+    "private",
+    "public",
+    "protected",
+    "Integer",
+    "Float",
+    "String",
+    "Array",
+    "Hash",
+    "Rational",
+    "Complex",
+];
+
 /// Built-ins that never call back into the receiver. Mixing in and
 /// `class_eval` run a hook or a block, which are modelled on their own.
 const INERT_QUERIES: &[&str] = &[
@@ -535,7 +612,8 @@ pub struct SymbolChange {
 pub struct AffectedCall {
     pub call: CallSite,
     pub change: SymbolChange,
-    /// "direct", "inherited", "constructor", "constant", "super" or "receiver".
+    /// "direct", "inherited", "constructor", "constant", "super", "receiver"
+    /// or "name" (a likely match: see `NAME_MATCH`).
     pub matched_by: String,
 }
 
@@ -2330,6 +2408,18 @@ fn note_generated(call: &CallSite, scope: &str, old: &World, new: &World, state:
 fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state: &mut State) {
     let mut unresolved: Vec<(String, Vec<&CallSite>)> = Vec::new();
     let consumed = consumed(consumer);
+    let consumer_names: HashSet<&str> = consumer
+        .iter()
+        .flat_map(|facts| &facts.symbols)
+        .filter(|record| record.is_callable())
+        .map(|record| record.name.as_str())
+        .collect();
+    let mut dependency_names: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+    for record in old.effective.values().chain(new.effective.values()) {
+        if record.is_callable() {
+            dependency_names.entry(record.name.as_str()).or_default().insert(record.id.as_str());
+        }
+    }
     for call in consumer.iter().flat_map(|facts| &facts.calls) {
         let matched = state.affected.len();
         let name_match = match_call(call, old, new, state);
@@ -2337,6 +2427,14 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             match_implicit(call, &consumed, old, new, state);
         }
         if name_match {
+            if let Some(change) = named_change(call, &consumer_names, &dependency_names, state) {
+                state.affected.push(AffectedCall {
+                    call: call.clone(),
+                    change,
+                    matched_by: NAME_MATCH.into(),
+                });
+                continue;
+            }
             match unresolved.iter_mut().find(|(name, _)| name == &call.name) {
                 Some((_, calls)) => calls.push(call),
                 None => unresolved.push((call.name.clone(), vec![call])),
@@ -2354,6 +2452,29 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             "unresolved_receiver",
         );
     }
+}
+
+/// A bare call inside a block may run with another `self`, as the body of an
+/// RSpec example does. When one dependency callable has the name and the
+/// consumer defines none, the call is taken to be that callable. It is a
+/// likely match, not a proven one, so it never reads as a break.
+fn named_change(
+    call: &CallSite,
+    consumer_names: &HashSet<&str>,
+    dependency_names: &HashMap<&str, BTreeSet<&str>>,
+    state: &State,
+) -> Option<SymbolChange> {
+    let name = call.name.as_str();
+    if call.receiver_kind != ReceiverKind::Current
+        || INERT_QUERIES.contains(&name)
+        || CORE_CALLS.contains(&name)
+        || consumer_names.contains(name)
+    {
+        return None;
+    }
+    let ids = dependency_names.get(name)?;
+    let only = ids.first().filter(|_| ids.len() == 1)?;
+    state.changes.get(*only).cloned()
 }
 
 /// Match one consumer call. Returns whether it is a call on a receiver of
@@ -2798,7 +2919,9 @@ pub fn analyze_impact(
     }
 
     let affected_calls = state.affected;
-    let breaking = affected_calls.iter().any(|hit| hit.change.kind.is_breaking());
+    let breaking = affected_calls
+        .iter()
+        .any(|hit| hit.change.kind.is_breaking() && hit.matched_by != NAME_MATCH);
     let found = |unknown: bool| {
         if breaking {
             Verdict::Breaking
@@ -2875,17 +2998,24 @@ fn findings(
     for hit in affected {
         let check = hit.change.kind.as_str();
         let site = Site { file: hit.call.file.clone(), line: hit.call.line };
-        let known = found.iter_mut().find(|finding| {
-            finding.subject.as_deref() == Some(hit.change.symbol_id.as_str())
-                && finding.check == check
-        });
+        let likely = hit.matched_by == NAME_MATCH;
+        let message = if likely {
+            format!("{}: {check} (likely: matched by name only)", hit.change.symbol_id)
+        } else {
+            format!("{}: {check}", hit.change.symbol_id)
+        };
+        let known = found.iter_mut().find(|finding| finding.message == message);
         match known {
             Some(finding) => finding.sites.push(site),
             None => found.push(Finding {
-                level: if hit.change.kind.is_breaking() { Level::Breaks } else { Level::Changed },
+                level: if hit.change.kind.is_breaking() && !likely {
+                    Level::Breaks
+                } else {
+                    Level::Changed
+                },
                 check: check.into(),
                 subject: Some(hit.change.symbol_id.clone()),
-                message: format!("{}: {check}", hit.change.symbol_id),
+                message,
                 sites: vec![site],
             }),
         }

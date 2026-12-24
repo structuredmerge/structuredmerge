@@ -284,6 +284,12 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
   (`Strategy.new(self)`). An early `return`, a `rescue`, an attribute writer,
   a reassigned parameter, a subclass `initialize` or a construction with
   another argument leaves the receiver untyped.
+- A bare call inside a block may run with another `self`, as the body of an
+  RSpec example does. When exactly one dependency method has that name and
+  the consumer defines none, the call is matched to it and reported with
+  `matched_by: "name"` and the note `likely: matched by name only`. Such a
+  match never reads as BREAKING. Methods every object has (`raise`, `format`,
+  `puts` and the like) are not matched this way.
 - Where an object leaves the model (constructed and stored or passed on, or
   the receiver of a method the model does not know), a change to its
   conversion, comparison, hashing or iteration methods is reported with
