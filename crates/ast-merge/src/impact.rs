@@ -769,6 +769,7 @@ pub const CHECKS: &[(&str, &str)] = &[
         "No other file the consumer requires changed the code it runs at load time",
     ),
     ("load_time_unreached", "No other class or file changed the code it runs at load time"),
+    ("requires_changed", "No dependency file changed which outside libraries it requires"),
     (
         "unresolved_receiver",
         "No call on a receiver of unknown type could be a call to a changed method",
@@ -2838,6 +2839,56 @@ fn note_load_time(
     }
     note_scopes(&required, "of files the consumer requires", "load_time_required", state);
     note_scopes(&unreached, "the consumer does not reach", "load_time_unreached", state);
+    note_outside_requires(before, after, state);
+}
+
+/// A file that starts or stops requiring a library outside the dependency
+/// changes what is loaded, whatever else it does.
+fn note_outside_requires(before: &[FileFacts], after: &[FileFacts], state: &mut State) {
+    let (was, now) = (outside_requires(before), outside_requires(after));
+    for (file, prior) in &was {
+        let Some(current) = now.get(file) else { continue };
+        let list = |paths: Vec<&&str>| {
+            paths.iter().map(|path| format!("`{path}`")).collect::<Vec<_>>().join(", ")
+        };
+        let added: Vec<&&str> = current.difference(prior).collect();
+        let dropped: Vec<&&str> = prior.difference(current).collect();
+        let mut parts = Vec::new();
+        if !added.is_empty() {
+            parts.push(format!("now requires {}", list(added)));
+        }
+        if !dropped.is_empty() {
+            parts.push(format!("no longer requires {}", list(dropped)));
+        }
+        if !parts.is_empty() {
+            state.note(format!("{file} {}", parts.join(" and ")), "requires_changed");
+        }
+    }
+}
+
+/// File => required paths that name no dependency file.
+fn outside_requires(files: &[FileFacts]) -> BTreeMap<&str, BTreeSet<&str>> {
+    let known: HashSet<&str> = files.iter().map(|facts| facts.file.as_str()).collect();
+    files
+        .iter()
+        .map(|facts| {
+            let paths = facts
+                .requires
+                .iter()
+                .filter(|record| !record.relative)
+                .map(|record| record.path.as_str())
+                .filter(|path| {
+                    let feature = if path.ends_with(".rb") {
+                        (*path).to_string()
+                    } else {
+                        format!("{path}.rb")
+                    };
+                    !known.contains(feature.as_str())
+                })
+                .collect();
+            (facts.file.as_str(), paths)
+        })
+        .collect()
 }
 
 fn note_scopes(scopes: &[String], place: &str, check: &'static str, state: &mut State) {
