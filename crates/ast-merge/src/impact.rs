@@ -1871,6 +1871,8 @@ struct State {
     reached: HashSet<String>,
     reached_symbols: HashSet<String>,
     loaded: HashSet<String>,
+    /// Every `method_missing` and `respond_to_missing?` that changed, came or went.
+    fallbacks: Vec<String>,
     affected: Vec<AffectedCall>,
 }
 
@@ -2687,6 +2689,68 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
     );
 }
 
+/// The hooks Ruby falls back to for a name no method has, with the call each
+/// answers (none: any call).
+const FALLBACKS: &[(&str, Option<&str>)] =
+    &[("method_missing", None), ("respond_to_missing?", Some("respond_to?"))];
+
+/// A `method_missing` answers names no method has, and a `respond_to_missing?`
+/// answers for them. When one changed, came or went, a call on a receiver of
+/// unknown type may be one it answers.
+fn note_fallbacks(consumer: &[FileFacts], old: &World, new: &World, state: &mut State) {
+    for (hook, asked) in FALLBACKS {
+        let ids: BTreeSet<&String> = old
+            .effective
+            .values()
+            .chain(new.effective.values())
+            .filter(|record| record.name == *hook && record.is_callable())
+            .filter(|record| {
+                state.changes.contains_key(&record.id)
+                    || !(old.effective.contains_key(&record.id)
+                        && new.effective.contains_key(&record.id))
+            })
+            .map(|record| &record.id)
+            .collect();
+        state.fallbacks.extend(ids.iter().map(|id| (*id).clone()));
+        let Some(first_id) = ids.first() else { continue };
+        let calls: Vec<&CallSite> = consumer
+            .iter()
+            .flat_map(|facts| &facts.calls)
+            .filter(|call| asked.is_none_or(|name| call.name == name))
+            .filter(|call| unanswered(call, old, new, state))
+            .collect();
+        let Some(first) = calls.first() else { continue };
+        let more = match ids.len() - 1 {
+            0 => String::new(),
+            extra => format!(" and {extra} more"),
+        };
+        let what = asked.map_or_else(|| "calls".to_string(), |name| format!("`{name}`"));
+        state.note(
+            format!(
+                "`{first_id}`{more} changed and may answer {what} on unresolved receivers: {} call site(s), first at {}:{}",
+                calls.len(),
+                first.file,
+                first.line
+            ),
+            "unresolved_receiver",
+        );
+    }
+}
+
+/// Whether nothing the model knows answers this call.
+fn unanswered(call: &CallSite, old: &World, new: &World, state: &State) -> bool {
+    if call.dispatch != Dispatch::Method || state.may_hit_changed(call) {
+        return false;
+    }
+    match call.receiver_kind {
+        ReceiverKind::Unknown => true,
+        ReceiverKind::Current => {
+            call.in_block && old.resolve(call).entry.is_none() && new.resolve(call).entry.is_none()
+        }
+        _ => false,
+    }
+}
+
 /// Operators and conversions nearly every class defines. A call to one on a
 /// receiver of unknown type says little, so they share one line.
 fn is_common_name(name: &str) -> bool {
@@ -3148,7 +3212,8 @@ fn untouched(
             || core_id(owner)
             || consumer.iter().any(|facts| facts.scopes.iter().any(|scope| scope.id == owner))
     };
-    let met: Vec<&String> = state.changes.keys().filter(|id| shared(id)).collect();
+    let met: Vec<&String> =
+        state.changes.keys().chain(&state.fallbacks).filter(|id| shared(id)).collect();
     if met.is_empty() {
         return true;
     }
@@ -3569,6 +3634,7 @@ pub fn analyze_impact(
         state = compare(before, after, &old, &new);
         note_load_time(before, after, consumer, &old, &new, &mut state);
         match_consumer_calls(consumer, &old, &new, &mut state);
+        note_fallbacks(consumer, &old, &new, &mut state);
         check_consumer_escapes(consumer, &old, &new, &mut state);
         rule_out_untouched(before, after, consumer, &old, &new, &mut state);
     }

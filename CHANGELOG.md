@@ -51,6 +51,7 @@
 - `smorg impact` lists unresolved-receiver notes in the same order as `smorg-rb impact`.
 - `smorg impact` no longer counts the top-level code of a Ruby file as reached because the file reopens a namespace the consumer got from a file it requires. A file the consumer is not seen to load now counts only for what no loaded file declares.
 - `smorg impact` reads a load path anchored at `__dir__` (`load "#{__dir__}/lib/version.rb"`) as a file beside the one that loads it. It counted as a load by a computed name.
+- `smorg impact` no longer answers SAFE when a Ruby dependency changed, added or removed a `method_missing` that may answer a consumer call on a receiver of unknown type. Such calls are now one unchecked finding, UNKNOWN under `--strict`. A changed `respond_to_missing?` does the same for `respond_to?`.
 
 ### Security
 
