@@ -486,15 +486,25 @@ mod tests {
             let relaxed_agrees = if report.verdict == report.strict_verdict {
                 !unchecked || matches!(report.verdict, Verdict::Breaking | Verdict::Unknown)
             } else {
-                let expected = if report.affected_calls.is_empty() {
-                    Verdict::Safe
-                } else {
-                    Verdict::Behavioral
-                };
+                let changed = report.findings.iter().any(|finding| finding.level == Level::Changed);
+                let expected = if changed { Verdict::Behavioral } else { Verdict::Safe };
                 unchecked && report.verdict == expected
             };
+            // Load-time code the consumer runs is a change in behaviour, not something unchecked.
+            let mut loads: Vec<&str> = report
+                .findings
+                .iter()
+                .filter(|finding| finding.level == Level::Changed && finding.sites.is_empty())
+                .map(|finding| finding.check.as_str())
+                .collect();
+            loads.sort_unstable();
+            let expected_loads: Vec<&str> = case["expected_load_time"]
+                .as_array()
+                .map(|checks| checks.iter().filter_map(|check| check.as_str()).collect())
+                .unwrap_or_default();
             if case["expected"] != report.strict_verdict.as_str()
                 || !relaxed_agrees
+                || loads != expected_loads
                 || !report.findings.is_sorted_by_key(|finding| finding.level)
                 || case["expected_count"]
                     .as_u64()
@@ -515,61 +525,159 @@ mod tests {
         assert!(failures.is_empty(), "{} of {} failed: {failures:#?}", failures.len(), cases.len());
     }
 
+    /// What the load-time checks found: the strict verdict, then
+    /// `level:check` for each finding that is not just "nothing of the kind".
+    fn load_findings(
+        before: &[(&str, &str)],
+        after: &[(&str, &str)],
+        consumer: &str,
+    ) -> Vec<String> {
+        let mut files: Vec<(String, &str)> = Vec::new();
+        files.extend(before.iter().map(|(name, source)| (format!("before/{name}"), *source)));
+        files.extend(after.iter().map(|(name, source)| (format!("after/{name}"), *source)));
+        files.push(("consumer/app.rb".to_string(), consumer));
+        let files: Vec<(&str, &str)> =
+            files.iter().map(|(name, source)| (name.as_str(), *source)).collect();
+        let scratch = Scratch::new(&files);
+        let (_status, stdout, stderr) = scratch.run(&["--json"]);
+        assert_eq!(stderr, ruby_note());
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        let mut found = vec![report["strict_verdict"].as_str().unwrap().to_string()];
+        for finding in report["findings"].as_array().unwrap() {
+            let check = finding["check"].as_str().unwrap();
+            let named = check.starts_with("load_time") || check.starts_with("requires_changed");
+            if named && !finding["message"].as_str().unwrap().starts_with("No ") {
+                found.push(format!("{}:{check}", finding["level"].as_str().unwrap()));
+            }
+        }
+        found
+    }
+
+    #[cfg(feature = "prism")]
+    fn extra(n: u8) -> String {
+        format!("$dep_extra = {n}\nmodule Dep\n  module Extra\n  end\nend\n")
+    }
+
     #[test]
     fn a_required_file_loads_the_files_it_requires() {
         let inner = |n: u8| {
             format!("module Dep\n  class Inner\n    LIST = []\n    LIST << {n}\n  end\nend\n")
         };
-        let scratch = Scratch::new(&[
-            ("before/dep.rb", "require \"dep/outer\"\n"),
-            ("before/dep/outer.rb", "require_relative \"inner\"\n"),
-            ("before/dep/inner.rb", &inner(1)),
-            ("after/dep.rb", "require \"dep/outer\"\n"),
-            ("after/dep/outer.rb", "require_relative \"inner\"\n"),
-            ("after/dep/inner.rb", &inner(2)),
-            ("consumer/app.rb", "require \"dep\"\n"),
-        ]);
-        let (status, stdout, stderr) = scratch.run(&["--json"]);
-        assert_eq!((status, stderr.as_str()), (0, ruby_note().as_str()));
-        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-        let checks: Vec<&str> = report["findings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|finding| finding["level"] == "unchecked")
-            .filter_map(|finding| finding["check"].as_str())
-            .collect();
-        assert_eq!(checks, ["load_time_required"]);
+        let (was, now) = (inner(1), inner(2));
+        let dep = |inner: &'static str| -> [(&str, &str); 2] {
+            [("dep.rb", "require \"dep/outer\"\n"), ("dep/outer.rb", inner)]
+        };
+        let outer = dep("require_relative \"inner\"\n");
+        let found = load_findings(
+            &[outer[0], outer[1], ("dep/inner.rb", &was)],
+            &[outer[0], outer[1], ("dep/inner.rb", &now)],
+            "require \"dep\"\n",
+        );
+        assert_eq!(found, ["BEHAVIORAL", "changed:load_time_required"]);
     }
 
+    // The fallback parser does not read `autoload` or computed loads.
+    #[cfg(feature = "prism")]
     #[test]
-    fn reopening_a_loaded_namespace_does_not_show_an_unloaded_file_ran() {
-        let extra = |n: u8| format!("$dep_extra = {n}\nmodule Dep\n  module Extra\n  end\nend\n");
+    fn load_time_code_in_an_unloaded_file_is_ruled_out_when_every_load_can_be_read() {
         let root = "module Dep\n  def self.hi = 1\nend\n";
-        let checks = |consumer: &str| {
-            let scratch = Scratch::new(&[
-                ("before/dep.rb", root),
-                ("before/dep/extra.rb", &extra(1)),
-                ("after/dep.rb", root),
-                ("after/dep/extra.rb", &extra(2)),
-                ("consumer/app.rb", consumer),
-            ]);
-            let (status, stdout, stderr) = scratch.run(&["--json"]);
-            assert_eq!((status, stderr.as_str()), (0, ruby_note().as_str()));
-            let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-            report["findings"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|finding| finding["level"] == "unchecked")
-                .filter_map(|finding| finding["check"].as_str().map(str::to_string))
-                .collect::<Vec<_>>()
+        let found = |consumer: &str| {
+            load_findings(
+                &[("dep.rb", root), ("dep/extra.rb", &extra(1))],
+                &[("dep.rb", root), ("dep/extra.rb", &extra(2))],
+                consumer,
+            )
         };
-        assert_eq!(checks("require \"dep\"\nDep.hi\n"), ["load_time_unreached"]);
+        assert_eq!(found("require \"dep\"\nDep.hi\n"), ["SAFE", "ruled_out:load_time_unreached"]);
         // Naming what only the unloaded file declares means it was loaded somehow.
-        assert_eq!(checks("require \"dep\"\nDep::Extra\n"), ["load_time_reached"]);
+        assert_eq!(
+            found("require \"dep\"\nDep::Extra\n"),
+            ["BEHAVIORAL", "changed:load_time_reached"]
+        );
         // With no require to go by, declaring the namespace is all there is.
-        assert_eq!(checks("Dep.hi\n"), ["load_time_reached"]);
+        assert_eq!(found("Dep.hi\n"), ["BEHAVIORAL", "changed:load_time_reached"]);
+        // Bundler requires gems by a name the model does not know.
+        assert_eq!(
+            found("Bundler.require\nrequire \"dep\"\nDep.hi\n"),
+            ["UNKNOWN", "unchecked:load_time_unreached"]
+        );
+    }
+
+    // The fallback parser does not read `autoload` or computed loads.
+    #[cfg(feature = "prism")]
+    #[test]
+    fn load_time_code_is_not_ruled_out_when_a_loaded_file_loads_by_a_computed_path() {
+        let root = "Dir[\"#{__dir__}/dep/*.rb\"].each { |file| require file }\nmodule Dep\n  def self.hi = 1\nend\n";
+        let scratch = Scratch::new(&[
+            ("before/dep.rb", root),
+            ("before/dep/extra.rb", &extra(1)),
+            ("after/dep.rb", root),
+            ("after/dep/extra.rb", &extra(2)),
+            ("consumer/app.rb", "require \"dep\"\nDep.hi\n"),
+        ]);
+        let (_status, stdout, _stderr) = scratch.run(&["--json"]);
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(report["strict_verdict"], "UNKNOWN");
+        assert_eq!(
+            report["uncertainties"],
+            serde_json::json!([
+                "load-time code changed in 1 scope(s) the consumer does not reach: <main> (dep/extra.rb) (may be loaded by a computed path: require at dep.rb:1)"
+            ])
+        );
+    }
+
+    // The fallback parser does not read `autoload` or computed loads.
+    #[cfg(feature = "prism")]
+    #[test]
+    fn an_autoload_is_followed_to_its_file_when_the_constant_is_used() {
+        let root = |body: &str| {
+            format!(
+                "module Dep\n  autoload :Extra, \"dep/extra\"\n  def self.hi = 1\n  def self.other = {body}\nend\n"
+            )
+        };
+        let found = |body: &str, consumer: &str| {
+            load_findings(
+                &[("dep.rb", &root(body)), ("dep/extra.rb", &extra(1))],
+                &[("dep.rb", &root(body)), ("dep/extra.rb", &extra(2))],
+                consumer,
+            )
+        };
+        assert_eq!(
+            found("1", "require \"dep\"\nDep.hi\n"),
+            ["SAFE", "ruled_out:load_time_unreached"]
+        );
+        assert_eq!(
+            found("1", "require \"dep\"\nDep::Extra\n"),
+            ["BEHAVIORAL", "changed:load_time_reached"]
+        );
+        // A loaded file that writes the constant's name may load it.
+        assert_eq!(
+            found("Extra", "require \"dep\"\nDep.hi\n"),
+            ["BEHAVIORAL", "changed:load_time_reached"]
+        );
+        // A constant looked up by a computed name may be any autoloaded one.
+        assert_eq!(
+            found("const_get(name)", "require \"dep\"\nDep.hi\n"),
+            ["UNKNOWN", "unchecked:load_time_unreached"]
+        );
+    }
+
+    // The fallback parser does not read `autoload` or computed loads.
+    #[cfg(feature = "prism")]
+    #[test]
+    fn a_changed_outside_require_follows_the_file_that_makes_it() {
+        let root = "module Dep\n  def self.hi = 1\nend\n";
+        let needs =
+            |lib: &str| format!("require \"{lib}\"\nmodule Dep\n  module Extra\n  end\nend\n");
+        let found = |consumer: &str| {
+            load_findings(
+                &[("dep.rb", root), ("dep/extra.rb", &needs("set"))],
+                &[("dep.rb", root), ("dep/extra.rb", &needs("json"))],
+                consumer,
+            )
+        };
+        assert_eq!(found("require \"dep\"\nDep.hi\n"), ["SAFE", "ruled_out:requires_changed"]);
+        assert_eq!(found("require \"dep/extra\"\n"), ["BEHAVIORAL", "changed:requires_changed"]);
     }
 
     #[test]

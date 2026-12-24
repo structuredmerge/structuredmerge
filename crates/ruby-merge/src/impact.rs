@@ -352,6 +352,9 @@ impl<'a> Walker<'a> {
             .collect();
         facts.ivars = self.ivar_writes;
         facts.requires = self.requires;
+        // This fallback does not read `autoload` or computed loads, so no file
+        // can be ruled out as never loaded.
+        facts.dynamic_loads = vec![format!("the fallback parser at {}:1", facts.file)];
         facts.calls = self.calls;
         facts.dynamic_escapes = self.escapes;
     }

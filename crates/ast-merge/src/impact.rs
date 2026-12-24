@@ -643,6 +643,21 @@ pub struct FileFacts {
     pub ivars: Vec<IvarRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<RequireRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub autoloads: Vec<AutoloadRecord>,
+    /// What loads a file by a name the model cannot read, as
+    /// `"<what> at <file>:<line>"`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dynamic_loads: Vec<String>,
+}
+
+/// An `autoload` of a literal path. `constant` is the full name of the
+/// constant whose first use loads `path`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct AutoloadRecord {
+    #[serde(rename = "const")]
+    pub constant: String,
+    pub path: String,
 }
 
 /// A `require` or `require_relative` of a literal path. `path` is as
@@ -1842,6 +1857,10 @@ struct State {
     uncertainties: Vec<String>,
     /// The check each uncertainty belongs to.
     checks: HashMap<String, &'static str>,
+    /// Load-time changes the consumer runs, with the check each belongs to.
+    load_changes: Vec<(String, &'static str)>,
+    /// Load-time changes the consumer provably does not run.
+    ruled: Vec<(String, &'static str)>,
     affected: Vec<AffectedCall>,
 }
 
@@ -2033,6 +2052,14 @@ impl State {
             }
             let message = format!("{} may reach changed code: called through {through}", &key[1..]);
             self.rename_note(&key, message);
+        }
+    }
+
+    /// Code that runs when the consumer loads the dependency, and changed: a
+    /// change in behaviour, like a changed method the consumer calls.
+    fn load_change(&mut self, message: String, check: &'static str) {
+        if !self.load_changes.iter().any(|(known, _)| *known == message) {
+            self.load_changes.push((message, check));
         }
     }
 
@@ -2868,7 +2895,15 @@ fn note_load_time(
 ) {
     let bodies = [load_time_bodies(before), load_time_bodies(after)];
     let (scopes, symbols) = reached(consumer, old, new, state);
-    let loaded = loaded_files(before, after, consumer);
+    let loaded = loaded_files(before, after, consumer, &scopes);
+    let blocker = load_blockers(before, after, consumer, &loaded).into_iter().min();
+    let proven = !loaded.is_empty() && blocker.is_none();
+    let computed = match &blocker {
+        Some(blocker) if !loaded.is_empty() => {
+            format!(" (may be loaded by a computed path: {blocker})")
+        }
+        _ => String::new(),
+    };
     // A file the consumer is not seen to load only counts for what no loaded
     // file declares: reopening a namespace the consumer got elsewhere does
     // not show the file ran.
@@ -2900,7 +2935,8 @@ fn note_load_time(
         if was.is_none() && now.is_none() {
             continue;
         }
-        if change.via.is_none() && change.kind != ChangeKind::TransitiveBodyChanged && was == now {
+        let differs = was != now;
+        if change.via.is_none() && change.kind != ChangeKind::TransitiveBodyChanged && !differs {
             continue;
         }
         let files = load_time_files(id, &bodies[0], &bodies[1]);
@@ -2913,7 +2949,8 @@ fn note_load_time(
         let concerns = if id == MAIN_SCOPE { file.is_some() } else { scopes.contains(id) };
         if concerns {
             let file = file.unwrap_or(&change.file);
-            notes.push(format!("load-time code of {id} changed ({file})"));
+            let what = if differs { "changed" } else { "runs changed code" };
+            notes.push(format!("load-time code of {id} {what} ({file})"));
         } else if let Some(run) = files.iter().find(|file| loaded.contains(file.as_str())) {
             required.push(if id == MAIN_SCOPE { format!("{id} ({run})") } else { id.clone() });
         } else if let Some(file) = files.first().filter(|_| id == MAIN_SCOPE) {
@@ -2923,16 +2960,59 @@ fn note_load_time(
         }
     }
     for message in notes {
-        state.note(message, "load_time_reached");
+        state.load_change(message, "load_time_reached");
     }
-    note_scopes(&required, "of files the consumer requires", "load_time_required", state);
-    note_scopes(&unreached, "the consumer does not reach", "load_time_unreached", state);
-    note_outside_requires(before, after, state);
+    if let Some(message) = scopes_message(&required, "of files the consumer requires") {
+        state.load_change(message, "load_time_required");
+    }
+    if proven {
+        if let Some(message) = scopes_message(&unreached, "of files the consumer does not load") {
+            state.ruled.push((message, "load_time_unreached"));
+        }
+    } else if let Some(message) = scopes_message(&unreached, "the consumer does not reach") {
+        state.note(format!("{message}{computed}"), "load_time_unreached");
+    }
+    note_outside_requires(before, after, &loaded, proven, &computed, state);
+}
+
+/// What keeps a file from being ruled out as never loaded: something the
+/// consumer runs loads files by a name the model cannot read.
+fn load_blockers(
+    before: &[FileFacts],
+    after: &[FileFacts],
+    consumer: &[FileFacts],
+    loaded: &HashSet<String>,
+) -> Vec<String> {
+    let mut found: Vec<String> = consumer
+        .iter()
+        .flat_map(|facts| &facts.dynamic_loads)
+        .filter(|load| !load.starts_with("const_get ") && !load.starts_with("Zeitwerk "))
+        .cloned()
+        .collect();
+    for files in [before, after] {
+        let run: Vec<&FileFacts> =
+            files.iter().filter(|facts| loaded.contains(&facts.file)).collect();
+        let lazy = run.iter().any(|facts| !facts.autoloads.is_empty());
+        found.extend(
+            run.iter()
+                .flat_map(|facts| &facts.dynamic_loads)
+                .filter(|load| lazy || !load.starts_with("const_get "))
+                .cloned(),
+        );
+    }
+    found
 }
 
 /// A file that starts or stops requiring a library outside the dependency
 /// changes what is loaded, whatever else it does.
-fn note_outside_requires(before: &[FileFacts], after: &[FileFacts], state: &mut State) {
+fn note_outside_requires(
+    before: &[FileFacts],
+    after: &[FileFacts],
+    loaded: &HashSet<String>,
+    proven: bool,
+    computed: &str,
+    state: &mut State,
+) {
     let (was, now) = (outside_requires(before), outside_requires(after));
     for (file, prior) in &was {
         let Some(current) = now.get(file) else { continue };
@@ -2948,8 +3028,18 @@ fn note_outside_requires(before: &[FileFacts], after: &[FileFacts], state: &mut 
         if !dropped.is_empty() {
             parts.push(format!("no longer requires {}", list(dropped)));
         }
-        if !parts.is_empty() {
-            state.note(format!("{file} {}", parts.join(" and ")), "requires_changed");
+        if parts.is_empty() {
+            continue;
+        }
+        let message = format!("{file} {}", parts.join(" and "));
+        if loaded.contains(*file) {
+            state.load_change(message, "requires_changed");
+        } else if proven {
+            state
+                .ruled
+                .push((format!("{message}; the consumer does not load it"), "requires_changed"));
+        } else {
+            state.note(format!("{message}{computed}"), "requires_changed");
         }
     }
 }
@@ -2979,28 +3069,31 @@ fn outside_requires(files: &[FileFacts]) -> BTreeMap<&str, BTreeSet<&str>> {
         .collect()
 }
 
-fn note_scopes(scopes: &[String], place: &str, check: &'static str, state: &mut State) {
+fn scopes_message(scopes: &[String], place: &str) -> Option<String> {
     if scopes.is_empty() {
-        return;
+        return None;
     }
     let shown = scopes.iter().take(UNREACHED_SHOWN).cloned().collect::<Vec<_>>().join(", ");
     let more = match scopes.len().saturating_sub(UNREACHED_SHOWN) {
         0 => String::new(),
         extra => format!(" and {extra} more"),
     };
-    state.note(
-        format!("load-time code changed in {} scope(s) {place}: {shown}{more}", scopes.len()),
-        check,
-    );
+    Some(format!("load-time code changed in {} scope(s) {place}: {shown}{more}", scopes.len()))
 }
 
 /// Dependency files the consumer loads: those it requires by a literal path,
-/// and those they require in turn. Requiring a file runs its load-time code
+/// those they require in turn, and those an `autoload` in one of them names
+/// for a constant that is used. Requiring a file runs its load-time code
 /// whether or not the consumer names anything in it.
+///
+/// A constant counts as used when the consumer reaches it, or when the
+/// consumer or a loaded file writes its name anywhere. That errs towards
+/// loading.
 fn loaded_files(
     before: &[FileFacts],
     after: &[FileFacts],
     consumer: &[FileFacts],
+    reached: &HashSet<String>,
 ) -> HashSet<String> {
     let feature =
         |path: &str| if path.ends_with(".rb") { path.to_string() } else { format!("{path}.rb") };
@@ -3009,6 +3102,9 @@ fn loaded_files(
         let known: HashMap<&str, &FileFacts> =
             files.iter().map(|facts| (facts.file.as_str(), facts)).collect();
         let mut seen: HashSet<&str> = HashSet::new();
+        let mut named: HashSet<&str> = HashSet::new();
+        consumer.iter().for_each(|facts| constant_names(facts, &mut named));
+        let mut lazy: Vec<&AutoloadRecord> = Vec::new();
         let mut queue: VecDeque<String> = consumer
             .iter()
             .flat_map(|facts| &facts.requires)
@@ -3016,22 +3112,51 @@ fn loaded_files(
             .map(|record| feature(&record.path))
             .collect();
         while let Some(file) = queue.pop_front() {
-            let Some(facts) = known.get(file.as_str()) else { continue };
-            if !seen.insert(facts.file.as_str()) {
+            if let Some(facts) = known.get(file.as_str())
+                && seen.insert(facts.file.as_str())
+            {
+                for record in &facts.requires {
+                    let path = if record.relative {
+                        relative_path(&facts.file, &record.path)
+                    } else {
+                        record.path.clone()
+                    };
+                    queue.push_back(feature(&path));
+                }
+                constant_names(facts, &mut named);
+                lazy.extend(&facts.autoloads);
+            }
+            if !queue.is_empty() {
                 continue;
             }
-            for record in &facts.requires {
-                let path = if record.relative {
-                    relative_path(&facts.file, &record.path)
-                } else {
-                    record.path.clone()
-                };
-                queue.push_back(feature(&path));
-            }
+            let (used, rest): (Vec<_>, Vec<_>) = lazy.into_iter().partition(|record| {
+                reached.contains(&record.constant)
+                    || named.contains(record.constant.rsplit("::").next().unwrap_or_default())
+            });
+            lazy = rest;
+            queue.extend(used.into_iter().map(|record| feature(&record.path)));
         }
         loaded.extend(seen.into_iter().map(str::to_string));
     }
     loaded
+}
+
+/// Every name written as part of a constant.
+fn constant_names<'a>(facts: &'a FileFacts, names: &mut HashSet<&'a str>) {
+    let mut add = |path: &'a str| names.extend(path.split("::"));
+    for call in &facts.calls {
+        call.target.iter().chain(&call.receiver_path).for_each(|path| add(path));
+    }
+    for scope in &facts.scopes {
+        scope
+            .superclass
+            .iter()
+            .chain(&scope.includes)
+            .chain(&scope.extends)
+            .chain(&scope.prepends)
+            .for_each(|path| add(path));
+    }
+    facts.mixins.iter().for_each(|mixin| add(&mixin.path));
 }
 
 /// `path` resolved against the directory of `file`, without touching disk.
@@ -3263,7 +3388,7 @@ pub fn analyze_impact(
             Verdict::Breaking
         } else if unknown {
             Verdict::Unknown
-        } else if !affected_calls.is_empty() {
+        } else if !affected_calls.is_empty() || !state.load_changes.is_empty() {
             Verdict::Behavioral
         } else {
             Verdict::Safe
@@ -3271,8 +3396,12 @@ pub fn analyze_impact(
     };
     let strict_verdict = found(!uncertainties.is_empty());
     let verdict = found(!comparable);
+    let loads = match state.load_changes.len() {
+        0 => String::new(),
+        count => format!("{count} load-time change(s), "),
+    };
     let mut summary = format!(
-        "{}: {} affected call site(s), {} uncertainty reason(s).",
+        "{}: {} affected call site(s), {loads}{} uncertainty reason(s).",
         verdict.as_str(),
         affected_calls.len(),
         uncertainties.len()
@@ -3280,7 +3409,14 @@ pub fn analyze_impact(
     if strict_verdict != verdict {
         summary.push_str(&format!(" {} unchecked.", uncertainties.len()));
     }
-    let findings = findings(&affected_calls, &uncertainties, &state.checks, comparable);
+    let findings = findings(
+        &affected_calls,
+        &uncertainties,
+        &state.checks,
+        &state.load_changes,
+        &state.ruled,
+        comparable,
+    );
     ImpactReport {
         verdict,
         strict_verdict,
@@ -3328,6 +3464,8 @@ fn findings(
     affected: &[AffectedCall],
     uncertainties: &[String],
     checks: &HashMap<String, &'static str>,
+    load_changes: &[(String, &'static str)],
+    ruled: &[(String, &'static str)],
     comparable: bool,
 ) -> Vec<Finding> {
     let mut found: Vec<Finding> = Vec::new();
@@ -3372,7 +3510,18 @@ fn findings(
             sites: Vec::new(),
         });
     }
+    let plain = |level: Level, (message, check): &(String, &'static str)| Finding {
+        level,
+        check: (*check).into(),
+        subject: None,
+        message: message.clone(),
+        sites: Vec::new(),
+    };
+    found.extend(load_changes.iter().map(|change| plain(Level::Changed, change)));
+    failed.extend(load_changes.iter().map(|(_, check)| *check));
     if comparable {
+        found.extend(ruled.iter().map(|change| plain(Level::RuledOut, change)));
+        failed.extend(ruled.iter().map(|(_, check)| *check));
         for (check, message) in CHECKS.iter().filter(|(check, _)| !failed.contains(check)) {
             found.push(Finding {
                 level: Level::RuledOut,
