@@ -52,6 +52,8 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+      - name: Reject yanked and vulnerable locked crates
+        run: python workspace-scripts/check_locked_crates.py
       - name: Install workspace tooling test dependency
         run: python -m pip install pytest
       - name: Setup Ruby for cross-language tooling audits

@@ -6,6 +6,8 @@
 
 ### Changed
 
+- CI and the publish workflow fail when `Cargo.lock` holds a crate that is yanked, differs from the crates.io index or has a known vulnerability (`workspace-scripts/check_locked_crates.py`).
+
 ### Deprecated
 
 ### Removed
@@ -13,6 +15,8 @@
 ### Fixed
 
 ### Security
+
+- Update the locked crates with published advisories, among them `serde_json` (RUSTSEC-2026-0650: parsing untrusted JSON can overflow the stack), `rustls-webpki`, `webpki-roots`, `rustix` and `zstd-safe`, all of which are built into the `smorg` executable. Replace the yanked `serde` 1.0.229 and `pin-project-lite` 0.2.17.
 
 ## [0.6.0] - 2026-12-24
 

@@ -210,6 +210,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python workspace-scripts/check_latest_pins.py
+      - name: Reject yanked and vulnerable locked crates
+        run: python workspace-scripts/check_locked_crates.py
       - name: Verify generated bindings and package metadata
         run: |
           alef verify
