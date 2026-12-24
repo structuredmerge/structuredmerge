@@ -610,7 +610,7 @@ impl<'a> NormalizedTreeIndex<'a> {
             );
         } else {
             for child in self.children(node) {
-                if !is_layout_node(child) {
+                if !is_layout_node(child) && !is_string_quote(node, child) {
                     out.push(' ');
                     self.write_canonical_sexp(child, out);
                 }
@@ -630,6 +630,15 @@ fn is_layout_node(node: &NormalizedTreeNode) -> bool {
         || (node.anonymous
             && node.child_ids.is_empty()
             && matches!(node.kind.as_str(), ";" | "," | "(" | ")"))
+}
+
+/// The quote that opens or closes a plain string. Escapes and interpolation
+/// are nodes of their own, so `'a'` and `"a"` hold the same content.
+fn is_string_quote(parent: &NormalizedTreeNode, child: &NormalizedTreeNode) -> bool {
+    parent.kind == "string"
+        && child.anonymous
+        && child.child_ids.is_empty()
+        && matches!(child.kind.as_str(), "'" | "\"")
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
