@@ -2,7 +2,7 @@
 //!
 //! All parsing, canonical AST fingerprinting, symbol extraction, diffing,
 //! transitive callee propagation, and verdict classification live in the SM
-//! toolkit (`tree-haver`, `ast-merge::impact`, `ruby-merge::impact`,
+//! toolkit (`tree-haver`, `ast-merge::impact`, `prism-merge::impact`,
 //! `rust-merge::impact`, `typescript-merge::impact`).
 
 use ast_merge::impact::{FileFacts, ImpactReport, Level, Verdict, analyze_impact};
@@ -165,7 +165,7 @@ fn collect_facts(root: &Path, lang: Option<&str>) -> Result<Vec<FileFacts>, Stri
         };
 
         out.push(match detected {
-            "ruby" => ruby_merge::impact::extract_symbol_facts(&source, &display_name),
+            "ruby" => prism_merge::impact::extract_symbol_facts(&source, &display_name),
             "rust" => rust_merge::impact::extract_symbol_facts(&source, &display_name),
             "tsx" => typescript_merge::impact::extract_symbol_facts(&source, &display_name, true),
             _ => typescript_merge::impact::extract_symbol_facts(&source, &display_name, false),
@@ -309,7 +309,7 @@ mod tests {
     fn analyze(language: &str, before: &str, after: &str, consumer: &str) -> ImpactReport {
         let facts = |source: &str, file: &str| match language {
             "rust" => [rust_merge::impact::extract_symbol_facts(source, file)],
-            "ruby" => [ruby_merge::impact::extract_symbol_facts(source, file)],
+            "ruby" => [prism_merge::impact::extract_symbol_facts(source, file)],
             _ => [typescript_merge::impact::extract_symbol_facts(source, file, language == "tsx")],
         };
         // The names matter: a consumer `require "dep"` loads `dep.rb`.

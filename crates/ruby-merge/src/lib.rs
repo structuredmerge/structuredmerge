@@ -1,7 +1,6 @@
 #![doc = include_str!("../README.md")]
 use std::collections::HashMap;
 
-pub mod impact;
 mod source_preserving;
 
 use ast_merge::{

@@ -95,7 +95,7 @@ be checked.
 
 ```rust,ignore
 use ast_merge::impact::{Verdict, analyze_impact};
-use ruby_merge::impact::extract_symbol_facts;
+use prism_merge::impact::extract_symbol_facts;
 
 let before = extract_symbol_facts(
     "class Greeter\n  def greet(name)\n    \"hi #{name}\"\n  end\nend\n",
@@ -124,7 +124,7 @@ assert_eq!(Verdict::Breaking.as_str(), "BREAKING");
 ```
 
 Extractors live in the language crates:
-[`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge#impact-facts),
+[`prism-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/prism-merge#impact-facts) for Ruby,
 [`rust-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/rust-merge) and
 [`typescript-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/typescript-merge).
 The command-line entry point and the full description of the model are in the

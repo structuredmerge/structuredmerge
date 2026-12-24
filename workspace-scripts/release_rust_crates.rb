@@ -60,6 +60,7 @@ LEGACY_CRATES = [
   ["zip-merge", "structuredmerge-zip-merge"],
   ["yaml-serde-merge", "yaml-serde-merge"],
   ["pest-toml-merge", "pest-toml-merge"],
+  ["prism-merge", "prism-merge"],
   ["pulldown-cmark-merge", "pulldown-cmark-merge"],
   ["kettle-rusty", "kettle-rusty"]
 ].freeze

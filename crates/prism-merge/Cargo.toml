@@ -1,0 +1,18 @@
+[package]
+name = "prism-merge"
+version = "0.6.0"
+repository = "https://github.com/structuredmerge/structuredmerge"
+homepage = "https://structuredmerge.org"
+authors = ["Peter H. Boling"]
+edition = "2024"
+description = "Prism-backed Ruby analysis for Structured Merge"
+license = "MIT"
+
+[dependencies]
+ast-merge = { version = "0.6.0", path = "../ast-merge" }
+ruby-prism = "2.3"
+sha2 = "0.10"
+tree-haver = { version = "0.6.0", path = "../tree-haver" }
+
+[lints]
+workspace = true

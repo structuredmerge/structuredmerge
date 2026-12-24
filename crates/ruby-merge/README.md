@@ -14,8 +14,6 @@ method bodies while methods that exist only in the template are added.
 - `merge_ruby` is the two-way template merge.
 - `ruby_discovered_surfaces` and the `*_nested_*` functions find and merge
   embedded documents such as heredocs.
-- `ruby_merge::impact` extracts the symbol and call facts used by dependency
-  impact analysis.
 
 Parsing uses the tree-sitter Ruby grammar through
 [`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver).
@@ -67,42 +65,6 @@ assert_eq!(
     Some("class A\n  def a\n    :mine\n  end\n\n  def b\n    2\n  end\nend\n")
 );
 ```
-
-### Impact facts
-
-`extract_symbol_facts` reads one Ruby file and records what it defines and what
-it calls. [`ast_merge::impact`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge#impact-analysis)
-turns those facts into a verdict.
-
-```rust
-use ast_merge::impact::{Verdict, analyze_impact};
-use ruby_merge::impact::extract_symbol_facts;
-
-let before = extract_symbol_facts(
-    "class Greeter\n  def greet(name)\n    \"hi #{name}\"\n  end\nend\n",
-    "lib/greeter.rb",
-);
-let after = extract_symbol_facts(
-    "class Greeter\n  def greet(name, mark)\n    \"hi #{name}#{mark}\"\n  end\nend\n",
-    "lib/greeter.rb",
-);
-let consumer = extract_symbol_facts("Greeter.new.greet(\"sam\")\n", "app.rb");
-
-let report = analyze_impact(&[before], &[after], &[consumer]);
-
-assert_eq!(report.verdict, Verdict::Breaking);
-assert_eq!(report.changed_symbols[0].symbol_id, "Greeter#greet");
-assert_eq!(report.affected_calls[0].call.line, 1);
-```
-
-The extractor follows what Ruby actually does, not only what is written:
-lexical constant lookup, inheritance and mixins, `super`, aliases, visibility,
-`attr_*`, `Struct.new`, `Data.define`, literal `define_method` and `send`,
-delegators, load-time class bodies, and the calls Ruby makes itself (string
-interpolation, `for`, `when`, operator assignment, splats, `&:name`, and the
-`inherited`/`included`/`extended`/`prepended` hooks). What it cannot resolve is
-reported as uncertainty, never guessed. The full model is described in the
-[`smorg` README](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#dependency-impact-analysis).
 
 ## 🤝 Contributing
 

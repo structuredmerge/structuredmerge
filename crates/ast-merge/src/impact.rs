@@ -1,6 +1,6 @@
 //! Language-agnostic symbol-level impact analysis over SM-extracted `FileFacts`.
 //!
-//! Family crates (`ruby-merge`, `rust-merge`, `typescript-merge`) extract
+//! Language crates (`prism-merge`, `rust-merge`, `typescript-merge`) extract
 //! `FileFacts`: declared symbols, declared scopes (classes, modules, impl
 //! targets) with their ancestry, call sites with what is statically known about
 //! their receiver, and the constructs the static model cannot follow.
