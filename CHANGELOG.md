@@ -13,7 +13,7 @@
 - `smorg impact` reads the block of a Ruby `Class.new` or `Module.new` as the body of a class or module: what it extends, includes and inherits is followed, so a macro called in the block and the methods it defines resolve to the dependency. Outside a method only; inside one the block is read as before.
 - `smorg impact` resolves RSpec's `described_class` to the class its example group describes, and follows a Ruby local that holds a class (`klass = Dep::Base`, `sub = Class.new(Dep::Base)`), so calls on them and on `.new` of them are checked against the dependency where they were only matched by name.
 - `smorg impact` follows a literal Ruby `autoload` to its file when the consumer or a loaded file uses the constant. `autoload` was not read before.
-- `smorg impact --api --before PATH --after PATH [--internal NAMESPACE]...` reports what changed in a Ruby library's public API between two versions, with no consumer. Each fact has a kind: `removed`, `added`, `visibility_restricted`, `visibility_loosened`, `signature_narrowed`, `signature_widened`, `signature_changed` (compatibility cannot be shown), `default_changed`, `value_changed`, `body_changed`, `load_time_changed`, `ancestor_added`, `ancestor_removed`, `deprecated`, `dynamic_definition_changed`, `file_added`, `file_removed`. Public means visible in Ruby and not hidden by `private_constant`, `@api private`, `@private`, `:nodoc:` or `--internal`. The facts are neutral: which kind calls for which version bump is the caller's policy.
+- `smorg impact --api --before PATH --after PATH [--internal NAMESPACE]...` reports what changed in a Ruby library's public API between two versions, with no consumer. Each fact has a kind: `removed`, `added`, `kind_changed` (a class became a module, for one), `visibility_restricted`, `visibility_loosened`, `signature_narrowed`, `signature_widened`, `signature_changed` (compatibility cannot be shown), `default_changed`, `value_changed`, `body_changed`, `load_time_changed`, `ancestor_added`, `ancestor_removed`, `deprecated`, `dynamic_definition_changed`, `file_added`, `file_removed`. Public means visible in Ruby and not hidden by `private_constant`, `@api private`, `@private`, `:nodoc:` or `--internal`. What a class inherits counts as its own, so moving a method to a parent is not a removal, and a change to the arguments of `new` is reported on `#initialize`. The facts are neutral: which kind calls for which version bump is the caller's policy.
 
 ### Changed
 
@@ -39,6 +39,8 @@
 
 ### Fixed
 
+- `smorg impact` reports BREAKING for `A.new` when a Ruby dependency turns the class `A` into a module or makes its `new` private. Both read as SAFE.
+- `smorg impact` reports a change in what `protected_method_defined?` and the like answer when a method moves between `private` and `protected`.
 - `smorg impact` follows the mixins a module applies from its `included`, `extended` or `prepended` hook (`base.extend(ClassMethods)`), the `ClassMethods` of an `ActiveSupport::Concern`, and mixins applied from outside a class body (`Const.extend(Mod)`, `Const.class_eval { extend Mod }`). A change to a method reached only this way was reported as SAFE.
 - `smorg impact` no longer treats `include`, `extend`, `prepend` and `class_eval` on a class as calls that might run its conversion methods.
 - `smorg impact` counts the top-level code of a file as reached only when that file declares something the consumer reaches. It was listed as reached whenever any file was.
