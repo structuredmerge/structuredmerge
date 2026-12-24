@@ -7,6 +7,7 @@
 - Show the StructuredMerge logo at the top of the root README and every hand-written crate README, as the Ruby implementation does.
 - Document every crate: each crate README now has a synopsis, configuration notes and a usage example, and READMEs were added for `ast-crispr`, `ast-merge-git`, `bash-merge`, `rbs-merge`, `smorg`, `structuredmerge-core-py` and `ingest_observation`. The READMEs are also the crate-level rustdoc, so their examples run as doctests and docs.rs has a front page.
 - `smorg impact` types a receiver through what methods return and what constructors are given. A method whose body ends in `Const.new(...)` (also memoized as `@x ||= Const.new(...)`) returns a `Const`, so `client.auth_code.get_token` resolves when `client` and `auth_code` are such methods. An instance variable set from an `initialize` parameter holds the class every construction passes (`Strategy.new(self)`). Anything that could put another object there (an early `return`, a `rescue`, an attribute writer, a reassigned parameter, a subclass `initialize`, a construction with another or unknown argument) leaves the receiver untyped, as before.
+- `smorg impact` matches a bare Ruby call inside a block to a dependency method when exactly one has that name and the consumer defines none, as with `skip_for` or `raise_error` in an RSpec example. The finding is marked `likely: matched by name only`, has `matched_by: "name"`, and never reads as BREAKING.
 
 ### Changed
 
@@ -29,6 +30,7 @@
 - `smorg impact` no longer reports a change when a Ruby or TypeScript string only switches between single and double quotes. `smorg-rb impact` already did not.
 - `smorg impact` no longer reports a change when Ruby code only switches between `body if condition` and an `if` block holding the same single statement (likewise `unless`). `smorg-rb impact` already did not.
 - `ruby-merge` treats `# :nocov: reason` as a coverage directive, not as documentation, as SimpleCov does.
+- `smorg impact` no longer reports a change when a Ruby method only switches between `def name = expression` and the block form, or between `and`, `or`, `not` and `&&`, `||`, `!` with the same grouping. `smorg-rb impact` already did not.
 
 ### Security
 
