@@ -367,6 +367,38 @@ the extractors live in `ruby-merge`, `rust-merge` and `typescript-merge`.
 Run the consumer's tests before upgrading. This tool narrows where to look; it
 does not replace them.
 
+#### Public API changes between two versions
+
+```console
+smorg impact --api --before v1.4.0/lib --after HEAD/lib [--internal My::Internal]... [--json]
+```
+
+With `--api` there is no consumer. The command lists what changed in the
+public API of a Ruby library, as neutral facts. It does not say which version
+bump a change calls for: that is the caller's policy.
+
+| Kind | Meaning |
+| --- | --- |
+| `removed`, `added` | a public method, constant, class or module went or came; what a removed or added class holds is not listed |
+| `visibility_restricted`, `visibility_loosened` | it stopped or started being public |
+| `signature_narrowed` | some call the old signature accepted is refused |
+| `signature_widened` | every old call is accepted, and more |
+| `signature_changed` | the signature changed and neither can be shown, as when a method with positional arguments gains keywords |
+| `default_changed` | a default the body uses changed |
+| `value_changed` | a constant changed |
+| `body_changed` | the body changed, or something it calls did |
+| `load_time_changed` | a class body or top-level code changed |
+| `ancestor_added`, `ancestor_removed` | a superclass or mixin came or went |
+| `deprecated` | a `@deprecated` tag was added |
+| `dynamic_definition_changed` | the class generates its methods differently |
+| `file_added`, `file_removed` | a file a consumer could require |
+
+Public means visible in Ruby, and neither the symbol nor a scope around it is
+hidden by `private_constant`, tagged `@api private`, `@private` or `:nodoc:`
+in the comment above it or after it, or inside a namespace given with
+`--internal`. The exit status is 0, or 3 when a version does not parse. The
+tree-sitter fallback reads no comments, so tags are only seen with Prism.
+
 ### External commands
 
 `smorg NAME ARGS...` runs `smorg-NAME` from `PATH`, passing arguments and

@@ -80,6 +80,47 @@ impl CallableSignature {
         Self { required, optional, ..Self::default() }
     }
 
+    /// Whether every call `other` accepts is accepted here too, or `None`
+    /// when that cannot be shown. A method that takes positional arguments
+    /// may have been handed keywords as a hash, so giving it keyword
+    /// parameters is not shown to be safe.
+    pub fn covers(&self, other: &Self) -> Option<bool> {
+        if self.reject_keywords && !other.reject_keywords {
+            return Some(false);
+        }
+        if self.required > other.required {
+            return Some(false);
+        }
+        if !self.rest
+            && (other.rest || self.required + self.optional < other.required + other.optional)
+        {
+            return Some(false);
+        }
+        if self.required_keywords.iter().any(|name| !other.required_keywords.contains(name)) {
+            return Some(false);
+        }
+        let named = |name: &String| {
+            self.required_keywords.contains(name) || self.optional_keywords.contains(name)
+        };
+        let takes_keywords = !self.required_keywords.is_empty()
+            || !self.optional_keywords.is_empty()
+            || self.keyword_rest;
+        if other.required_keywords.is_empty()
+            && other.optional_keywords.is_empty()
+            && !other.keyword_rest
+        {
+            if !takes_keywords || (!other.rest && other.required + other.optional == 0) {
+                return Some(true);
+            }
+            return None;
+        }
+        Some(
+            self.keyword_rest
+                || (!other.keyword_rest
+                    && other.required_keywords.iter().chain(&other.optional_keywords).all(named)),
+        )
+    }
+
     fn evaluated_defaults(&self, call: Option<&CallShape>) -> BTreeMap<&str, &str> {
         self.defaults
             .iter()
@@ -655,6 +696,18 @@ pub struct FileFacts {
     /// The global variables the file assigns, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub global_writes: Vec<String>,
+    /// What comments say about the file's declarations.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<TagRecord>,
+}
+
+/// What a comment says about the class, module, method or constant `id`
+/// declared under it: "private" (`@api private`, `@private`, `:nodoc:`) or
+/// "deprecated" (`@deprecated`).
+#[derive(Clone, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct TagRecord {
+    pub id: String,
+    pub tag: String,
 }
 
 /// An `autoload` of a literal path. `constant` is the full name of the
@@ -3588,6 +3641,307 @@ pub fn diff_symbol_facts(before: &[FileFacts], after: &[FileFacts]) -> Vec<Symbo
     let old = World::new(before, &[], conv);
     let new = World::new(after, &[], conv);
     compare(before, after, &old, &new).changes.into_values().collect()
+}
+
+/// One change to the public API. `kind` names the change, `symbol` is the id
+/// of what changed (a file path for the file kinds), `before` and `after`
+/// its signature or ancestors where that applies.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ApiFact {
+    pub kind: String,
+    pub symbol: String,
+    pub symbol_kind: String,
+    pub file: String,
+    pub line: Option<usize>,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub detail: Option<String>,
+}
+
+/// What changed in the public API between two versions of a library.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ApiReport {
+    pub mode: String,
+    pub language: String,
+    pub summary: String,
+    pub facts: Vec<ApiFact>,
+    pub parse_errors: Vec<String>,
+}
+
+/// The two versions and what their comments say, for the public-API report.
+struct Api<'a> {
+    worlds: [&'a World; 2],
+    tags: [HashMap<&'a str, Vec<&'a str>>; 2],
+    internal: &'a [String],
+}
+
+impl Api<'_> {
+    fn tagged(&self, id: &str, side: usize, tag: &str) -> bool {
+        self.tags[side].get(id).is_some_and(|tags| tags.contains(&tag))
+    }
+
+    /// Public: visible in Ruby, and neither it nor a scope around it is
+    /// hidden by `private_constant`, tagged private, or named internal.
+    fn public(&self, record: &SymbolRecord, side: usize) -> bool {
+        if !record.exported {
+            return false;
+        }
+        let names: Vec<&str> =
+            if record.owner.is_empty() { vec![] } else { record.owner.split("::").collect() };
+        let mut paths = vec![record.id.clone()];
+        paths.extend(
+            (1..=names.len())
+                .map(|count| names[..count].join("::"))
+                .filter(|path| path != MAIN_SCOPE),
+        );
+        !paths.iter().any(|path| {
+            let own = *path == record.id;
+            // A comment on a reopened class Ruby defines hides what is added
+            // there, not the class.
+            (self.tagged(path, side, "private") && !(own && core_id(path)))
+                || self.internal.iter().any(|name| {
+                    path == name
+                        || path
+                            .strip_prefix(name.as_str())
+                            .is_some_and(|rest| rest.starts_with("::"))
+                })
+                || (!own
+                    && self.worlds[side].effective.get(path).is_some_and(|holder| !holder.exported))
+        })
+    }
+
+    /// Whether the scope that holds this symbol is public in that version.
+    fn holder_public(&self, record: &SymbolRecord, side: usize) -> bool {
+        core_id(&record.owner)
+            || self.worlds[side]
+                .effective
+                .get(&record.owner)
+                .is_some_and(|holder| self.public(holder, side))
+    }
+}
+
+/// What changed in the public API between `before` and `after`, as neutral
+/// facts. Which fact calls for which version bump is the caller's policy.
+/// `internal` names namespaces that are not public API.
+pub fn analyze_api(before: &[FileFacts], after: &[FileFacts], internal: &[String]) -> ApiReport {
+    let parse_errors: Vec<String> = [("before", before), ("after", after)]
+        .into_iter()
+        .flat_map(|(role, files)| {
+            files.iter().flat_map(move |facts| {
+                facts
+                    .parse_errors
+                    .iter()
+                    .map(move |error| format!("{role}/{}: {error}", facts.file))
+            })
+        })
+        .collect();
+    let languages: BTreeSet<&str> =
+        before.iter().chain(after).map(|facts| facts.language.as_str()).collect();
+    let language = match languages.len() {
+        1 => languages.into_iter().next().unwrap_or_default().to_string(),
+        _ => "mixed".to_string(),
+    };
+    let mut facts = Vec::new();
+    if parse_errors.is_empty() {
+        let conv = conventions(&language_of(&[before, after]));
+        let old = World::new(before, &[], conv);
+        let new = World::new(after, &[], conv);
+        let typed_before = &type_chains(before, &[&old]);
+        let typed_after = &type_chains(after, &[&new]);
+        let state = compare(typed_before, typed_after, &old, &new);
+        let tags = [before, after].map(|files| {
+            let mut found: HashMap<&str, Vec<&str>> = HashMap::new();
+            for record in files.iter().flat_map(|facts| &facts.tags) {
+                found.entry(record.id.as_str()).or_default().push(record.tag.as_str());
+            }
+            found
+        });
+        let api = Api { worlds: [&old, &new], tags, internal };
+        api_symbol_facts(&api, &state, &mut facts);
+        let was: Vec<&String> = before.iter().map(|facts| &facts.file).collect();
+        let now: Vec<&String> = after.iter().map(|facts| &facts.file).collect();
+        let moved =
+            was.iter().filter(|file| !now.contains(file)).map(|file| ("file_removed", file)).chain(
+                now.iter().filter(|file| !was.contains(file)).map(|file| ("file_added", file)),
+            );
+        for (kind, file) in moved {
+            facts.push(ApiFact {
+                kind: kind.to_string(),
+                symbol: (*file).clone(),
+                symbol_kind: "file".to_string(),
+                file: (*file).clone(),
+                line: None,
+                before: None,
+                after: None,
+                detail: None,
+            });
+        }
+        facts.sort_by(|a, b| (&a.symbol, &a.kind).cmp(&(&b.symbol, &b.kind)));
+    }
+    let summary = if !parse_errors.is_empty() {
+        format!("Not analyzed: {} parse error(s).", parse_errors.len())
+    } else if facts.is_empty() {
+        "No public API changes.".to_string()
+    } else {
+        let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for fact in &facts {
+            *counts.entry(fact.kind.as_str()).or_default() += 1;
+        }
+        let counts: Vec<String> =
+            counts.into_iter().map(|(kind, count)| format!("{count} {kind}")).collect();
+        format!("{} public API change(s): {}.", facts.len(), counts.join(", "))
+    };
+    ApiReport { mode: "api".to_string(), language, summary, facts, parse_errors }
+}
+
+fn api_symbol_facts(api: &Api<'_>, state: &State, facts: &mut Vec<ApiFact>) {
+    let [old, new] = api.worlds;
+    let ids: BTreeSet<&String> = old.effective.keys().chain(new.effective.keys()).collect();
+    for id in ids {
+        let before = old.effective.get(id);
+        let after = new.effective.get(id);
+        let Some(record) = after.or(before) else { continue };
+        // A class Ruby defines is not the library's to add or remove.
+        if !(before.is_some() && after.is_some())
+            && matches!(record.kind.as_str(), "class" | "module")
+            && core_id(id)
+        {
+            continue;
+        }
+        let was = before.is_some_and(|record| api.public(record, 0));
+        let now = after.is_some_and(|record| api.public(record, 1));
+        let mut fact =
+            |kind: &str, was: Option<String>, now: Option<String>, detail: Option<String>| {
+                facts.push(ApiFact {
+                    kind: kind.to_string(),
+                    symbol: id.clone(),
+                    symbol_kind: match (record.kind.as_str(), record.singleton) {
+                        ("method" | "singleton_method", true) => "singleton_method".to_string(),
+                        ("method" | "singleton_method", false) => "method".to_string(),
+                        (kind, _) => kind.to_string(),
+                    },
+                    file: record.file.clone(),
+                    line: Some(record.line),
+                    before: was,
+                    after: now,
+                    detail,
+                });
+            };
+        let signature =
+            |record: Option<&SymbolRecord>| record.map(|record| record.signature.clone());
+        match (before, after) {
+            (Some(prior), _) if was && !now => {
+                // What a removed or hidden class held went with it.
+                if api.holder_public(prior, 0) && !api.holder_public(prior, 1) {
+                    continue;
+                }
+                let kind = if after.is_some() { "visibility_restricted" } else { "removed" };
+                fact(kind, signature(before), signature(after), None);
+            }
+            (_, Some(current)) if now && !was => {
+                if api.holder_public(current, 1) && !api.holder_public(current, 0) {
+                    continue;
+                }
+                let kind = if before.is_some() { "visibility_loosened" } else { "added" };
+                fact(kind, signature(before), signature(after), None);
+            }
+            (Some(prior), Some(current)) if was && now => {
+                api_changes(api, state, id, prior, current, &mut fact);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Records one fact about the symbol at hand: its kind, what was, what is,
+/// and a detail.
+type AddFact<'a> = dyn FnMut(&str, Option<String>, Option<String>, Option<String>) + 'a;
+
+fn api_changes(
+    api: &Api<'_>,
+    state: &State,
+    id: &str,
+    before: &SymbolRecord,
+    after: &SymbolRecord,
+    fact: &mut AddFact<'_>,
+) {
+    let [old, new] = api.worlds;
+    if api.tagged(id, 1, "deprecated") && !api.tagged(id, 0, "deprecated") {
+        fact("deprecated", None, None, None);
+    }
+    if matches!(after.kind.as_str(), "class" | "module") {
+        let lineage = |world: &World| -> Vec<String> {
+            world.lineage(id).into_iter().filter(|ancestor| ancestor != id).collect()
+        };
+        let (was, now) = (lineage(old), lineage(new));
+        let gone: Vec<&str> =
+            was.iter().filter(|name| !now.contains(name)).map(String::as_str).collect();
+        let come: Vec<&str> =
+            now.iter().filter(|name| !was.contains(name)).map(String::as_str).collect();
+        if !gone.is_empty() {
+            fact(
+                "ancestor_removed",
+                Some(was.join(", ")),
+                Some(now.join(", ")),
+                Some(gone.join(", ")),
+            );
+        }
+        if !come.is_empty() {
+            fact(
+                "ancestor_added",
+                Some(was.join(", ")),
+                Some(now.join(", ")),
+                Some(come.join(", ")),
+            );
+        }
+        if old.scope_body(id) != new.scope_body(id) {
+            fact("load_time_changed", None, None, None);
+        }
+        let made = |role: usize| -> Vec<&str> {
+            let mut snippets: Vec<&str> = state.scope_escapes[role]
+                .get(id)
+                .into_iter()
+                .flatten()
+                .map(|escape| escape.snippet.as_str())
+                .collect();
+            snippets.sort_unstable();
+            snippets
+        };
+        if made(0) != made(1) {
+            fact("dynamic_definition_changed", None, None, None);
+        }
+    } else if after.kind == "constant" {
+        if before.body_fingerprint != after.body_fingerprint {
+            fact("value_changed", None, None, None);
+        }
+    } else if before.signature != after.signature {
+        let wider = match (&before.parameters, &after.parameters) {
+            (Some(prior), Some(current)) => current.covers(prior),
+            _ => None,
+        };
+        let kind = match wider {
+            Some(true) => "signature_widened",
+            Some(false) => "signature_narrowed",
+            None => "signature_changed",
+        };
+        fact(kind, Some(before.signature.clone()), Some(after.signature.clone()), None);
+    } else if before.parameters.as_ref().map(|parameters| &parameters.defaults)
+        != after.parameters.as_ref().map(|parameters| &parameters.defaults)
+    {
+        fact(
+            "default_changed",
+            Some(before.signature.clone()),
+            Some(after.signature.clone()),
+            None,
+        );
+    } else if let Some(change) = state.changes.get(id) {
+        fact(
+            "body_changed",
+            None,
+            None,
+            change.via.as_ref().map(|_| "through what it calls".to_string()),
+        );
+    }
 }
 
 /// Analyze the impact of upgrading a dependency (`before` -> `after`) on `consumer`.
