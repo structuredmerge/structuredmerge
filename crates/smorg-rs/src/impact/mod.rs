@@ -543,6 +543,36 @@ mod tests {
     }
 
     #[test]
+    fn reopening_a_loaded_namespace_does_not_show_an_unloaded_file_ran() {
+        let extra = |n: u8| format!("$dep_extra = {n}\nmodule Dep\n  module Extra\n  end\nend\n");
+        let root = "module Dep\n  def self.hi = 1\nend\n";
+        let checks = |consumer: &str| {
+            let scratch = Scratch::new(&[
+                ("before/dep.rb", root),
+                ("before/dep/extra.rb", &extra(1)),
+                ("after/dep.rb", root),
+                ("after/dep/extra.rb", &extra(2)),
+                ("consumer/app.rb", consumer),
+            ]);
+            let (status, stdout, stderr) = scratch.run(&["--json"]);
+            assert_eq!((status, stderr.as_str()), (0, ruby_note().as_str()));
+            let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+            report["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|finding| finding["level"] == "unchecked")
+                .filter_map(|finding| finding["check"].as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(checks("require \"dep\"\nDep.hi\n"), ["load_time_unreached"]);
+        // Naming what only the unloaded file declares means it was loaded somehow.
+        assert_eq!(checks("require \"dep\"\nDep::Extra\n"), ["load_time_reached"]);
+        // With no require to go by, declaring the namespace is all there is.
+        assert_eq!(checks("Dep.hi\n"), ["load_time_reached"]);
+    }
+
+    #[test]
     fn json_report_has_the_shared_shape() {
         let scratch = Scratch::new(&[
             ("before/dep.rb", "class A; def self.f(a, b = 1, *r, k:, o: 2, **z); 1; end; end"),
