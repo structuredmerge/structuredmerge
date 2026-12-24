@@ -185,10 +185,11 @@ The report is a list of findings in four levels, most urgent first:
 - 🛑 **BREAKS**: a reached symbol was removed, made less visible, or changed
   its signature in a way the call does not satisfy.
 - ⚠️ **BEHAVIOR CHANGED**: a reached symbol, or a helper it calls, changed its
-  body.
-- ❓ **COULD NOT CHECK**: something the model could not follow, such as code a
-  class runs when it loads, or a call on a receiver it cannot type that shares
-  a name with a changed method. It proves nothing either way.
+  body, or code that runs when the consumer loads the dependency changed.
+- ❓ **COULD NOT CHECK**: something the model could not follow, such as a call
+  on a receiver it cannot type that shares a name with a changed method, or
+  load-time code in a file the consumer may or may not load. It proves nothing
+  either way.
 - ✅ **RULED OUT**: a danger the analysis looked for and did not find.
 
 ```text
@@ -196,16 +197,18 @@ The report is a list of findings in four levels, most urgent first:
 
 🛑 BREAKS (0)
 
-⚠️ BEHAVIOR CHANGED (2)
+⚠️ BEHAVIOR CHANGED (3)
   - Rack::Response#finish: body_changed
       app.rb:12
   - Rack::Utils.escape_html: body_changed
       app.rb:10
-
-❓ COULD NOT CHECK (1)
   - load-time code of Rack::Utils changed (rack/utils.rb)
 
-✅ RULED OUT (6)
+❓ COULD NOT CHECK (1)
+  - a call to `call` on an unresolved receiver at rack/builder.rb:104 may reach changed code: called through Rack::Builder#to_app
+
+✅ RULED OUT (7)
+  - load-time code changed in 1 scope(s) of files the consumer does not load: Rack::MockResponse
   - No call on a receiver of unknown type could be a call to a changed method
   ...
 ```
@@ -217,7 +220,8 @@ Exit status:
 
 - **0 SAFE**: no call in the consumer reaches a changed dependency symbol. An
   unchanged dependency is always SAFE.
-- **1 BEHAVIORAL**: a reached symbol, or a helper it calls, changed its body.
+- **1 BEHAVIORAL**: a reached symbol, or a helper it calls, changed its body,
+  or code that runs when the consumer loads the dependency changed.
 - **2 BREAKING**: a reached symbol was removed, made less visible, or changed
   its signature in a way the call does not satisfy.
 - **3 UNKNOWN**: the versions could not be compared: one side has no supported
@@ -268,11 +272,18 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
 
 - Class bodies and top-level statements run when a file loads. When they
   change, or call something that changed, calls on that class are reported with
-  `matched_by: "receiver"`, and the load-time change is an unchecked finding,
-  because load-time code can change state any consumer reads. Load-time code is
-  taken to set up its own class: it is named when the consumer reaches that
-  class by naming it, inheriting from it, or through the code its calls run.
-  Classes it does not reach are counted in one further unchecked finding.
+  `matched_by: "receiver"`. The load-time change itself is a change in
+  behaviour when the consumer runs it: it reaches the class by naming it,
+  inheriting from it, or through the code its calls run, or it loads the file.
+- The files the consumer loads are those it requires by a literal path, those
+  they require in turn, and those a literal `autoload` names for a constant
+  that the consumer or a loaded file uses. A load-time change in any other
+  file is ruled out when every load can be read. It stays unchecked when the
+  consumer requires nothing of the dependency by name, calls
+  `Bundler.require`, or loads a file that loads others by a computed name: a
+  computed `require`, `load` or `autoload`, Zeitwerk, or `const_get` of a
+  computed name beside an `autoload`. An eager loader run from outside, such
+  as `Zeitwerk::Loader.eager_load_all`, is only seen through those.
 - A method, class or constant declared inside a conditional (`if RUBY_VERSION >= "3.4"`)
   is a declaration like any other. Only the condition, the other statements
   in its branches, and which branch declares what count as load-time code.

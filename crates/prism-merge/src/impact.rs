@@ -8,9 +8,9 @@
 
 use crate::prism_tree::{children, kind, write_canonical};
 use ast_merge::impact::{
-    ArgType, CallShape, CallSite, CallableSignature, ChainRoot, Dispatch, DynamicEscape, FileFacts,
-    IvarRecord, MAIN_SCOPE, MixinRecord, PROTECTED_MARK, ReceiverChain, ReceiverKind,
-    RequireRecord, ReturnRecord, ScopeRecord, SymbolRecord,
+    ArgType, AutoloadRecord, CallShape, CallSite, CallableSignature, ChainRoot, Dispatch,
+    DynamicEscape, FileFacts, IvarRecord, MAIN_SCOPE, MixinRecord, PROTECTED_MARK, ReceiverChain,
+    ReceiverKind, RequireRecord, ReturnRecord, ScopeRecord, SymbolRecord,
 };
 use ruby_prism::{CallNode, ConstantId, DefNode, IfNode, Node, ParametersNode};
 use sha2::{Digest, Sha256};
@@ -487,6 +487,8 @@ struct Walker<'s> {
     returns: Vec<(ReturnRecord, Option<IvarKey>)>,
     ivar_writes: Vec<IvarRecord>,
     requires: Vec<RequireRecord>,
+    autoloads: Vec<AutoloadRecord>,
+    dynamic_loads: Vec<String>,
 }
 
 impl<'s> Walker<'s> {
@@ -514,6 +516,8 @@ impl<'s> Walker<'s> {
             returns: Vec::new(),
             ivar_writes: Vec::new(),
             requires: Vec::new(),
+            autoloads: Vec::new(),
+            dynamic_loads: Vec::new(),
         }
     }
 
@@ -557,6 +561,12 @@ impl<'s> Walker<'s> {
             .collect();
         facts.ivars = self.ivar_writes;
         facts.requires = self.requires;
+        facts.autoloads = self.autoloads;
+        for load in self.dynamic_loads {
+            if !facts.dynamic_loads.contains(&load) {
+                facts.dynamic_loads.push(load);
+            }
+        }
         facts.calls = self.calls;
         facts.dynamic_escapes = self.escapes;
     }
@@ -2128,6 +2138,7 @@ impl<'s> Walker<'s> {
             return self.visit_optional(parent, ctx);
         }
         let path = text(node);
+        self.note_loader(node);
         let mut call = self.call_site(node, ctx);
         call.name = path.rsplit("::").next().unwrap_or_default().to_string();
         call.target = Some(path.trim_start_matches("::").to_string());
@@ -2458,6 +2469,73 @@ impl<'s> Walker<'s> {
         self.calls[at].member_name = Some(member);
     }
 
+    /// What a call loads. Only a literal path is followed: `require
+    /// "a/#{name}"` names no file, and is recorded as a load the model cannot
+    /// follow. So is anything that can load a file by a computed name:
+    /// `load`, a computed `autoload`, a computed `const_get`.
+    fn note_load(
+        &mut self,
+        node: &Node<'_>,
+        method: &str,
+        receiver: Option<&Node<'_>>,
+        args: &[Node<'_>],
+        ctx: &Ctx,
+    ) {
+        let bare = receiver.is_none_or(|receiver| receiver.as_self_node().is_some());
+        let named = |name: &str| {
+            receiver.is_some_and(|receiver| text(receiver).trim_start_matches("::") == name)
+        };
+        if let Some(receiver) = receiver.filter(|receiver| is_constant(receiver)) {
+            self.note_loader(receiver);
+        }
+        let path = args.last().filter(|path| path.as_string_node().is_some()).and_then(literal);
+        match method {
+            "require" | "require_relative" | "load" if bare || named("Kernel") => match path {
+                Some(path) if method != "load" && args.len() == 1 => {
+                    self.requires
+                        .push(RequireRecord { path, relative: method == "require_relative" });
+                }
+                _ => self.dynamic_load(method, node),
+            },
+            // It requires each gem by its name, which the model does not know.
+            "require" if named("Bundler") => self.dynamic_load("Bundler.require", node),
+            "autoload" => {
+                let owner = if bare {
+                    Some(ctx.scope.clone())
+                } else {
+                    receiver
+                        .filter(|receiver| is_constant(receiver))
+                        .map(|receiver| Some(text(receiver).trim_start_matches("::").to_string()))
+                };
+                match (owner, args.first().and_then(literal), path) {
+                    (Some(owner), Some(constant), Some(path)) if args.len() == 2 => {
+                        let constant = match owner {
+                            Some(owner) => format!("{owner}::{constant}"),
+                            None => constant,
+                        };
+                        self.autoloads.push(AutoloadRecord { constant, path });
+                    }
+                    _ => self.dynamic_load(method, node),
+                }
+            }
+            "const_get" if args.first().and_then(literal).is_none() => {
+                self.dynamic_load(method, node);
+            }
+            _ => {}
+        }
+    }
+
+    /// Zeitwerk loads files by the constants they are named for.
+    fn note_loader(&mut self, constant: &Node<'_>) {
+        if text(constant).trim_start_matches("::").split("::").next() == Some("Zeitwerk") {
+            self.dynamic_load("Zeitwerk", constant);
+        }
+    }
+
+    fn dynamic_load(&mut self, kind: &str, node: &Node<'_>) {
+        self.dynamic_loads.push(format!("{kind} at {}:{}", self.file, Self::line(node)));
+    }
+
     fn record_call(
         &mut self,
         call: &CallNode<'_>,
@@ -2470,16 +2548,7 @@ impl<'s> Walker<'s> {
         let mut args = arguments(call);
         let mut dynamic = None;
         let first_literal = args.first().and_then(literal);
-        // Only a literal path is followed: `require "a/#{name}"` names no file.
-        if receiver.is_none()
-            && matches!(method, "require" | "require_relative")
-            && let [only] = args.as_slice()
-            && only.as_string_node().is_some()
-            && let Some(path) = &first_literal
-        {
-            self.requires
-                .push(RequireRecord { path: path.clone(), relative: method == "require_relative" });
-        }
+        self.note_load(&node, method, receiver, &args, ctx);
         if method == "const_get"
             && args.len() == 1
             && let Some(owner) = receiver.filter(|r| is_constant(r))
@@ -2633,6 +2702,33 @@ mod tests {
         assert_eq!(call.nesting, ["Outer"]);
         // Inside a method the block is not read as a class body.
         symbol(&facts, "Outer#inner");
+    }
+
+    #[test]
+    fn records_what_a_file_loads_and_what_it_loads_by_a_computed_name() {
+        let facts = extract(
+            "require \"a/b\"\nrequire_relative \"c\"\nKernel.require \"d\"\nrequire name\nload \"e.rb\"\nBundler.require(:default)\nmodule Dep\n  autoload :One, \"dep/one\"\n  Other.autoload(\"Two\", \"dep/two\")\n  autoload name, \"dep/x\"\n  loader = Zeitwerk::Loader.for_gem\n  const_get(:Fixed)\n  const_get(name)\nend\nautoload :Top, \"top\"\n",
+        );
+        let requires: Vec<(&str, bool)> =
+            facts.requires.iter().map(|record| (record.path.as_str(), record.relative)).collect();
+        assert_eq!(requires, [("a/b", false), ("c", true), ("d", false)]);
+        let autoloads: Vec<(&str, &str)> = facts
+            .autoloads
+            .iter()
+            .map(|record| (record.constant.as_str(), record.path.as_str()))
+            .collect();
+        assert_eq!(autoloads, [("Dep::One", "dep/one"), ("Other::Two", "dep/two"), ("Top", "top")]);
+        assert_eq!(
+            facts.dynamic_loads,
+            [
+                "require at x.rb:4",
+                "load at x.rb:5",
+                "Bundler.require at x.rb:6",
+                "autoload at x.rb:10",
+                "Zeitwerk at x.rb:11",
+                "const_get at x.rb:13"
+            ]
+        );
     }
 
     #[test]
