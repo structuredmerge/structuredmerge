@@ -11,6 +11,7 @@
 - `smorg impact` follows Ruby `require` and `require_relative` of literal paths: changed load-time code in a file the consumer loads is reported under `load_time_required`, apart from code it does not load.
 - `smorg impact` reports a Ruby dependency file that starts or stops requiring a library outside the dependency, under the new check `requires_changed`.
 - `smorg impact` reads the block of a Ruby `Class.new` or `Module.new` as the body of a class or module: what it extends, includes and inherits is followed, so a macro called in the block and the methods it defines resolve to the dependency. Outside a method only; inside one the block is read as before.
+- `smorg impact` resolves RSpec's `described_class` to the class its example group describes, and follows a Ruby local that holds a class (`klass = Dep::Base`, `sub = Class.new(Dep::Base)`), so calls on them and on `.new` of them are checked against the dependency where they were only matched by name.
 
 ### Changed
 

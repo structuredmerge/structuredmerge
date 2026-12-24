@@ -22,6 +22,11 @@ const LOOKUP_METHODS: &[&str] =
     &["const_get", "method", "public_method", "instance_method", "constantize", "safe_constantize"];
 /// Fingerprint of a method removed with `undef`.
 const UNDEFINED: &str = "undefined";
+/// Marks a typed local that holds a class, where it otherwise holds an
+/// instance of one.
+const CLASS_LOCAL: &str = "class ";
+const DESCRIBERS: &[&str] =
+    &["describe", "context", "fdescribe", "fcontext", "xdescribe", "xcontext"];
 const MIXIN_KINDS: &[&str] = &["include", "extend", "prepend"];
 const MIXIN_HOOKS: &[&str] = &["included", "extended", "prepended"];
 const BLOCK_EVALS: &[&str] = &["class_eval", "module_eval", "class_exec", "module_exec"];
@@ -215,6 +220,8 @@ struct Ctx {
     self_singleton: bool,
     in_block: bool,
     locals: HashMap<String, String>,
+    /// The class the enclosing RSpec example group describes.
+    described: Option<String>,
     state: usize,
     /// Id of the constant whose value is being computed.
     constant: Option<String>,
@@ -672,8 +679,10 @@ impl<'s> Walker<'s> {
                 let Some(write) = node.as_local_variable_operator_write_node() else { return };
                 let name = name_of(&write.name());
                 // `x += 1` calls `+` on the current value.
-                let path = ctx.locals.get(&name).cloned();
-                let kind = if path.is_some() { ReceiverKind::New } else { ReceiverKind::Unknown };
+                let (kind, path) = match Self::local_type(&name, ctx) {
+                    Some((kind, path)) => (kind, Some(path)),
+                    None => (ReceiverKind::Unknown, None),
+                };
                 let shape = CallShape { positional: 1, keywords: vec![] };
                 let operator = name_of(&write.binary_operator());
                 self.typed_call(node, &operator, kind, path, Some(shape), ctx);
@@ -884,11 +893,89 @@ impl<'s> Walker<'s> {
     }
 
     fn visit_local_write(&mut self, name: &str, value: &Node<'_>, ctx: &mut Ctx) {
+        if ctx.owner.is_none()
+            && Self::scope_builder(value).is_some()
+            && let Some(call) = value.as_call_node()
+            && call.block().is_some_and(|block| block.as_block_node().is_some())
+        {
+            // The local holds the class or module the block is the body of.
+            let id = self.built_scope(&call, None, ctx);
+            ctx.locals.insert(name.to_string(), format!("{CLASS_LOCAL}::{id}"));
+            return;
+        }
         self.visit(value, ctx);
-        match constructed_constant(value) {
+        match Self::local_value(value, ctx) {
             Some(path) => ctx.locals.insert(name.to_string(), path),
             None => ctx.locals.remove(name),
         };
+    }
+
+    /// What a local assigned `value` holds: the path of the class it is an
+    /// instance of, or `CLASS_LOCAL` and the path of the class it is.
+    fn local_value(value: &Node<'_>, ctx: &Ctx) -> Option<String> {
+        if let Some(kind) = Self::scope_builder(value) {
+            // A class built without a body answers as its parent does.
+            let parent = value.as_call_node().and_then(|call| arguments(&call).into_iter().next());
+            return parent
+                .filter(|parent| kind == "class" && is_constant(parent))
+                .map(|parent| format!("{CLASS_LOCAL}{}", text(&parent)));
+        }
+        match Self::class_path(value, ctx) {
+            Some(path) => Some(format!("{CLASS_LOCAL}{path}")),
+            None => Self::instance_path(value, ctx),
+        }
+    }
+
+    /// The receiver kind and path a typed local stands for.
+    fn local_type(name: &str, ctx: &Ctx) -> Option<(ReceiverKind, String)> {
+        let held = ctx.locals.get(name)?;
+        Some(match held.strip_prefix(CLASS_LOCAL) {
+            Some(path) => (ReceiverKind::Const, path.to_string()),
+            None => (ReceiverKind::New, held.clone()),
+        })
+    }
+
+    /// The path of the class or module `node` evaluates to, when known: a
+    /// constant, RSpec's `described_class`, or a local holding a class.
+    fn class_path(node: &Node<'_>, ctx: &Ctx) -> Option<String> {
+        if let Some(read) = node.as_local_variable_read_node() {
+            return match Self::local_type(&name_of(&read.name()), ctx)? {
+                (ReceiverKind::Const, path) => Some(path),
+                _ => None,
+            };
+        }
+        if let Some(call) = node.as_call_node() {
+            let bare = call.receiver().is_none() && call.arguments().is_none();
+            return ctx
+                .described
+                .clone()
+                .filter(|_| bare && call.name().as_slice() == b"described_class");
+        }
+        is_constant(node).then(|| text(node))
+    }
+
+    /// The path of the class `node` builds an instance of: `<class>.new`.
+    fn instance_path(node: &Node<'_>, ctx: &Ctx) -> Option<String> {
+        let call = node.as_call_node()?;
+        let receiver = call.receiver()?;
+        (call.name().as_slice() == b"new").then(|| Self::class_path(&receiver, ctx)).flatten()
+    }
+
+    /// RSpec example groups that describe a class: `described_class` is the
+    /// argument of the innermost one given a constant.
+    fn described(call: &CallNode<'_>) -> Option<String> {
+        let name = name_of(&call.name());
+        if !DESCRIBERS.contains(&name.as_str())
+            || !call.block().is_some_and(|b| b.as_block_node().is_some())
+        {
+            return None;
+        }
+        if let Some(receiver) = call.receiver()
+            && text(&receiver).trim_start_matches("::") != "RSpec"
+        {
+            return None;
+        }
+        arguments(call).into_iter().next().filter(is_constant).map(|subject| text(&subject))
     }
 
     /// `value` is what a plain or `||=` assignment assigns.
@@ -957,6 +1044,7 @@ impl<'s> Walker<'s> {
             scope: Some(id.to_string()),
             self_singleton: true,
             state: self.states.len() - 1,
+            described: ctx.described.clone(),
             ..Ctx::default()
         }
     }
@@ -978,9 +1066,9 @@ impl<'s> Walker<'s> {
     /// `Class.new(Parent) { ... }` and `Module.new { ... }`: the block is the
     /// body of a class or module, named `id` when it is assigned to a
     /// constant. The block does not open a lexical scope for constants.
-    fn built_scope(&mut self, call: &CallNode<'_>, id: Option<String>, ctx: &mut Ctx) {
+    fn built_scope(&mut self, call: &CallNode<'_>, id: Option<String>, ctx: &mut Ctx) -> String {
         let node = call.as_node();
-        let Some(kind) = Self::scope_builder(&node) else { return };
+        let kind = Self::scope_builder(&node).unwrap_or("class");
         // An anonymous one is told from its siblings by its place in its
         // scope, which a line number would not keep between two versions.
         let id = id.unwrap_or_else(|| {
@@ -1013,6 +1101,7 @@ impl<'s> Walker<'s> {
         let body = call.block().and_then(|block| block.as_block_node()).and_then(|b| b.body());
         self.visit_optional(body, &mut inner);
         self.close_scope(at, &inner);
+        id
     }
 
     /// Copy the mixins gathered while walking a body onto its scope record.
@@ -1463,7 +1552,8 @@ impl<'s> Walker<'s> {
             && call.block().is_some_and(|block| block.as_block_node().is_some())
             && Self::scope_builder(&call.as_node()).is_some()
         {
-            return self.built_scope(call, None, ctx);
+            self.built_scope(call, None, ctx);
+            return;
         }
         self.record_call(call, &name, receiver.as_ref(), ctx);
         self.add_late_mixins(call, ctx);
@@ -1473,7 +1563,13 @@ impl<'s> Walker<'s> {
             self.visit(&receiver, ctx);
         }
         self.visit_optional(call.arguments().map(|list| list.as_node()), ctx);
-        self.visit_optional(call.block(), ctx);
+        match Self::described(call) {
+            Some(subject) => {
+                let mut inner = Ctx { described: Some(subject), ..ctx.clone() };
+                self.visit_optional(call.block(), &mut inner);
+            }
+            None => self.visit_optional(call.block(), ctx),
+        }
     }
 
     /// Class-body macros that declare symbols or ancestry. Returns whether the
@@ -2278,11 +2374,11 @@ impl<'s> Walker<'s> {
         match receiver {
             Node::SelfNode { .. } => Receiver::of(ReceiverKind::Current, None),
             Node::LocalVariableReadNode { .. } => {
-                let path = receiver
+                let held = receiver
                     .as_local_variable_read_node()
-                    .and_then(|read| ctx.locals.get(&name_of(&read.name())).cloned());
-                match path {
-                    Some(path) => Receiver::of(ReceiverKind::New, Some(path)),
+                    .and_then(|read| Self::local_type(&name_of(&read.name()), ctx));
+                match held {
+                    Some((kind, path)) => Receiver::of(kind, Some(path)),
                     None => Receiver::of(ReceiverKind::Unknown, None),
                 }
             }
@@ -2294,9 +2390,9 @@ impl<'s> Walker<'s> {
             _ => {
                 if let Some(class) = literal_class(receiver) {
                     Receiver::of(ReceiverKind::Literal, Some(format!("::{class}")))
-                } else if is_constant(receiver) {
-                    Receiver::of(ReceiverKind::Const, Some(text(receiver)))
-                } else if let Some(path) = constructed_constant(receiver) {
+                } else if let Some(path) = Self::class_path(receiver, ctx) {
+                    Receiver::of(ReceiverKind::Const, Some(path))
+                } else if let Some(path) = Self::instance_path(receiver, ctx) {
                     Receiver::of(ReceiverKind::New, Some(path))
                 } else {
                     Receiver::of(ReceiverKind::Unknown, None)
@@ -2537,6 +2633,24 @@ mod tests {
         assert_eq!(call.nesting, ["Outer"]);
         // Inside a method the block is not read as a class body.
         symbol(&facts, "Outer#inner");
+    }
+
+    #[test]
+    fn types_described_class_and_locals_that_hold_a_class() {
+        let facts = extract(
+            "RSpec.describe Dep::Base do\n  context 'built' do\n    it { described_class.make }\n    it { described_class.new.run }\n  end\nend\nklass = Dep::Base\nklass.hold\nsub = Class.new(Dep::Base)\nsub.new.go\nbuilt = Class.new { def own; end }\nbuilt.name\ndescribed_class.stray\n",
+        );
+        for (name, kind, path) in [
+            ("make", ReceiverKind::Const, Some("Dep::Base")),
+            ("run", ReceiverKind::New, Some("Dep::Base")),
+            ("hold", ReceiverKind::Const, Some("Dep::Base")),
+            ("go", ReceiverKind::New, Some("Dep::Base")),
+            ("name", ReceiverKind::Const, Some("::<class x.rb main 1>")),
+            ("stray", ReceiverKind::Unknown, None),
+        ] {
+            let call = facts.calls.iter().find(|call| call.name == name).unwrap();
+            assert_eq!((call.receiver_kind, call.receiver_path.as_deref()), (kind, path), "{name}");
+        }
     }
 
     #[test]
