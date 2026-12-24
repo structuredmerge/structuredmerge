@@ -33,6 +33,7 @@
 - `smorg impact` no longer reports a change when Ruby code only switches between `body if condition` and an `if` block holding the same single statement (likewise `unless`). `smorg-rb impact` already did not.
 - `ruby-merge` treats `# :nocov: reason` as a coverage directive, not as documentation, as SimpleCov does.
 - `smorg impact` no longer reports a change when a Ruby method only switches between `def name = expression` and the block form, or between `and`, `or`, `not` and `&&`, `||`, `!` with the same grouping. `smorg-rb impact` already did not.
+- `smorg impact` no longer reports BREAKING when a Ruby dependency stops reopening a class Ruby itself defines (`Date`, `String`, `Regexp` and the like). The methods it added there are still reported as removed.
 
 ### Security
 

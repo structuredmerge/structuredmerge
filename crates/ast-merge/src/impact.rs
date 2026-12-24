@@ -280,6 +280,68 @@ const PROTOCOL_METHODS: &[&str] = &[
     "deconstruct",
     "deconstruct_keys",
 ];
+/// Classes and modules Ruby and its standard library define. A dependency
+/// that names one reopens it; it does not own it.
+const CORE_CONSTANTS: &[&str] = &[
+    "Object",
+    "BasicObject",
+    "Kernel",
+    "Module",
+    "Class",
+    "Comparable",
+    "Enumerable",
+    "Enumerator",
+    "String",
+    "Symbol",
+    "Integer",
+    "Float",
+    "Numeric",
+    "Rational",
+    "Complex",
+    "BigDecimal",
+    "Array",
+    "Hash",
+    "Range",
+    "Struct",
+    "Set",
+    "Proc",
+    "Method",
+    "UnboundMethod",
+    "NilClass",
+    "TrueClass",
+    "FalseClass",
+    "Exception",
+    "StandardError",
+    "RuntimeError",
+    "ArgumentError",
+    "Time",
+    "Date",
+    "DateTime",
+    "Regexp",
+    "MatchData",
+    "IO",
+    "File",
+    "Dir",
+    "Process",
+    "Signal",
+    "Thread",
+    "Mutex",
+    "Queue",
+    "Fiber",
+    "Random",
+    "Math",
+    "GC",
+    "ObjectSpace",
+    "Marshal",
+    "Encoding",
+    "OpenStruct",
+    "Pathname",
+    "URI",
+    "Data",
+    "Binding",
+    "Warning",
+];
+
 /// Besides operators and `to_*` conversions: see [`is_common_name`].
 const COMMON_NAMES: &[&str] = &["inspect", "hash", "eql?", "equal?", "coerce"];
 
@@ -1974,6 +2036,15 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
             }
             Some(_) => continue,
         };
+        // Ruby still defines the class when a dependency stops reopening it.
+        // The methods it added there are symbols of their own.
+        if kind == ChangeKind::Removed
+            && matches!(prior.kind.as_str(), "class" | "module")
+            && prior.file.ends_with(".rb")
+            && CORE_CONSTANTS.contains(&id.as_str())
+        {
+            continue;
+        }
         state.changes.insert(id.clone(), change(prior, current, kind, None));
     }
 
