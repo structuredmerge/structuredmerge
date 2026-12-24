@@ -11,7 +11,7 @@
 //! `Ast::Merge::Impact`.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 /// Body fingerprint for grammars whose parameters carry `pattern` and `value`
 /// fields (Rust and TypeScript). It adds what a types-only signature and the
@@ -280,6 +280,9 @@ const PROTOCOL_METHODS: &[&str] = &[
     "deconstruct",
     "deconstruct_keys",
 ];
+/// Besides operators and `to_*` conversions: see [`is_common_name`].
+const COMMON_NAMES: &[&str] = &["inspect", "hash", "eql?", "equal?", "coerce"];
+
 /// How a bare call is matched when only its name ties it to a dependency
 /// callable.
 const NAME_MATCH: &str = "name";
@@ -563,6 +566,16 @@ pub struct FileFacts {
     pub returns: Vec<ReturnRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ivars: Vec<IvarRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<RequireRecord>,
+}
+
+/// A `require` or `require_relative` of a literal path. `path` is as
+/// written; a relative one is resolved against the requiring file.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RequireRecord {
+    pub path: String,
+    pub relative: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -685,6 +698,10 @@ pub const CHECKS: &[(&str, &str)] = &[
     (
         "load_time_reached",
         "No class or file the consumer reaches changed the code it runs at load time",
+    ),
+    (
+        "load_time_required",
+        "No other file the consumer requires changed the code it runs at load time",
     ),
     ("load_time_unreached", "No other class or file changed the code it runs at load time"),
     (
@@ -2441,7 +2458,9 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             }
         }
     }
-    for (name, calls) in unresolved {
+    let (common, particular): (Vec<_>, Vec<_>) =
+        unresolved.into_iter().partition(|(name, _)| is_common_name(name));
+    for (name, calls) in particular {
         state.note(
             format!(
                 "unresolved receiver for `{name}`: {} call site(s), first at {}:{}",
@@ -2452,6 +2471,37 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             "unresolved_receiver",
         );
     }
+    let Some((_, first_calls)) = common.first() else { return };
+    let names = common
+        .iter()
+        .take(UNREACHED_SHOWN)
+        .map(|(name, _)| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = match common.len().saturating_sub(UNREACHED_SHOWN) {
+        0 => String::new(),
+        extra => format!(" and {extra} more"),
+    };
+    let sites: usize = common.iter().map(|(_, calls)| calls.len()).sum();
+    state.note(
+        format!(
+            "unresolved receivers for {} common method name(s) ({names}{more}): {sites} call site(s), first at {}:{}",
+            common.len(),
+            first_calls[0].file,
+            first_calls[0].line
+        ),
+        "unresolved_receiver",
+    );
+}
+
+/// Operators and conversions nearly every class defines. A call to one on a
+/// receiver of unknown type says little, so they share one line.
+fn is_common_name(name: &str) -> bool {
+    let word = name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_');
+    let conversion = name
+        .strip_prefix("to_")
+        .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_lowercase()));
+    !word || conversion || COMMON_NAMES.contains(&name)
 }
 
 /// A bare call inside a block may run with another `self`, as the body of an
@@ -2671,7 +2721,9 @@ fn note_load_time(
         })
         .map(|facts| facts.file.as_str())
         .collect();
+    let loaded = loaded_files(before, after, consumer);
     let mut notes = Vec::new();
+    let mut required = Vec::new();
     let mut unreached = Vec::new();
     for change in state.changes.values() {
         let id = &change.symbol_id;
@@ -2693,6 +2745,8 @@ fn note_load_time(
         if concerns {
             let file = file.unwrap_or(&change.file);
             notes.push(format!("load-time code of {id} changed ({file})"));
+        } else if let Some(run) = files.iter().find(|file| loaded.contains(file.as_str())) {
+            required.push(if id == MAIN_SCOPE { format!("{id} ({run})") } else { id.clone() });
         } else if let Some(file) = files.first().filter(|_| id == MAIN_SCOPE) {
             unreached.push(format!("{id} ({file})"));
         } else {
@@ -2702,21 +2756,82 @@ fn note_load_time(
     for message in notes {
         state.note(message, "load_time_reached");
     }
-    if unreached.is_empty() {
+    note_scopes(&required, "of files the consumer requires", "load_time_required", state);
+    note_scopes(&unreached, "the consumer does not reach", "load_time_unreached", state);
+}
+
+fn note_scopes(scopes: &[String], place: &str, check: &'static str, state: &mut State) {
+    if scopes.is_empty() {
         return;
     }
-    let shown = unreached.iter().take(UNREACHED_SHOWN).cloned().collect::<Vec<_>>().join(", ");
-    let more = match unreached.len().saturating_sub(UNREACHED_SHOWN) {
+    let shown = scopes.iter().take(UNREACHED_SHOWN).cloned().collect::<Vec<_>>().join(", ");
+    let more = match scopes.len().saturating_sub(UNREACHED_SHOWN) {
         0 => String::new(),
         extra => format!(" and {extra} more"),
     };
     state.note(
-        format!(
-            "load-time code changed in {} scope(s) the consumer does not reach: {shown}{more}",
-            unreached.len()
-        ),
-        "load_time_unreached",
+        format!("load-time code changed in {} scope(s) {place}: {shown}{more}", scopes.len()),
+        check,
     );
+}
+
+/// Dependency files the consumer loads: those it requires by a literal path,
+/// and those they require in turn. Requiring a file runs its load-time code
+/// whether or not the consumer names anything in it.
+fn loaded_files(
+    before: &[FileFacts],
+    after: &[FileFacts],
+    consumer: &[FileFacts],
+) -> HashSet<String> {
+    let feature =
+        |path: &str| if path.ends_with(".rb") { path.to_string() } else { format!("{path}.rb") };
+    let mut loaded = HashSet::new();
+    for files in [before, after] {
+        let known: HashMap<&str, &FileFacts> =
+            files.iter().map(|facts| (facts.file.as_str(), facts)).collect();
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut queue: VecDeque<String> = consumer
+            .iter()
+            .flat_map(|facts| &facts.requires)
+            .filter(|record| !record.relative)
+            .map(|record| feature(&record.path))
+            .collect();
+        while let Some(file) = queue.pop_front() {
+            let Some(facts) = known.get(file.as_str()) else { continue };
+            if !seen.insert(facts.file.as_str()) {
+                continue;
+            }
+            for record in &facts.requires {
+                let path = if record.relative {
+                    relative_path(&facts.file, &record.path)
+                } else {
+                    record.path.clone()
+                };
+                queue.push_back(feature(&path));
+            }
+        }
+        loaded.extend(seen.into_iter().map(str::to_string));
+    }
+    loaded
+}
+
+/// `path` resolved against the directory of `file`, without touching disk.
+fn relative_path(file: &str, path: &str) -> String {
+    let mut parts: Vec<&str> = file.split('/').collect();
+    parts.pop();
+    if path.starts_with('/') {
+        parts.clear();
+    }
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
 }
 
 /// Load-time fingerprints: scope id => file => fingerprint.

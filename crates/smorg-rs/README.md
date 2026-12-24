@@ -290,6 +290,13 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
   `matched_by: "name"` and the note `likely: matched by name only`. Such a
   match never reads as BREAKING. Methods every object has (`raise`, `format`,
   `puts` and the like) are not matched this way.
+- A consumer `require` of a literal path loads that dependency file and the
+  files it requires in turn (`require_relative` included). Changed load-time
+  code in those files is reported once under `load_time_required`, apart from
+  code the consumer does not load (`load_time_unreached`).
+- Calls on a receiver of unknown type to operators and conversions (`==`,
+  `<<`, `[]`, `to_s` and the like) share one unchecked finding. Other names
+  keep one each.
 - Where an object leaves the model (constructed and stored or passed on, or
   the receiver of a method the model does not know), a change to its
   conversion, comparison, hashing or iteration methods is reported with

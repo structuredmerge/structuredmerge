@@ -8,6 +8,7 @@
 - Document every crate: each crate README now has a synopsis, configuration notes and a usage example, and READMEs were added for `ast-crispr`, `ast-merge-git`, `bash-merge`, `rbs-merge`, `smorg`, `structuredmerge-core-py` and `ingest_observation`. The READMEs are also the crate-level rustdoc, so their examples run as doctests and docs.rs has a front page.
 - `smorg impact` types a receiver through what methods return and what constructors are given. A method whose body ends in `Const.new(...)` (also memoized as `@x ||= Const.new(...)`) returns a `Const`, so `client.auth_code.get_token` resolves when `client` and `auth_code` are such methods. An instance variable set from an `initialize` parameter holds the class every construction passes (`Strategy.new(self)`). Anything that could put another object there (an early `return`, a `rescue`, an attribute writer, a reassigned parameter, a subclass `initialize`, a construction with another or unknown argument) leaves the receiver untyped, as before.
 - `smorg impact` matches a bare Ruby call inside a block to a dependency method when exactly one has that name and the consumer defines none, as with `skip_for` or `raise_error` in an RSpec example. The finding is marked `likely: matched by name only`, has `matched_by: "name"`, and never reads as BREAKING.
+- `smorg impact` follows Ruby `require` and `require_relative` of literal paths: changed load-time code in a file the consumer loads is reported under `load_time_required`, apart from code it does not load.
 
 ### Changed
 
@@ -17,6 +18,7 @@
 - Reduce the root README to an inventory with short feature pointers that deep-link to the crate READMEs. The `smorg` command reference and the dependency impact analysis guide moved to `crates/smorg-rs/README.md`.
 - Move the `structuredmerge-core` implementation status notes from its README to `crates/structuredmerge-core/STATUS.md`.
 - `kettle-rusty` no longer renders "Compatible with Rust unknown." for a manifest without `rust-version`.
+- `smorg impact` reports calls on receivers of unknown type to operators and conversions (`==`, `<<`, `[]`, `to_s` and the like) as one unchecked finding, not one per name.
 
 ### Deprecated
 
