@@ -290,8 +290,11 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
   untyped receivers are then ruled out, each with `the consumer neither
   requires nor names this dependency`. The doubt stays when the consumer calls
   `Bundler.require` or loads by a computed name, reads a global the dependency
-  assigns, or when the dependency changed something at top level, in a class
-  Ruby defines, or in a class the consumer declares. A path anchored at
+  assigns, or when the dependency changed something the consumer could still
+  meet: a method or constant at top level, in a class Ruby defines, or in a
+  class the consumer declares, whose name the consumer writes, or computes
+  (`send`), or that Ruby calls itself (an operator, `to_s`, `each`,
+  `initialize`, `require` and the like). A path anchored at
   `__dir__` (`load "#{__dir__}/lib/version.rb"`) is read as a file beside the
   one that loads it, not as a computed name.
 - A method, class or constant declared inside a conditional (`if RUBY_VERSION >= "3.4"`)

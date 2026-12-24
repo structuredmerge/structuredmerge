@@ -2988,6 +2988,60 @@ fn note_load_time(
     state.loaded = loaded;
 }
 
+/// Methods Ruby calls itself, by a protocol of the language: a change to one
+/// can be met by code that never writes its name.
+const IMPLICIT_NAMES: &[&str] = &[
+    "initialize",
+    "initialize_copy",
+    "initialize_dup",
+    "initialize_clone",
+    "new",
+    "allocate",
+    "dup",
+    "clone",
+    "freeze",
+    "each",
+    "succ",
+    "call",
+    "hash",
+    "eql?",
+    "equal?",
+    "coerce",
+    "inspect",
+    "write",
+    "method_missing",
+    "respond_to?",
+    "respond_to_missing?",
+    "const_missing",
+    "method_added",
+    "singleton_method_added",
+    "to_s",
+    "to_str",
+    "to_a",
+    "to_ary",
+    "to_h",
+    "to_hash",
+    "to_proc",
+    "to_sym",
+    "to_int",
+    "to_io",
+    "to_path",
+    "to_enum",
+    "exception",
+    "message",
+    "full_message",
+    "detailed_message",
+    "backtrace",
+    "marshal_dump",
+    "marshal_load",
+    "_dump",
+    "_load",
+    "require",
+    "require_relative",
+    "load",
+    "autoload",
+];
+
 /// The checks a dependency the consumer never touches cannot fail.
 const UNTOUCHED: &[&str] =
     &["load_time_unreached", "requires_changed", "unresolved_receiver", "dynamic_dispatch"];
@@ -3094,7 +3148,31 @@ fn untouched(
             || core_id(owner)
             || consumer.iter().any(|facts| facts.scopes.iter().any(|scope| scope.id == owner))
     };
-    !state.changes.keys().any(|id| shared(id))
+    let met: Vec<&String> = state.changes.keys().filter(|id| shared(id)).collect();
+    if met.is_empty() {
+        return true;
+    }
+    // A name computed when the program runs may be any of them.
+    if consumer.iter().any(|facts| !facts.dynamic_escapes.is_empty()) {
+        return false;
+    }
+    let mut written: HashSet<&str> = HashSet::new();
+    for facts in consumer {
+        constant_names(facts, &mut written);
+        written.extend(facts.calls.iter().map(|call| call.name.as_str()));
+    }
+    !met.into_iter().any(|id| {
+        let name = symbol(id).map(|entry| entry.record.name.as_str()).unwrap_or_default();
+        name.is_empty() || implicit_name(name) || written.contains(name)
+    })
+}
+
+/// Whether Ruby calls a method of this name itself, with no call written: an
+/// operator, or a name in a protocol of the language.
+fn implicit_name(name: &str) -> bool {
+    !name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_')
+        || HOOK_METHODS.contains(&name)
+        || IMPLICIT_NAMES.contains(&name)
 }
 
 /// What keeps a file from being ruled out as never loaded: something the
