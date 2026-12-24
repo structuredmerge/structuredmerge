@@ -593,22 +593,38 @@ impl<'a> NormalizedTreeIndex<'a> {
     }
 
     fn write_canonical_sexp(&self, node: &NormalizedTreeNode, out: &mut String) {
+        self.write_canonical_node(node, node.field_name.as_deref(), out);
+    }
+
+    fn write_canonical_node(
+        &self,
+        node: &NormalizedTreeNode,
+        field: Option<&str>,
+        out: &mut String,
+    ) {
         if is_layout_node(node) {
             return;
         }
         out.push('(');
-        if let Some(field) = node.field_name.as_deref() {
+        if let Some(field) = field {
             out.push_str(field);
             out.push(':');
         }
-        out.push_str(&node.kind);
-        if node.child_ids.is_empty() {
+        if let Some((keyword, condition, body)) = self.guarded_statement(node) {
+            out.push_str(keyword);
+            for part in [condition, body] {
+                out.push(' ');
+                self.write_canonical_node(part, None, out);
+            }
+        } else if node.child_ids.is_empty() {
+            out.push_str(&node.kind);
             out.push(' ');
             out.push_str(
                 &serde_json::to_string(&node.source_fragment)
                     .unwrap_or_else(|_| "\"\"".to_string()),
             );
         } else {
+            out.push_str(&node.kind);
             for child in self.children(node) {
                 if !is_layout_node(child) && !is_string_quote(node, child) {
                     out.push(' ');
@@ -617,6 +633,48 @@ impl<'a> NormalizedTreeIndex<'a> {
             }
         }
         out.push(')');
+    }
+
+    /// Ruby writes one guarded statement two ways: `body if condition` and
+    /// `if condition` / `body` / `end`. Returns `(keyword, condition, body)`
+    /// for either, so both read the same.
+    ///
+    /// A condition that assigns is left alone: a local it introduces is
+    /// visible to the body of the block form only.
+    fn guarded_statement(
+        &self,
+        node: &NormalizedTreeNode,
+    ) -> Option<(&'static str, &NormalizedTreeNode, &NormalizedTreeNode)> {
+        let keyword = match node.kind.as_str() {
+            "if" | "if_modifier" => "if?",
+            "unless" | "unless_modifier" => "unless?",
+            _ => return None,
+        };
+        let children = self.children(node);
+        let field =
+            |name: &str| children.iter().copied().find(|c| c.field_name.as_deref() == Some(name));
+        let condition = field("condition")?;
+        let body = if node.kind.ends_with("_modifier") {
+            field("body")?
+        } else {
+            if field("alternative").is_some() {
+                return None;
+            }
+            let consequence = field("consequence").filter(|c| c.kind == "then")?;
+            let mut statements =
+                self.children(consequence).into_iter().filter(|c| c.named && !is_layout_node(c));
+            let only = statements.next()?;
+            if statements.next().is_some() {
+                return None;
+            }
+            only
+        };
+        (!self.assigns(condition)).then_some((keyword, condition, body))
+    }
+
+    fn assigns(&self, node: &NormalizedTreeNode) -> bool {
+        matches!(node.kind.as_str(), "assignment" | "operator_assignment")
+            || self.children(node).into_iter().any(|child| self.assigns(child))
     }
 }
 
