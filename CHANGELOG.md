@@ -29,6 +29,7 @@
 - `smorg impact` reports a module that generates methods once for each name called on it, with a count of the call sites, where it used to repeat the note for every call site.
 - `smorg impact` reports Ruby load-time code the consumer runs as a change in behaviour, not as something unchecked: a changed class body or top-level statement in a class the consumer reaches or a file it requires now makes the verdict BEHAVIORAL, with and without `--strict`. An upgrade that was SAFE with such a note is now BEHAVIORAL.
 - `smorg impact` rules out a Ruby load-time change in a file the consumer does not load, when every load can be read. It stays unchecked when the consumer requires nothing of the dependency by name, calls `Bundler.require`, or loads a file that loads others by a computed name (a computed `require`, `load` or `autoload`, Zeitwerk, or a computed `const_get` beside an `autoload`). The tree-sitter fallback rules nothing out.
+- `smorg impact` rules out what a Ruby dependency could only do through another library: when the consumer neither requires nor names it, its load-time changes, changed requires, and name matches on untyped receivers no longer make `--strict` answer UNKNOWN. Each such finding says so. The doubt stays when the consumer calls `Bundler.require` or loads by a computed name, reads a global the dependency assigns, or when the dependency changed something at top level, in a class Ruby defines, or in a class the consumer declares.
 
 ### Deprecated
 
@@ -48,6 +49,7 @@
 - `smorg impact` no longer reports a Ruby `method`, `public_method`, `instance_method` or `public_instance_method` lookup as possibly reaching changed code when no method changed.
 - `smorg impact` lists unresolved-receiver notes in the same order as `smorg-rb impact`.
 - `smorg impact` no longer counts the top-level code of a Ruby file as reached because the file reopens a namespace the consumer got from a file it requires. A file the consumer is not seen to load now counts only for what no loaded file declares.
+- `smorg impact` reads a load path anchored at `__dir__` (`load "#{__dir__}/lib/version.rb"`) as a file beside the one that loads it. It counted as a load by a computed name.
 
 ### Security
 

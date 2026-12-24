@@ -649,6 +649,12 @@ pub struct FileFacts {
     /// `"<what> at <file>:<line>"`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dynamic_loads: Vec<String>,
+    /// The global variables the file reads, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub global_reads: Vec<String>,
+    /// The global variables the file assigns, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub global_writes: Vec<String>,
 }
 
 /// An `autoload` of a literal path. `constant` is the full name of the
@@ -1861,6 +1867,10 @@ struct State {
     load_changes: Vec<(String, &'static str)>,
     /// Load-time changes the consumer provably does not run.
     ruled: Vec<(String, &'static str)>,
+    /// What the consumer reaches and loads, kept for `rule_out_untouched`.
+    reached: HashSet<String>,
+    reached_symbols: HashSet<String>,
+    loaded: HashSet<String>,
     affected: Vec<AffectedCall>,
 }
 
@@ -2973,6 +2983,118 @@ fn note_load_time(
         state.note(format!("{message}{computed}"), "load_time_unreached");
     }
     note_outside_requires(before, after, &loaded, proven, &computed, state);
+    state.reached = scopes;
+    state.reached_symbols = symbols;
+    state.loaded = loaded;
+}
+
+/// The checks a dependency the consumer never touches cannot fail.
+const UNTOUCHED: &[&str] =
+    &["load_time_unreached", "requires_changed", "unresolved_receiver", "dynamic_dispatch"];
+
+/// A dependency the consumer neither requires nor names can only reach it
+/// through another library, and what other libraries do with it is not
+/// checked. What is left to doubt is then ruled out, and says so.
+fn rule_out_untouched(
+    before: &[FileFacts],
+    after: &[FileFacts],
+    consumer: &[FileFacts],
+    old: &World,
+    new: &World,
+    state: &mut State,
+) {
+    if !untouched(before, after, consumer, old, new, state) {
+        return;
+    }
+    let (ruled, kept): (Vec<String>, Vec<String>) =
+        std::mem::take(&mut state.uncertainties).into_iter().partition(|message| {
+            state.checks.get(message).is_some_and(|check| UNTOUCHED.contains(check))
+        });
+    state.uncertainties = kept;
+    for message in ruled {
+        let Some(check) = state.checks.remove(&message) else { continue };
+        state.ruled.push((
+            format!("{message}; the consumer neither requires nor names this dependency"),
+            check,
+        ));
+    }
+}
+
+fn core_id(id: &str) -> bool {
+    let root = id.split("::").next().unwrap_or_default();
+    let root = root.split(['#', '.']).next().unwrap_or_default();
+    CORE_CONSTANTS.contains(&root) || CORE_ROOTS.contains(&root)
+}
+
+fn untouched(
+    before: &[FileFacts],
+    after: &[FileFacts],
+    consumer: &[FileFacts],
+    old: &World,
+    new: &World,
+    state: &State,
+) -> bool {
+    // What a file loads, and the globals it uses, are only read for Ruby.
+    if before.iter().chain(after).chain(consumer).any(|facts| facts.language != "ruby") {
+        return false;
+    }
+    if !state.loaded.is_empty() || !state.affected.is_empty() || !state.load_changes.is_empty() {
+        return false;
+    }
+    let computed = consumer
+        .iter()
+        .flat_map(|facts| &facts.dynamic_loads)
+        .any(|load| !load.starts_with("const_get ") && !load.starts_with("Zeitwerk "));
+    if computed {
+        return false;
+    }
+    // A global the dependency assigns reaches whoever reads it.
+    let read: HashSet<&String> = consumer.iter().flat_map(|facts| &facts.global_reads).collect();
+    if before
+        .iter()
+        .chain(after)
+        .flat_map(|facts| &facts.global_writes)
+        .any(|name| read.contains(name))
+    {
+        return false;
+    }
+    // A class Ruby defines is everyone's: reaching it is not reaching the
+    // dependency, unless the dependency changed something there.
+    let own = |id: &str| id != MAIN_SCOPE && !core_id(id);
+    if state
+        .reached
+        .iter()
+        .any(|id| own(id) && (old.dependency_scope(id) || new.dependency_scope(id)))
+    {
+        return false;
+    }
+    let symbol = |id: &str| old.symbols.get(id).or_else(|| new.symbols.get(id));
+    if state
+        .reached_symbols
+        .iter()
+        .any(|id| own(id) && symbol(id).is_some_and(|entry| entry.dependency))
+    {
+        return false;
+    }
+    // Whether a changed symbol lives where code can meet it without naming
+    // the dependency: at top level, or in a class Ruby defines or the
+    // consumer declares.
+    let shared = |id: &str| {
+        if id == MAIN_SCOPE {
+            return false;
+        }
+        let owner = match symbol(id).map(|entry| &entry.record) {
+            Some(record) if !matches!(record.kind.as_str(), "class" | "module") => {
+                record.owner.as_str()
+            }
+            _ => id,
+        };
+        owner.is_empty()
+            || owner == MAIN_SCOPE
+            || core_id(owner)
+            || consumer.iter().any(|facts| facts.scopes.iter().any(|scope| scope.id == owner))
+    };
+    !state.changes.keys().any(|id| shared(id))
 }
 
 /// What keeps a file from being ruled out as never loaded: something the
@@ -3370,6 +3492,7 @@ pub fn analyze_impact(
         note_load_time(before, after, consumer, &old, &new, &mut state);
         match_consumer_calls(consumer, &old, &new, &mut state);
         check_consumer_escapes(consumer, &old, &new, &mut state);
+        rule_out_untouched(before, after, consumer, &old, &new, &mut state);
     }
     state.fold_reach();
     state.fold_generated();
