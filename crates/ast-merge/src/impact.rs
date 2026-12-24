@@ -385,6 +385,72 @@ pub struct CallSite {
     /// Literal member requested by a Ruby reflection predicate.
     #[serde(skip)]
     pub member_name: Option<String>,
+    /// The receiver as a chain of calls, when its type is not known from
+    /// the call alone.
+    #[serde(skip)]
+    pub chain: Option<ReceiverChain>,
+    /// For a call to `new`, what each positional argument is; `None` when
+    /// the arguments cannot be counted.
+    #[serde(skip)]
+    pub arg_types: Option<Vec<ArgType>>,
+}
+
+/// What a chained receiver starts from.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ChainRoot {
+    /// The current object.
+    Current,
+    /// A type named by a constant path.
+    Const(String),
+    /// An instance of the type named by a constant path.
+    New(String),
+    /// An instance variable of the current object, by name.
+    Ivar(String),
+}
+
+/// The receiver of a call, when it is itself a chain of calls:
+/// `client.auth_code` in `client.auth_code.get_token`. `calls` are the
+/// methods applied to `root`, in order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReceiverChain {
+    pub root: ChainRoot,
+    pub calls: Vec<String>,
+}
+
+/// What a positional argument of a call to `new` is.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ArgType {
+    /// The current object.
+    Current,
+    /// A new instance of the type named by a constant path.
+    New(String),
+    Unknown,
+}
+
+/// A method that always returns a new instance of one class: its body ends in
+/// `Const.new(...)`, possibly memoized. `path` is an unresolved constant
+/// path, looked up from `nesting`.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ReturnRecord {
+    pub symbol: String,
+    pub path: String,
+    pub nesting: Vec<String>,
+}
+
+/// An assignment to an instance variable of `scope` (`singleton` when it
+/// belongs to the class itself). `kind` is `new` for `Const.new(...)`
+/// (`path`, looked up from `nesting`), `param` for a positional parameter of
+/// `initialize` that the method never reassigns (`position`), and `unknown`
+/// for anything else, including an attribute writer.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct IvarRecord {
+    pub scope: String,
+    pub singleton: bool,
+    pub name: String,
+    pub kind: String,
+    pub path: Option<String>,
+    pub position: Option<usize>,
+    pub nesting: Vec<String>,
 }
 
 /// A construct the static model cannot follow. `call` carries the receiver of
@@ -416,6 +482,10 @@ pub struct FileFacts {
     pub scopes: Vec<ScopeRecord>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mixins: Vec<MixinRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub returns: Vec<ReturnRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ivars: Vec<IvarRecord>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -680,6 +750,13 @@ struct World {
     /// Dependency symbols with aliases resolved to what they forward to.
     effective: BTreeMap<String, SymbolRecord>,
     protocols: std::cell::RefCell<HashMap<String, Protocols>>,
+    /// Constant paths the definitions of a callable return a new instance of.
+    returns: HashMap<String, Vec<ConstRef>>,
+    /// Assignments to instance variables, by scope.
+    ivar_writes: HashMap<String, Vec<IvarRecord>>,
+    ivar_types: std::cell::RefCell<HashMap<(String, bool, String), Option<String>>>,
+    /// Every call to `new`.
+    constructions: Vec<CallSite>,
 }
 
 impl World {
@@ -691,6 +768,10 @@ impl World {
             descendants: HashMap::new(),
             effective: BTreeMap::new(),
             protocols: Default::default(),
+            returns: HashMap::new(),
+            ivar_writes: HashMap::new(),
+            ivar_types: Default::default(),
+            constructions: Vec::new(),
         };
         world.add_facts(dependency, true);
         world.add_facts(consumer, false);
@@ -743,6 +824,22 @@ impl World {
             for record in &facts.symbols {
                 self.add_symbol(record, dependency);
             }
+            for record in &facts.returns {
+                self.returns
+                    .entry(record.symbol.clone())
+                    .or_default()
+                    .push((record.path.clone(), record.nesting.clone()));
+            }
+            for record in &facts.ivars {
+                self.ivar_writes.entry(record.scope.clone()).or_default().push(record.clone());
+            }
+            self.constructions.extend(
+                facts
+                    .calls
+                    .iter()
+                    .filter(|call| call.name == "new" && call.dispatch == Dispatch::Method)
+                    .cloned(),
+            );
         }
     }
 
@@ -1219,6 +1316,147 @@ impl World {
             self.singleton_method(scope, name, after)
         } else {
             self.instance_method(scope, name, after)
+        }
+    }
+
+    /// The class a chained receiver is an instance of, when every method in
+    /// the chain is known to return a new instance of one modelled class.
+    fn chain_type(&self, call: &CallSite) -> Option<String> {
+        let chain = call.chain.as_ref()?;
+        let (mut scope, mut singleton) = match &chain.root {
+            ChainRoot::Const(path) => (Some(self.lookup_const(path, &call.nesting)), true),
+            ChainRoot::New(path) => (Some(self.lookup_const(path, &call.nesting)), false),
+            ChainRoot::Current => (call.self_scope.clone(), call.self_singleton),
+            ChainRoot::Ivar(name) => {
+                (self.ivar_type(call.self_scope.as_deref(), call.self_singleton, name), false)
+            }
+        };
+        // Outside any class, a bare call is a call to a top-level method.
+        let mut toplevel = chain.root == ChainRoot::Current && scope.is_none();
+        for name in &chain.calls {
+            let entry = if toplevel {
+                self.toplevel(name)
+            } else {
+                scope
+                    .as_deref()
+                    .filter(|scope| self.scopes.contains_key(*scope))
+                    .and_then(|scope| self.lookup(scope, name, singleton, None))
+            };
+            scope = Some(self.return_type(&entry?.record.id)?);
+            singleton = false;
+            toplevel = false;
+        }
+        scope
+    }
+
+    /// The modelled class every definition of `id` returns a new instance of.
+    fn return_type(&self, id: &str) -> Option<String> {
+        let mut types: Vec<String> = self
+            .returns
+            .get(id)?
+            .iter()
+            .map(|(path, nesting)| self.lookup_const(path, nesting))
+            .collect();
+        types.sort();
+        types.dedup();
+        match types.as_slice() {
+            [only] if self.scopes.contains_key(only) => Some(only.clone()),
+            _ => None,
+        }
+    }
+
+    /// The modelled class an instance variable always holds: every assignment
+    /// in the class, its ancestors and its descendants gives it a new instance
+    /// of that class, or an `initialize` parameter that every construction
+    /// fills with one.
+    fn ivar_type(&self, scope: Option<&str>, singleton: bool, name: &str) -> Option<String> {
+        let scope = scope?;
+        let key = (scope.to_string(), singleton, name.to_string());
+        if let Some(known) = self.ivar_types.borrow().get(&key) {
+            return known.clone();
+        }
+        self.ivar_types.borrow_mut().insert(key.clone(), None);
+        let mut family = vec![scope.to_string()];
+        if !singleton {
+            family = self.ancestors(scope);
+            family.extend(self.descendants.get(scope).into_iter().flatten().cloned());
+        }
+        let mut types: Vec<Option<String>> = family
+            .iter()
+            .flat_map(|id| self.ivar_writes.get(id).into_iter().flatten())
+            .filter(|record| record.name == name && record.singleton == singleton)
+            .map(|record| match record.kind.as_str() {
+                "new" => {
+                    record.path.as_deref().map(|path| self.lookup_const(path, &record.nesting))
+                }
+                "param" => self.param_type(record),
+                _ => None,
+            })
+            .collect();
+        types.sort();
+        types.dedup();
+        let found = match types.as_slice() {
+            [Some(only)] if self.scopes.contains_key(only) => Some(only.clone()),
+            _ => None,
+        };
+        self.ivar_types.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    /// The class every construction passes for a parameter of `initialize`. A
+    /// call to `new` on a receiver the model cannot type counts as a
+    /// construction when it passes enough arguments.
+    fn param_type(&self, record: &IvarRecord) -> Option<String> {
+        let position = record.position?;
+        let initializer = format!("{}{}initialize", record.scope, self.conv.instance);
+        if !self.symbols.contains_key(&initializer) {
+            return None;
+        }
+        // A subclass with its own initialize may pass something else to super.
+        let overridden =
+            self.descendants.get(&record.scope).into_iter().flatten().any(|id| {
+                self.symbols.contains_key(&format!("{id}{}initialize", self.conv.instance))
+            });
+        if overridden {
+            return None;
+        }
+        let mut types: Vec<Option<String>> = Vec::new();
+        for call in &self.constructions {
+            let built = match call.receiver_kind {
+                ReceiverKind::Const => {
+                    call.receiver_path.as_deref().map(|path| self.lookup_const(path, &call.nesting))
+                }
+                ReceiverKind::Current if call.self_singleton => call.self_scope.clone(),
+                _ => None,
+            };
+            match built {
+                Some(built) => {
+                    let ours = self.scopes.contains_key(&built)
+                        && self
+                            .instance_method(&built, "initialize", None)
+                            .is_some_and(|entry| entry.record.id == initializer);
+                    if !ours {
+                        continue;
+                    }
+                }
+                None => {
+                    if call.arg_types.as_ref().is_some_and(|args| args.len() <= position) {
+                        continue;
+                    }
+                }
+            }
+            let passed = call.arg_types.as_ref().and_then(|args| args.get(position));
+            types.push(match passed {
+                Some(ArgType::Current) if !call.self_singleton => call.self_scope.clone(),
+                Some(ArgType::New(path)) => Some(self.lookup_const(path, &call.nesting)),
+                _ => None,
+            });
+        }
+        types.sort();
+        types.dedup();
+        match types.as_slice() {
+            [Some(only)] => Some(only.clone()),
+            _ => None,
         }
     }
 
@@ -2545,6 +2783,9 @@ pub fn analyze_impact(
         let conv = conventions(&language_of(&[before, after, consumer]));
         let old = World::new(before, consumer, conv);
         let new = World::new(after, consumer, conv);
+        let before = &type_chains(before, &[&old]);
+        let after = &type_chains(after, &[&new]);
+        let consumer = &type_chains(consumer, &[&old, &new]);
         state = compare(before, after, &old, &new);
         note_load_time(before, after, consumer, &old, &new, &mut state);
         match_consumer_calls(consumer, &old, &new, &mut state);
@@ -2598,6 +2839,28 @@ pub fn analyze_impact(
             .collect(),
         parse_errors,
     }
+}
+
+/// Type the receiver of a chained call, `client.auth_code.x` or `@client.x`,
+/// when every world given agrees on the class it is an instance of: the
+/// dependency's own calls in their version, the consumer's in both. Each link
+/// is a call site of its own, so a link that changed is still reported.
+fn type_chains(files: &[FileFacts], worlds: &[&World]) -> Vec<FileFacts> {
+    let mut files = files.to_vec();
+    for call in files.iter_mut().flat_map(|facts| &mut facts.calls) {
+        if call.chain.is_none() || call.receiver_kind != ReceiverKind::Unknown {
+            continue;
+        }
+        let mut types = worlds.iter().map(|world| world.chain_type(call));
+        let Some(Some(found)) = types.next() else { continue };
+        if types.any(|other| other.as_deref() != Some(found.as_str())) {
+            continue;
+        }
+        call.receiver_kind = ReceiverKind::New;
+        call.target = Some(format!("{found}#{}", call.name));
+        call.receiver_path = Some(format!("::{found}"));
+    }
+    files
 }
 
 /// The report as one list, most urgent first; within a level, the finding
