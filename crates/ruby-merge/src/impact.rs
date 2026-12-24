@@ -9,7 +9,7 @@
 
 use ast_merge::impact::{
     CallShape, CallSite, CallableSignature, Dispatch, DynamicEscape, FileFacts, MAIN_SCOPE,
-    PROTECTED_MARK, ReceiverKind, ScopeRecord, SymbolRecord,
+    MixinRecord, PROTECTED_MARK, ReceiverKind, ScopeRecord, SymbolRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tree_haver::{
@@ -22,6 +22,19 @@ const LOOKUP_METHODS: &[&str] =
     &["const_get", "method", "public_method", "instance_method", "constantize", "safe_constantize"];
 /// Fingerprint of a method removed with `undef`.
 const UNDEFINED: &str = "undefined";
+const MIXIN_KINDS: &[&str] = &["include", "extend", "prepend"];
+const MIXIN_HOOKS: &[&str] = &["included", "extended", "prepended"];
+const BLOCK_EVALS: &[&str] = &["class_eval", "module_eval", "class_exec", "module_exec"];
+const CONCERN: &str = "ActiveSupport::Concern";
+
+/// The hook Ruby runs on a module when it is mixed in.
+fn mixin_hook(kind: &str) -> &'static str {
+    match kind {
+        "include" => "included",
+        "extend" => "extended",
+        _ => "prepended",
+    }
+}
 const IGNORED_CALLS: &[&str] = &["require", "require_relative"];
 const PRIVATE_BY_DEFAULT: &[&str] =
     &["initialize", "initialize_copy", "method_missing", "respond_to_missing?"];
@@ -250,6 +263,8 @@ struct Walker<'a> {
     ivars: HashMap<IvarKey, BTreeSet<Option<String>>>,
     states: Vec<BodyState>,
     mixins: Vec<Mixins>,
+    /// Mixins applied outside the body of the scope that receives them.
+    late_mixins: Vec<MixinRecord>,
 }
 
 impl<'a> Walker<'a> {
@@ -273,6 +288,7 @@ impl<'a> Walker<'a> {
                 mixins: 0,
             }],
             mixins: vec![Mixins::default()],
+            late_mixins: Vec::new(),
         }
     }
 
@@ -301,6 +317,7 @@ impl<'a> Walker<'a> {
         }
         facts.symbols = self.symbols;
         facts.scopes = self.scopes;
+        facts.mixins = self.late_mixins;
         facts.calls = self.calls;
         facts.dynamic_escapes = self.escapes;
     }
@@ -614,6 +631,18 @@ impl<'a> Walker<'a> {
         scope.includes = mixins.include;
         scope.extends = mixins.extend;
         scope.prepends = mixins.prepend;
+        if scope.extends.iter().any(|path| path.trim_start_matches("::") == CONCERN) {
+            // ActiveSupport::Concern extends ClassMethods onto whatever includes the module.
+            let mut nesting = scope.nesting.clone();
+            nesting.push(scope.id.clone());
+            self.late_mixins.push(MixinRecord {
+                target: format!("::{}", scope.id),
+                nesting,
+                kind: "extend".into(),
+                path: format!("::{}::ClassMethods", scope.id),
+                hook: Some("included".into()),
+            });
+        }
     }
 
     fn visit_scope(&mut self, node: Node<'_>, ctx: &mut Ctx) {
@@ -912,6 +941,12 @@ impl<'a> Walker<'a> {
         if name == "method_missing" {
             self.escape("method_missing", node, None, ctx.scope.clone(), None);
         }
+        if singleton
+            && MIXIN_HOOKS.contains(&name.as_str())
+            && let Some(scope) = &scope
+        {
+            self.hook_grants(&name, parameters, body, scope, ctx);
+        }
 
         let mut inner = Ctx {
             scope,
@@ -1105,7 +1140,9 @@ impl<'a> Walker<'a> {
             {
                 return;
             }
-            if !self.record_call(node, name, receiver, ctx) {
+            let recorded = self.record_call(node, name, receiver, ctx);
+            self.add_late_mixins(node, ctx);
+            if !recorded {
                 return;
             }
         }
@@ -1336,6 +1373,146 @@ impl<'a> Walker<'a> {
             let read = kind != "attr_writer";
             let write = !matches!(kind, "attr_reader" | "attr");
             self.add_accessors(node, ctx, &name, read, write, visibility);
+        }
+    }
+
+    /// Mixins applied to a named class from outside its body:
+    /// `Const.extend(Mod)` and `Const.class_eval { extend Mod }`.
+    fn add_late_mixins(&mut self, node: Node<'_>, ctx: &Ctx) {
+        let Some(receiver) = self.field(node, "receiver").filter(|node| self.is_constant(node))
+        else {
+            return;
+        };
+        // A bare mixin call in a class body is already a declaration there.
+        let declared = ctx.scope.is_some() && ctx.owner.is_none();
+        for (statement, kind, path) in self.mixin_calls(node, None) {
+            self.late_mixins.push(MixinRecord {
+                target: Self::text(receiver).to_string(),
+                nesting: ctx.nesting.clone(),
+                kind: kind.clone(),
+                path: path.clone(),
+                hook: None,
+            });
+            if declared && statement.is_some() {
+                continue;
+            }
+            let shape = CallShape { positional: 1, keywords: vec![] };
+            self.typed_call(
+                statement.unwrap_or(node),
+                mixin_hook(&kind),
+                ReceiverKind::Const,
+                Some(path),
+                Some(shape),
+                ctx,
+            );
+        }
+    }
+
+    /// What an `included`, `extended` or `prepended` hook mixes into its
+    /// argument: `base.extend(ClassMethods)`.
+    fn hook_grants(
+        &mut self,
+        hook: &str,
+        parameters: Option<Node<'_>>,
+        body: Option<Node<'_>>,
+        scope: &str,
+        ctx: &Ctx,
+    ) {
+        let (Some(parameters), Some(body)) = (parameters, body) else { return };
+        let Some(base) =
+            self.named_children(parameters).into_iter().find(|node| node.kind == "identifier")
+        else {
+            return;
+        };
+        let base = Self::text(base);
+        let is_base = |node: Node<'_>| node.kind == "identifier" && Self::text(node) == base;
+        let self_path = format!("::{scope}");
+        let mut calls = Vec::new();
+        self.collect_calls(body, &mut calls);
+        for call in calls {
+            let Some(receiver) = self.field(call, "receiver") else { continue };
+            let singleton = receiver.kind == "call"
+                && self
+                    .field(receiver, "method")
+                    .is_some_and(|m| Self::text(m) == "singleton_class")
+                && self.field(receiver, "receiver").is_some_and(is_base);
+            if !singleton && !is_base(receiver) {
+                continue;
+            }
+            for (_, kind, path) in self.mixin_calls(call, Some(&self_path)) {
+                self.late_mixins.push(MixinRecord {
+                    target: self_path.clone(),
+                    nesting: ctx.nesting.clone(),
+                    kind: if singleton { "extend".into() } else { kind },
+                    path,
+                    hook: Some(hook.to_string()),
+                });
+            }
+        }
+    }
+
+    /// `(statement, kind, path)` for each module `node` mixes into its
+    /// receiver. `statement` is the mixin call inside a `class_eval` block, or
+    /// `None` when `node` is the mixin call itself.
+    fn mixin_calls(
+        &self,
+        node: Node<'_>,
+        self_path: Option<&str>,
+    ) -> Vec<(Option<Node<'a>>, String, String)> {
+        let Some(method) = self.field(node, "method") else { return vec![] };
+        let mut name = Self::text(method).to_string();
+        let mut args = self.arguments(node);
+        if SEND_METHODS.contains(&name.as_str()) {
+            name = args.first().and_then(|arg| self.literal(arg)).unwrap_or_default();
+            args.drain(..args.len().min(1));
+        }
+        if MIXIN_KINDS.contains(&name.as_str()) {
+            return args
+                .iter()
+                .filter_map(|arg| {
+                    let path = if self.is_constant(arg) {
+                        Some(Self::text(arg).to_string())
+                    } else if arg.kind == "self" {
+                        self_path.map(str::to_string)
+                    } else {
+                        None
+                    };
+                    path.map(|path| (None, name.clone(), path))
+                })
+                .collect();
+        }
+        let body = self.field(node, "block").and_then(|block| self.field(block, "body"));
+        let Some(body) = body.filter(|_| BLOCK_EVALS.contains(&name.as_str()) && args.is_empty())
+        else {
+            return vec![];
+        };
+        self.named_children(body)
+            .into_iter()
+            .filter(|statement| {
+                statement.kind == "call"
+                    && self.field(statement, "receiver").is_none()
+                    && self
+                        .field(statement, "method")
+                        .is_some_and(|method| MIXIN_KINDS.contains(&Self::text(method)))
+            })
+            .flat_map(|statement| {
+                self.mixin_calls(statement, self_path)
+                    .into_iter()
+                    .map(move |(_, kind, path)| (Some(statement), kind, path))
+            })
+            .collect()
+    }
+
+    /// Every call in `node`, outside nested definitions.
+    fn collect_calls(&self, node: Node<'_>, calls: &mut Vec<Node<'a>>) {
+        for child in self.named_children(node) {
+            if matches!(child.kind.as_str(), "method" | "singleton_method" | "class" | "module") {
+                continue;
+            }
+            if child.kind == "call" {
+                calls.push(child);
+            }
+            self.collect_calls(child, calls);
         }
     }
 

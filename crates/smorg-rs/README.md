@@ -271,6 +271,11 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
 - Calls Ruby makes itself are call sites: string interpolation (`to_s`), `for`
   (`each`), `when` (`===`), `x += 1` (`+`), `!=` (`==`), splats, `&:name`, and
   the `inherited`, `included`, `extended` and `prepended` hooks.
+- Mixins a hook applies to its argument (`base.extend(ClassMethods)`,
+  `base.include(Mod)`, also through `send` or a `class_eval` block) reach
+  whatever mixes the module in, as does the `ClassMethods` of an
+  `ActiveSupport::Concern`. `Const.extend(Mod)` and
+  `Const.class_eval { extend Mod }` count as mixins of `Const`.
 - Where an object leaves the model (constructed and stored or passed on, or
   the receiver of a method the model does not know), a change to its
   conversion, comparison, hashing or iteration methods is reported with
