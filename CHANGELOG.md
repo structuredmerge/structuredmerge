@@ -34,6 +34,7 @@
 - `ruby-merge` treats `# :nocov: reason` as a coverage directive, not as documentation, as SimpleCov does.
 - `smorg impact` no longer reports a change when a Ruby method only switches between `def name = expression` and the block form, or between `and`, `or`, `not` and `&&`, `||`, `!` with the same grouping. `smorg-rb impact` already did not.
 - `smorg impact` no longer reports BREAKING when a Ruby dependency stops reopening a class Ruby itself defines (`Date`, `String`, `Regexp` and the like). The methods it added there are still reported as removed.
+- `smorg impact` no longer reports that `send` may reach changed code when no method changed. A release that only bumps a version constant now reads SAFE with `--strict`.
 
 ### Security
 
