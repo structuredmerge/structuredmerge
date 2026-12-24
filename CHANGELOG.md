@@ -26,6 +26,7 @@
 - `smorg impact` no longer treats `include`, `extend`, `prepend` and `class_eval` on a class as calls that might run its conversion methods.
 - `smorg impact` counts the top-level code of a file as reached only when that file declares something the consumer reaches. It was listed as reached whenever any file was.
 - `smorg impact` no longer reports a change when a Ruby or TypeScript string only switches between single and double quotes. `smorg-rb impact` already did not.
+- `ruby-merge` treats `# :nocov: reason` as a coverage directive, not as documentation, as SimpleCov does.
 
 ### Security
 

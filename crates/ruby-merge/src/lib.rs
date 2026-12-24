@@ -139,7 +139,7 @@ fn doc_comment_content(raw: &str) -> bool {
     if content.is_empty() {
         return false;
     }
-    if regex_lite::Regex::new(r"^(?::nocov:|[\w-]+:(?:freeze|unfreeze))$")
+    if regex_lite::Regex::new(r"^(?::nocov:(?:\s.*)?|[\w-]+:(?:freeze|unfreeze))$")
         .expect("directive regex")
         .is_match(&content)
     {

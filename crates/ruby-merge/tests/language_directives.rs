@@ -25,6 +25,21 @@ end\n";
 }
 
 #[test]
+fn a_coverage_comment_may_carry_a_reason() {
+    let source = "# :nocov: only runs on JRuby\n\
+# :nocov:ish is prose\n\
+class Example\n\
+end\n";
+    let analysis = parse_ruby(source, RubyDialect::Ruby).analysis.unwrap();
+    let surfaces = ruby_discovered_surfaces(&analysis);
+
+    assert_eq!(surfaces.len(), 1);
+    let entries = surfaces[0].metadata["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["raw"], "# :nocov:ish is prose");
+}
+
+#[test]
 fn generic_freeze_tokens_still_apply_to_ruby_hash_comments() {
     let lines = ["# ast-merge:freeze", "VALUE = 1", "# ast-merge:unfreeze"]
         .into_iter()
