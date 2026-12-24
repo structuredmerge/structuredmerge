@@ -342,6 +342,8 @@ const CORE_CONSTANTS: &[&str] = &[
     "Warning",
 ];
 
+/// How many of the consumer's ways into one hidden reach a note names.
+const REACH_SHOWN: usize = 3;
 /// Dynamic escapes that dispatch a callable by name, or fetch one to call.
 const SEND_KINDS: &[&str] = &[
     "send",
@@ -1820,6 +1822,8 @@ struct State {
     callers: HashMap<String, BTreeSet<String>>,
     unknown_calls: BTreeMap<String, Vec<CallSite>>,
     suspects: BTreeMap<String, String>,
+    /// Each hidden reach noted, with the consumer's ways into it.
+    reach: Vec<(String, Vec<String>)>,
     /// Calls behind each (callee, caller) edge, from both versions.
     edge_calls: HashMap<(String, String), Vec<CallSite>>,
     /// (target, alias) edges.
@@ -1973,10 +1977,42 @@ impl State {
         if was != now || changed {
             return Some(hook);
         }
-        if let Some(reason) = self.suspects.get(&hook).cloned() {
-            self.note(format!("{hook} may reach changed code: {reason}"), "hidden_reach");
-        }
+        self.note_reach(&hook);
         None
+    }
+
+    /// Note that `id`, which the consumer calls, may reach changed code
+    /// through something the model cannot follow. One note for each such
+    /// thing, however many of the consumer's calls lead to it.
+    fn note_reach(&mut self, id: &str) {
+        let Some(suspect) = self.suspects.get(id) else { return };
+        let root = suspect.split(" (via ").next().unwrap_or(suspect);
+        let key = format!("\0{root}");
+        self.note(key.clone(), "hidden_reach");
+        let at = self.reach.iter().position(|(known, _)| known == &key).unwrap_or_else(|| {
+            self.reach.push((key, vec![]));
+            self.reach.len() - 1
+        });
+        if !self.reach[at].1.iter().any(|entry| entry == id) {
+            self.reach[at].1.push(id.to_string());
+        }
+    }
+
+    fn fold_reach(&mut self) {
+        for (key, entries) in std::mem::take(&mut self.reach) {
+            let mut through =
+                entries.iter().take(REACH_SHOWN).cloned().collect::<Vec<_>>().join(", ");
+            if entries.len() > REACH_SHOWN {
+                through.push_str(&format!(" and {} more", entries.len() - REACH_SHOWN));
+            }
+            let message = format!("{} may reach changed code: called through {through}", &key[1..]);
+            if let Some(at) = self.uncertainties.iter().position(|known| known == &key) {
+                self.uncertainties[at] = message.clone();
+            }
+            if let Some(check) = self.checks.remove(&key) {
+                self.checks.insert(message, check);
+            }
+        }
     }
 
     fn note(&mut self, message: String, check: &'static str) {
@@ -2243,7 +2279,7 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
             Some((
                 owner.clone(),
                 format!(
-                    "calls `{}` on an unresolved receiver at {}:{}",
+                    "a call to `{}` on an unresolved receiver at {}:{}",
                     call.name, call.file, call.line
                 ),
             ))
@@ -2425,9 +2461,7 @@ fn match_redirect(
             matched_by: "dispatch".into(),
         }),
         None => {
-            if let Some(reason) = state.suspects.get(id).cloned() {
-                state.note(format!("{id} may reach changed code: {reason}"), "hidden_reach");
-            }
+            state.note_reach(id);
         }
     }
 }
@@ -2695,8 +2729,8 @@ fn match_call(call: &CallSite, old: &World, new: &World, state: &mut State) -> b
                     matched_by: resolution.matched_by.to_string(),
                 });
             }
-        } else if let Some(reason) = state.suspects.get(id).cloned() {
-            state.note(format!("{id} may reach changed code: {reason}"), "hidden_reach");
+        } else {
+            state.note_reach(id);
         }
         return false;
     }
@@ -3171,6 +3205,7 @@ pub fn analyze_impact(
         match_consumer_calls(consumer, &old, &new, &mut state);
         check_consumer_escapes(consumer, &old, &new, &mut state);
     }
+    state.fold_reach();
     for message in std::mem::take(&mut state.uncertainties) {
         if !uncertainties.contains(&message) {
             uncertainties.push(message);

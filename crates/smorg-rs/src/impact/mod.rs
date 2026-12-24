@@ -654,6 +654,23 @@ mod tests {
         assert!(String::from_utf8(stdout).unwrap().starts_with("Usage: smorg impact"));
     }
 
+    #[cfg(feature = "prism")]
+    #[test]
+    fn one_hidden_reach_is_one_note_however_many_calls_lead_to_it() {
+        let report = analyze(
+            "ruby",
+            "module Dep\n  def self.run(name) = send(name)\n  def self.a = 1\n  def self.one = run(:a)\n  def self.two = run(:a)\n  def self.three = run(:a)\n  def self.four = run(:a)\nend\n",
+            "module Dep\n  def self.run(name) = send(name)\n  def self.a = 2\n  def self.one = run(:a)\n  def self.two = run(:a)\n  def self.three = run(:a)\n  def self.four = run(:a)\nend\n",
+            "Dep.one\nDep.two\nDep.three\nDep.four\n",
+        );
+        assert_eq!(
+            report.uncertainties,
+            [
+                "dynamic dispatch (send) at dep.rb:2 may reach changed code: called through Dep.one, Dep.two, Dep.three and 1 more"
+            ]
+        );
+    }
+
     #[test]
     fn unchanged_dependency_is_safe() {
         let dep = "module Dep\n  def self.foo(m) = send(m)\nend\n";

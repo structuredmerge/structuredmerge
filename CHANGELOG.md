@@ -22,6 +22,7 @@
 - Move the `structuredmerge-core` implementation status notes from its README to `crates/structuredmerge-core/STATUS.md`.
 - `kettle-rusty` no longer renders "Compatible with Rust unknown." for a manifest without `rust-version`.
 - `smorg impact` reports calls on receivers of unknown type to operators and conversions (`==`, `<<`, `[]`, `to_s` and the like) as one unchecked finding, not one per name.
+- `smorg impact` reports each thing it cannot follow in a dependency once, naming up to three of the consumer's calls that lead to it, where it used to repeat the note for every such call. The note now starts with the dispatch site: `dynamic dispatch (send) at lib/dep.rb:2 may reach changed code: called through Dep.one, Dep.two`.
 
 ### Deprecated
 
