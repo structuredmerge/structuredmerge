@@ -144,6 +144,61 @@ fn mark(fingerprint: &str, visibility: Visibility) -> String {
 }
 
 /// Extract scopes, symbols, call sites and dynamic escapes from Ruby source.
+/// `"#{__dir__}/lib/version.rb"` names a file beside this one, as
+/// `require_relative` does. Returns the path after `__dir__/`.
+fn anchored(node: &Node<'_>) -> Option<String> {
+    let parts: Vec<Node<'_>> = node.as_interpolated_string_node()?.parts().iter().collect();
+    let (first, rest) = parts.split_first().filter(|(_, rest)| !rest.is_empty())?;
+    let body: Vec<Node<'_>> =
+        first.as_embedded_statements_node()?.statements()?.body().iter().collect();
+    let [only] = body.as_slice() else { return None };
+    let dir = only.as_call_node()?;
+    if dir.name().as_slice() != b"__dir__" || dir.receiver().is_some() || dir.arguments().is_some()
+    {
+        return None;
+    }
+    let mut path = String::new();
+    for part in rest {
+        path.push_str(&String::from_utf8_lossy(part.as_string_node()?.unescaped()));
+    }
+    path.strip_prefix('/').map(str::to_string)
+}
+
+/// The global variables a file reads and assigns, each list sorted.
+fn globals(root: &Node<'_>) -> (Vec<String>, Vec<String>) {
+    let (mut reads, mut writes) = (BTreeSet::new(), BTreeSet::new());
+    let mut queue = vec![children(root)];
+    while let Some(nodes) = queue.pop() {
+        for node in nodes {
+            let kind = kind(&node);
+            if kind.starts_with("GlobalVariable") {
+                // The node starts with the name: `$name`, `$-w` or `$!`.
+                let source = text(&node);
+                let mut end = source
+                    .char_indices()
+                    .skip(1)
+                    .find(|(_, c)| !(c.is_alphanumeric() || *c == '_'))
+                    .map_or(source.len(), |(at, _)| at);
+                if end == 1 {
+                    let lead = source.chars().nth(1);
+                    end += lead.map_or(0, char::len_utf8);
+                    if lead == Some('-') {
+                        end += source[end..].chars().next().map_or(0, char::len_utf8);
+                    }
+                }
+                let name = source[..end].to_string();
+                if kind == "GlobalVariableReadNode" {
+                    reads.insert(name)
+                } else {
+                    writes.insert(name)
+                };
+            }
+            queue.push(children(&node));
+        }
+    }
+    (reads.into_iter().collect(), writes.into_iter().collect())
+}
+
 pub fn extract_symbol_facts(source: &str, file: &str) -> FileFacts {
     crate::ensure_backend_registered();
     let mut facts =
@@ -166,6 +221,7 @@ pub fn extract_symbol_facts(source: &str, file: &str) -> FileFacts {
         .any(|line| frozen_string_comment(line.trim_start()));
     let mut ctx = Ctx::default();
     walker.visit(&root, &mut ctx);
+    (facts.global_reads, facts.global_writes) = globals(&root);
     let residue = walker.residue(Some(program.statements().as_node()));
     let first = residue.iter().find_map(|item| match item {
         Residue::Statement(node) => Some(Walker::line(node)),
@@ -2489,8 +2545,15 @@ impl<'s> Walker<'s> {
             self.note_loader(receiver);
         }
         let path = args.last().filter(|path| path.as_string_node().is_some()).and_then(literal);
+        let beside = args
+            .first()
+            .filter(|_| args.len() == 1 || (method == "load" && args.len() == 2))
+            .and_then(anchored);
         match method {
             "require" | "require_relative" | "load" if bare || named("Kernel") => match path {
+                _ if beside.is_some() => {
+                    self.requires.extend(beside.map(|path| RequireRecord { path, relative: true }));
+                }
                 Some(path) if method != "load" && args.len() == 1 => {
                     self.requires
                         .push(RequireRecord { path, relative: method == "require_relative" });
@@ -2707,11 +2770,11 @@ mod tests {
     #[test]
     fn records_what_a_file_loads_and_what_it_loads_by_a_computed_name() {
         let facts = extract(
-            "require \"a/b\"\nrequire_relative \"c\"\nKernel.require \"d\"\nrequire name\nload \"e.rb\"\nBundler.require(:default)\nmodule Dep\n  autoload :One, \"dep/one\"\n  Other.autoload(\"Two\", \"dep/two\")\n  autoload name, \"dep/x\"\n  loader = Zeitwerk::Loader.for_gem\n  const_get(:Fixed)\n  const_get(name)\nend\nautoload :Top, \"top\"\n",
+            "require \"a/b\"\nrequire_relative \"c\"\nKernel.require \"d\"\nrequire name\nload \"e.rb\"\nBundler.require(:default)\nmodule Dep\n  autoload :One, \"dep/one\"\n  Other.autoload(\"Two\", \"dep/two\")\n  autoload name, \"dep/x\"\n  loader = Zeitwerk::Loader.for_gem\n  const_get(:Fixed)\n  const_get(name)\nend\nautoload :Top, \"top\"\nKernel.load(\"#{__dir__}/lib/v.rb\", mod)\nrequire \"#{__dir__}/#{name}\"\n",
         );
         let requires: Vec<(&str, bool)> =
             facts.requires.iter().map(|record| (record.path.as_str(), record.relative)).collect();
-        assert_eq!(requires, [("a/b", false), ("c", true), ("d", false)]);
+        assert_eq!(requires, [("a/b", false), ("c", true), ("d", false), ("lib/v.rb", true)]);
         let autoloads: Vec<(&str, &str)> = facts
             .autoloads
             .iter()
@@ -2726,9 +2789,19 @@ mod tests {
                 "Bundler.require at x.rb:6",
                 "autoload at x.rb:10",
                 "Zeitwerk at x.rb:11",
-                "const_get at x.rb:13"
+                "const_get at x.rb:13",
+                "require at x.rb:17"
             ]
         );
+    }
+
+    #[test]
+    fn records_the_global_variables_a_file_reads_and_assigns() {
+        let facts = extract(
+            "$seen = 1\n$count += 1\n$memo ||= {}\n$first, rest = list\nputs $stderr, $seen, $-w, $!\nalias $new $old\n",
+        );
+        assert_eq!(facts.global_writes, ["$count", "$first", "$memo", "$seen"]);
+        assert_eq!(facts.global_reads, ["$!", "$-w", "$new", "$old", "$seen", "$stderr"]);
     }
 
     #[test]

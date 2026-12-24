@@ -558,6 +558,64 @@ mod tests {
         format!("$dep_extra = {n}\nmodule Dep\n  module Extra\n  end\nend\n")
     }
 
+    #[cfg(feature = "prism")]
+    fn untouched_report(consumer: &str) -> serde_json::Value {
+        let dep = |n: u8| {
+            let needs = if n > 1 { "require \"set\"\n" } else { "" };
+            format!(
+                "{needs}$dep_loaded = {n}\nmodule Dep\n  class Widget\n    def size = {n}\n  end\nend\n"
+            )
+        };
+        let uses = "def measure(thing)\n  thing.size\nend\nmeasure([]).send(name)\n";
+        let consumer = format!("{consumer}{uses}");
+        let scratch = Scratch::new(&[
+            ("before/dep.rb", &dep(1)),
+            ("after/dep.rb", &dep(2)),
+            ("consumer/app.rb", &consumer),
+        ]);
+        let (_status, stdout, stderr) = scratch.run(&["--json"]);
+        assert_eq!(stderr, ruby_note());
+        serde_json::from_str(&stdout).unwrap()
+    }
+
+    // The fallback parser does not read computed loads or globals.
+    #[cfg(feature = "prism")]
+    #[test]
+    fn a_dependency_the_consumer_neither_requires_nor_names_is_ruled_out() {
+        let report = untouched_report("");
+        assert_eq!(report["strict_verdict"], "SAFE");
+        let mut ruled: Vec<(&str, &str)> = report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| {
+                finding["message"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("; the consumer neither requires nor names this dependency")
+            })
+            .map(|finding| (finding["level"].as_str().unwrap(), finding["check"].as_str().unwrap()))
+            .collect();
+        ruled.sort_unstable();
+        assert_eq!(
+            ruled,
+            [
+                ("ruled_out", "dynamic_dispatch"),
+                ("ruled_out", "load_time_unreached"),
+                ("ruled_out", "requires_changed"),
+                ("ruled_out", "unresolved_receiver")
+            ]
+        );
+    }
+
+    #[cfg(feature = "prism")]
+    #[test]
+    fn a_consumer_that_may_load_or_name_the_dependency_keeps_the_doubt() {
+        for contact in ["Bundler.require\n", "require name\n", "Dep::Widget\n", "$dep_loaded\n"] {
+            assert_eq!(untouched_report(contact)["strict_verdict"], "UNKNOWN", "{contact}");
+        }
+    }
+
     #[test]
     fn a_required_file_loads_the_files_it_requires() {
         let inner = |n: u8| {

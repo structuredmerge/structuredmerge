@@ -284,6 +284,16 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
   computed `require`, `load` or `autoload`, Zeitwerk, or `const_get` of a
   computed name beside an `autoload`. An eager loader run from outside, such
   as `Zeitwerk::Loader.eager_load_all`, is only seen through those.
+- A dependency the consumer neither requires nor names can only reach it
+  through another library, and what other libraries do with a dependency is
+  not checked. Its load-time changes, changed requires, and name matches on
+  untyped receivers are then ruled out, each with `the consumer neither
+  requires nor names this dependency`. The doubt stays when the consumer calls
+  `Bundler.require` or loads by a computed name, reads a global the dependency
+  assigns, or when the dependency changed something at top level, in a class
+  Ruby defines, or in a class the consumer declares. A path anchored at
+  `__dir__` (`load "#{__dir__}/lib/version.rb"`) is read as a file beside the
+  one that loads it, not as a computed name.
 - A method, class or constant declared inside a conditional (`if RUBY_VERSION >= "3.4"`)
   is a declaration like any other. Only the condition, the other statements
   in its branches, and which branch declares what count as load-time code.
