@@ -312,10 +312,11 @@ mod tests {
             "ruby" => [ruby_merge::impact::extract_symbol_facts(source, file)],
             _ => [typescript_merge::impact::extract_symbol_facts(source, file, language == "tsx")],
         };
+        // The names matter: a consumer `require "dep"` loads `dep.rb`.
         analyze_impact(
-            &facts(before, "before"),
-            &facts(after, "after"),
-            &facts(consumer, "consumer"),
+            &facts(before, "dep.rb"),
+            &facts(after, "dep.rb"),
+            &facts(consumer, "consumer.rb"),
         )
     }
 
@@ -344,6 +345,16 @@ mod tests {
             let expected_kinds: Option<Vec<&str>> = case["expected_kinds"]
                 .as_array()
                 .map(|kinds| kinds.iter().filter_map(|kind| kind.as_str()).collect());
+            let expected_unchecked: Option<Vec<&str>> = case["expected_unchecked"]
+                .as_array()
+                .map(|checks| checks.iter().filter_map(|check| check.as_str()).collect());
+            let mut unchecked_checks: Vec<&str> = report
+                .findings
+                .iter()
+                .filter(|finding| finding.level == Level::Unchecked)
+                .map(|finding| finding.check.as_str())
+                .collect();
+            unchecked_checks.sort_unstable();
             let coverage =
                 if report.uncertainties.is_empty() { "complete_within_model" } else { "partial" };
             // The contract is the strict verdict: UNKNOWN whenever anything could not be checked.
@@ -365,6 +376,7 @@ mod tests {
                     .as_u64()
                     .is_some_and(|n| n as usize != report.affected_calls.len())
                 || expected_kinds.is_some_and(|expected| expected != kinds(&report))
+                || expected_unchecked.is_some_and(|expected| expected != unchecked_checks)
                 || report.coverage != coverage
             {
                 failures.push(format!(
@@ -377,6 +389,33 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{} of {} failed: {failures:#?}", failures.len(), cases.len());
+    }
+
+    #[test]
+    fn a_required_file_loads_the_files_it_requires() {
+        let inner = |n: u8| {
+            format!("module Dep\n  class Inner\n    LIST = []\n    LIST << {n}\n  end\nend\n")
+        };
+        let scratch = Scratch::new(&[
+            ("before/dep.rb", "require \"dep/outer\"\n"),
+            ("before/dep/outer.rb", "require_relative \"inner\"\n"),
+            ("before/dep/inner.rb", &inner(1)),
+            ("after/dep.rb", "require \"dep/outer\"\n"),
+            ("after/dep/outer.rb", "require_relative \"inner\"\n"),
+            ("after/dep/inner.rb", &inner(2)),
+            ("consumer/app.rb", "require \"dep\"\n"),
+        ]);
+        let (status, stdout, stderr) = scratch.run(&["--json"]);
+        assert_eq!((status, stderr.as_str()), (0, ""));
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        let checks: Vec<&str> = report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| finding["level"] == "unchecked")
+            .filter_map(|finding| finding["check"].as_str())
+            .collect();
+        assert_eq!(checks, ["load_time_required"]);
     }
 
     #[test]

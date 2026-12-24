@@ -9,8 +9,8 @@
 
 use ast_merge::impact::{
     ArgType, CallShape, CallSite, CallableSignature, ChainRoot, Dispatch, DynamicEscape, FileFacts,
-    IvarRecord, MAIN_SCOPE, MixinRecord, PROTECTED_MARK, ReceiverChain, ReceiverKind, ReturnRecord,
-    ScopeRecord, SymbolRecord,
+    IvarRecord, MAIN_SCOPE, MixinRecord, PROTECTED_MARK, ReceiverChain, ReceiverKind,
+    RequireRecord, ReturnRecord, ScopeRecord, SymbolRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tree_haver::{
@@ -275,6 +275,7 @@ struct Walker<'a> {
     /// memoizes it.
     returns: Vec<(ReturnRecord, Option<IvarKey>)>,
     ivar_writes: Vec<IvarRecord>,
+    requires: Vec<RequireRecord>,
 }
 
 impl<'a> Walker<'a> {
@@ -301,6 +302,7 @@ impl<'a> Walker<'a> {
             late_mixins: Vec::new(),
             returns: Vec::new(),
             ivar_writes: Vec::new(),
+            requires: Vec::new(),
         }
     }
 
@@ -343,6 +345,7 @@ impl<'a> Walker<'a> {
             .map(|(record, _)| record)
             .collect();
         facts.ivars = self.ivar_writes;
+        facts.requires = self.requires;
         facts.calls = self.calls;
         facts.dynamic_escapes = self.escapes;
     }
@@ -2294,6 +2297,16 @@ impl<'a> Walker<'a> {
         let mut args = self.arguments(node);
         let mut dynamic = None;
         let first_literal = args.first().and_then(|arg| self.literal(arg));
+        // Only a literal path is followed: `require "a/#{name}"` names no file.
+        if receiver.is_none()
+            && matches!(method, "require" | "require_relative")
+            && let [only] = args.as_slice()
+            && only.kind == "string"
+            && let Some(path) = &first_literal
+        {
+            self.requires
+                .push(RequireRecord { path: path.clone(), relative: method == "require_relative" });
+        }
         if method == "const_get"
             && args.len() == 1
             && let Some(owner) = receiver.filter(|r| self.is_constant(r))
