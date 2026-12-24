@@ -1345,6 +1345,26 @@ pub fn current_backend_id() -> Option<String> {
     CURRENT_BACKEND_ID.with(|current| current.borrow().clone())
 }
 
+/// Environment variable that names the backend to use when no `with_backend`
+/// block is active, as in the Ruby `tree_haver`.
+pub const BACKEND_ENV: &str = "TREE_HAVER_BACKEND";
+
+/// The backend the caller asked for: the one of the enclosing `with_backend`
+/// block, or else the registered backend named by `TREE_HAVER_BACKEND`. An
+/// empty value, `auto` or an id that is not registered asks for nothing, so
+/// selection falls through to the caller's ordered preference.
+pub fn requested_backend_id() -> Option<String> {
+    current_backend_id().or_else(|| backend_id_named(std::env::var(BACKEND_ENV).ok().as_deref()))
+}
+
+fn backend_id_named(value: Option<&str>) -> Option<String> {
+    let id = value?.trim();
+    if id.is_empty() || id.eq_ignore_ascii_case("auto") {
+        return None;
+    }
+    backend_reference(id).map(|backend| backend.id)
+}
+
 pub fn with_backend<T>(backend_id: &str, f: impl FnOnce() -> T) -> Result<T, String> {
     let backend = backend_reference(backend_id)
         .ok_or_else(|| format!("Unknown tree-haver backend {backend_id}."))?;
@@ -1875,6 +1895,14 @@ pub fn process_with_language_pack(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_environment_value_names_a_registered_backend_or_nothing() {
+        assert_eq!(backend_id_named(Some(" pest ")).as_deref(), Some("pest"));
+        for nothing in [None, Some(""), Some("  "), Some("auto"), Some("AUTO"), Some("no-such")] {
+            assert_eq!(backend_id_named(nothing), None, "{nothing:?}");
+        }
+    }
 
     #[test]
     fn parses_valid_json_with_language_pack() {

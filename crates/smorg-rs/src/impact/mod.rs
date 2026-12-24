@@ -155,7 +155,8 @@ const FALLBACK_RUBY_BACKEND: &str = "kreuzberg-language-pack";
 const FALLBACK_RUBY_NOTE: &str = "smorg impact: Ruby was read with the tree-sitter fallback, not Prism; the analysis is best-effort";
 
 /// The backend that reads Ruby for this run, chosen by TreeHaver's parser
-/// service: the backend selected with `tree_haver::with_backend`, or else the
+/// service: the backend selected with `tree_haver::with_backend` or named by
+/// `TREE_HAVER_BACKEND`, or else the
 /// first of `RUBY_BACKENDS` that is registered and loads. One backend reads
 /// every file of a run, because fingerprints from different backends do not
 /// compare.
@@ -172,11 +173,13 @@ fn select_ruby_backend() -> Option<String> {
         },
     };
 
-    let requested =
-        tree_haver::current_backend_id().filter(|id| RUBY_BACKENDS.contains(&id.as_str()));
     let registry = ParserRegistry::default();
+    // Prism registers its backend id on construction, so it comes first: an
+    // id that is not registered cannot be requested.
     #[cfg(feature = "prism")]
     registry.register(std::sync::Arc::new(prism_merge::PrismProvider::new())).ok()?;
+    let requested =
+        tree_haver::requested_backend_id().filter(|id| RUBY_BACKENDS.contains(&id.as_str()));
     // Selection probes every candidate. With Prism built in, the fallback may
     // only answer from a grammar already on this machine, unless it was asked
     // for by name: ranking it must not download a grammar nobody will use.

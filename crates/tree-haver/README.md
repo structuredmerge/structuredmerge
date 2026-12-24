@@ -77,6 +77,19 @@ assert!(with_backend("no-such-backend", || ()).is_err());
 assert_eq!(current_backend_id(), None);
 ```
 
+Outside a `with_backend` block, the `TREE_HAVER_BACKEND` environment variable
+names the backend, as in the Ruby `tree_haver`. `requested_backend_id` returns
+the block's backend, or else the one the variable names. An empty value, `auto`
+or an id that is not registered asks for nothing, and selection falls through
+to the caller's ordered preference.
+
+```rust
+use tree_haver::{requested_backend_id, with_backend};
+
+let seen = with_backend("pest", || requested_backend_id()).unwrap();
+assert_eq!(seen.as_deref(), Some("pest"));
+```
+
 ## 🔧 Basic Usage
 
 Parse a source into the normalized tree:
