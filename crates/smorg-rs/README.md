@@ -297,6 +297,9 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
   `initialize`, `require` and the like). A path anchored at
   `__dir__` (`load "#{__dir__}/lib/version.rb"`) is read as a file beside the
   one that loads it, not as a computed name.
+- A `method_missing` answers names no method has, and a `respond_to_missing?`
+  answers for them. When one changed, was added or was removed, calls on
+  receivers of unknown type stay unchecked, as one finding.
 - A method, class or constant declared inside a conditional (`if RUBY_VERSION >= "3.4"`)
   is a declaration like any other. Only the condition, the other statements
   in its branches, and which branch declares what count as load-time code.
