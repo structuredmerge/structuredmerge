@@ -77,17 +77,6 @@ assert!(with_backend("no-such-backend", || ()).is_err());
 assert_eq!(current_backend_id(), None);
 ```
 
-When more than one backend can do a job, name them best first and take the
-first that is registered. A provider that is not built in never registers, so
-it is passed over:
-
-```rust
-use tree_haver::preferred_backend;
-
-let backend = preferred_backend(&["not-built-in", "kreuzberg-language-pack"]).unwrap();
-assert_eq!(backend.id, "kreuzberg-language-pack");
-```
-
 ## 🔧 Basic Usage
 
 Parse a source into the normalized tree:

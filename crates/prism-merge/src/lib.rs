@@ -5,6 +5,9 @@ use tree_haver::{BackendReference, register_backend};
 
 pub mod impact;
 mod prism_tree;
+mod provider;
+
+pub use provider::PrismProvider;
 
 pub const PACKAGE_NAME: &str = "prism-merge";
 pub const BACKEND_ID: &str = "prism";

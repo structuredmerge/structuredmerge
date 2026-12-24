@@ -166,514 +166,514 @@ pub(crate) fn kind(node: &Node<'_>) -> &'static str {
     }
 }
 
-/// The node's direct children, in field order.
-pub(crate) fn children<'pr>(node: &Node<'pr>) -> Vec<Node<'pr>> {
+/// The node's direct children with the field each sits in, in field order.
+pub(crate) fn fields<'pr>(node: &Node<'pr>) -> Vec<(&'static str, Node<'pr>)> {
     let mut out = Vec::new();
     match node {
         Node::AliasGlobalVariableNode { .. } => {
             if let Some(n) = node.as_alias_global_variable_node() {
-                out.push(n.new_name());
-                out.push(n.old_name());
+                out.push(("new_name", n.new_name()));
+                out.push(("old_name", n.old_name()));
             }
         }
         Node::AliasMethodNode { .. } => {
             if let Some(n) = node.as_alias_method_node() {
-                out.push(n.new_name());
-                out.push(n.old_name());
+                out.push(("new_name", n.new_name()));
+                out.push(("old_name", n.old_name()));
             }
         }
         Node::AlternationPatternNode { .. } => {
             if let Some(n) = node.as_alternation_pattern_node() {
-                out.push(n.left());
-                out.push(n.right());
+                out.push(("left", n.left()));
+                out.push(("right", n.right()));
             }
         }
         Node::AndNode { .. } => {
             if let Some(n) = node.as_and_node() {
-                out.push(n.left());
-                out.push(n.right());
+                out.push(("left", n.left()));
+                out.push(("right", n.right()));
             }
         }
         Node::ArgumentsNode { .. } => {
             if let Some(n) = node.as_arguments_node() {
-                out.extend(n.arguments().iter());
+                out.extend(n.arguments().iter().map(|c| ("arguments", c)));
             }
         }
         Node::ArrayNode { .. } => {
             if let Some(n) = node.as_array_node() {
-                out.extend(n.elements().iter());
+                out.extend(n.elements().iter().map(|c| ("elements", c)));
             }
         }
         Node::ArrayPatternNode { .. } => {
             if let Some(n) = node.as_array_pattern_node() {
-                out.extend(n.constant());
-                out.extend(n.requireds().iter());
-                out.extend(n.rest());
-                out.extend(n.posts().iter());
+                out.extend(n.constant().map(|c| ("constant", c)));
+                out.extend(n.requireds().iter().map(|c| ("requireds", c)));
+                out.extend(n.rest().map(|c| ("rest", c)));
+                out.extend(n.posts().iter().map(|c| ("posts", c)));
             }
         }
         Node::AssocNode { .. } => {
             if let Some(n) = node.as_assoc_node() {
-                out.push(n.key());
-                out.push(n.value());
+                out.push(("key", n.key()));
+                out.push(("value", n.value()));
             }
         }
         Node::AssocSplatNode { .. } => {
             if let Some(n) = node.as_assoc_splat_node() {
-                out.extend(n.value());
+                out.extend(n.value().map(|c| ("value", c)));
             }
         }
         Node::BackReferenceReadNode { .. } => {}
         Node::BeginNode { .. } => {
             if let Some(n) = node.as_begin_node() {
-                out.extend(n.statements().map(|c| c.as_node()));
-                out.extend(n.rescue_clause().map(|c| c.as_node()));
-                out.extend(n.else_clause().map(|c| c.as_node()));
-                out.extend(n.ensure_clause().map(|c| c.as_node()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
+                out.extend(n.rescue_clause().map(|c| ("rescue_clause", c.as_node())));
+                out.extend(n.else_clause().map(|c| ("else_clause", c.as_node())));
+                out.extend(n.ensure_clause().map(|c| ("ensure_clause", c.as_node())));
             }
         }
         Node::BlockArgumentNode { .. } => {
             if let Some(n) = node.as_block_argument_node() {
-                out.extend(n.expression());
+                out.extend(n.expression().map(|c| ("expression", c)));
             }
         }
         Node::BlockLocalVariableNode { .. } => {}
         Node::BlockNode { .. } => {
             if let Some(n) = node.as_block_node() {
-                out.extend(n.parameters());
-                out.extend(n.body());
+                out.extend(n.parameters().map(|c| ("parameters", c)));
+                out.extend(n.body().map(|c| ("body", c)));
             }
         }
         Node::BlockParameterNode { .. } => {}
         Node::BlockParametersNode { .. } => {
             if let Some(n) = node.as_block_parameters_node() {
-                out.extend(n.parameters().map(|c| c.as_node()));
-                out.extend(n.locals().iter());
+                out.extend(n.parameters().map(|c| ("parameters", c.as_node())));
+                out.extend(n.locals().iter().map(|c| ("locals", c)));
             }
         }
         Node::BreakNode { .. } => {
             if let Some(n) = node.as_break_node() {
-                out.extend(n.arguments().map(|c| c.as_node()));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
             }
         }
         Node::CallAndWriteNode { .. } => {
             if let Some(n) = node.as_call_and_write_node() {
-                out.extend(n.receiver());
-                out.push(n.value());
+                out.extend(n.receiver().map(|c| ("receiver", c)));
+                out.push(("value", n.value()));
             }
         }
         Node::CallNode { .. } => {
             if let Some(n) = node.as_call_node() {
-                out.extend(n.receiver());
-                out.extend(n.arguments().map(|c| c.as_node()));
-                out.extend(n.block());
+                out.extend(n.receiver().map(|c| ("receiver", c)));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
+                out.extend(n.block().map(|c| ("block", c)));
             }
         }
         Node::CallOperatorWriteNode { .. } => {
             if let Some(n) = node.as_call_operator_write_node() {
-                out.extend(n.receiver());
-                out.push(n.value());
+                out.extend(n.receiver().map(|c| ("receiver", c)));
+                out.push(("value", n.value()));
             }
         }
         Node::CallOrWriteNode { .. } => {
             if let Some(n) = node.as_call_or_write_node() {
-                out.extend(n.receiver());
-                out.push(n.value());
+                out.extend(n.receiver().map(|c| ("receiver", c)));
+                out.push(("value", n.value()));
             }
         }
         Node::CallTargetNode { .. } => {
             if let Some(n) = node.as_call_target_node() {
-                out.push(n.receiver());
+                out.push(("receiver", n.receiver()));
             }
         }
         Node::CapturePatternNode { .. } => {
             if let Some(n) = node.as_capture_pattern_node() {
-                out.push(n.value());
-                out.push(n.target().as_node());
+                out.push(("value", n.value()));
+                out.push(("target", n.target().as_node()));
             }
         }
         Node::CaseMatchNode { .. } => {
             if let Some(n) = node.as_case_match_node() {
-                out.extend(n.predicate());
-                out.extend(n.conditions().iter());
-                out.extend(n.else_clause().map(|c| c.as_node()));
+                out.extend(n.predicate().map(|c| ("predicate", c)));
+                out.extend(n.conditions().iter().map(|c| ("conditions", c)));
+                out.extend(n.else_clause().map(|c| ("else_clause", c.as_node())));
             }
         }
         Node::CaseNode { .. } => {
             if let Some(n) = node.as_case_node() {
-                out.extend(n.predicate());
-                out.extend(n.conditions().iter());
-                out.extend(n.else_clause().map(|c| c.as_node()));
+                out.extend(n.predicate().map(|c| ("predicate", c)));
+                out.extend(n.conditions().iter().map(|c| ("conditions", c)));
+                out.extend(n.else_clause().map(|c| ("else_clause", c.as_node())));
             }
         }
         Node::ClassNode { .. } => {
             if let Some(n) = node.as_class_node() {
-                out.push(n.constant_path());
-                out.extend(n.superclass());
-                out.extend(n.body());
+                out.push(("constant_path", n.constant_path()));
+                out.extend(n.superclass().map(|c| ("superclass", c)));
+                out.extend(n.body().map(|c| ("body", c)));
             }
         }
         Node::ClassVariableAndWriteNode { .. } => {
             if let Some(n) = node.as_class_variable_and_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ClassVariableOperatorWriteNode { .. } => {
             if let Some(n) = node.as_class_variable_operator_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ClassVariableOrWriteNode { .. } => {
             if let Some(n) = node.as_class_variable_or_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ClassVariableReadNode { .. } => {}
         Node::ClassVariableTargetNode { .. } => {}
         Node::ClassVariableWriteNode { .. } => {
             if let Some(n) = node.as_class_variable_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ConstantAndWriteNode { .. } => {
             if let Some(n) = node.as_constant_and_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ConstantOperatorWriteNode { .. } => {
             if let Some(n) = node.as_constant_operator_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ConstantOrWriteNode { .. } => {
             if let Some(n) = node.as_constant_or_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ConstantPathAndWriteNode { .. } => {
             if let Some(n) = node.as_constant_path_and_write_node() {
-                out.push(n.target().as_node());
-                out.push(n.value());
+                out.push(("target", n.target().as_node()));
+                out.push(("value", n.value()));
             }
         }
         Node::ConstantPathNode { .. } => {
             if let Some(n) = node.as_constant_path_node() {
-                out.extend(n.parent());
+                out.extend(n.parent().map(|c| ("parent", c)));
             }
         }
         Node::ConstantPathOperatorWriteNode { .. } => {
             if let Some(n) = node.as_constant_path_operator_write_node() {
-                out.push(n.target().as_node());
-                out.push(n.value());
+                out.push(("target", n.target().as_node()));
+                out.push(("value", n.value()));
             }
         }
         Node::ConstantPathOrWriteNode { .. } => {
             if let Some(n) = node.as_constant_path_or_write_node() {
-                out.push(n.target().as_node());
-                out.push(n.value());
+                out.push(("target", n.target().as_node()));
+                out.push(("value", n.value()));
             }
         }
         Node::ConstantPathTargetNode { .. } => {
             if let Some(n) = node.as_constant_path_target_node() {
-                out.extend(n.parent());
+                out.extend(n.parent().map(|c| ("parent", c)));
             }
         }
         Node::ConstantPathWriteNode { .. } => {
             if let Some(n) = node.as_constant_path_write_node() {
-                out.push(n.target().as_node());
-                out.push(n.value());
+                out.push(("target", n.target().as_node()));
+                out.push(("value", n.value()));
             }
         }
         Node::ConstantReadNode { .. } => {}
         Node::ConstantTargetNode { .. } => {}
         Node::ConstantWriteNode { .. } => {
             if let Some(n) = node.as_constant_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::DefNode { .. } => {
             if let Some(n) = node.as_def_node() {
-                out.extend(n.receiver());
-                out.extend(n.parameters().map(|c| c.as_node()));
-                out.extend(n.body());
+                out.extend(n.receiver().map(|c| ("receiver", c)));
+                out.extend(n.parameters().map(|c| ("parameters", c.as_node())));
+                out.extend(n.body().map(|c| ("body", c)));
             }
         }
         Node::DefinedNode { .. } => {
             if let Some(n) = node.as_defined_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ElseNode { .. } => {
             if let Some(n) = node.as_else_node() {
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::EmbeddedStatementsNode { .. } => {
             if let Some(n) = node.as_embedded_statements_node() {
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::EmbeddedVariableNode { .. } => {
             if let Some(n) = node.as_embedded_variable_node() {
-                out.push(n.variable());
+                out.push(("variable", n.variable()));
             }
         }
         Node::EnsureNode { .. } => {
             if let Some(n) = node.as_ensure_node() {
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::ErrorRecoveryNode { .. } => {
             if let Some(n) = node.as_error_recovery_node() {
-                out.extend(n.unexpected());
+                out.extend(n.unexpected().map(|c| ("unexpected", c)));
             }
         }
         Node::FalseNode { .. } => {}
         Node::FindPatternNode { .. } => {
             if let Some(n) = node.as_find_pattern_node() {
-                out.extend(n.constant());
-                out.push(n.left().as_node());
-                out.extend(n.requireds().iter());
-                out.push(n.right().as_node());
+                out.extend(n.constant().map(|c| ("constant", c)));
+                out.push(("left", n.left().as_node()));
+                out.extend(n.requireds().iter().map(|c| ("requireds", c)));
+                out.push(("right", n.right().as_node()));
             }
         }
         Node::FlipFlopNode { .. } => {
             if let Some(n) = node.as_flip_flop_node() {
-                out.extend(n.left());
-                out.extend(n.right());
+                out.extend(n.left().map(|c| ("left", c)));
+                out.extend(n.right().map(|c| ("right", c)));
             }
         }
         Node::FloatNode { .. } => {}
         Node::ForNode { .. } => {
             if let Some(n) = node.as_for_node() {
-                out.push(n.index());
-                out.push(n.collection());
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.push(("index", n.index()));
+                out.push(("collection", n.collection()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::ForwardingArgumentsNode { .. } => {}
         Node::ForwardingParameterNode { .. } => {}
         Node::ForwardingSuperNode { .. } => {
             if let Some(n) = node.as_forwarding_super_node() {
-                out.extend(n.block().map(|c| c.as_node()));
+                out.extend(n.block().map(|c| ("block", c.as_node())));
             }
         }
         Node::GlobalVariableAndWriteNode { .. } => {
             if let Some(n) = node.as_global_variable_and_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::GlobalVariableOperatorWriteNode { .. } => {
             if let Some(n) = node.as_global_variable_operator_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::GlobalVariableOrWriteNode { .. } => {
             if let Some(n) = node.as_global_variable_or_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::GlobalVariableReadNode { .. } => {}
         Node::GlobalVariableTargetNode { .. } => {}
         Node::GlobalVariableWriteNode { .. } => {
             if let Some(n) = node.as_global_variable_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::HashNode { .. } => {
             if let Some(n) = node.as_hash_node() {
-                out.extend(n.elements().iter());
+                out.extend(n.elements().iter().map(|c| ("elements", c)));
             }
         }
         Node::HashPatternNode { .. } => {
             if let Some(n) = node.as_hash_pattern_node() {
-                out.extend(n.constant());
-                out.extend(n.elements().iter());
-                out.extend(n.rest());
+                out.extend(n.constant().map(|c| ("constant", c)));
+                out.extend(n.elements().iter().map(|c| ("elements", c)));
+                out.extend(n.rest().map(|c| ("rest", c)));
             }
         }
         Node::IfNode { .. } => {
             if let Some(n) = node.as_if_node() {
-                out.push(n.predicate());
-                out.extend(n.statements().map(|c| c.as_node()));
-                out.extend(n.subsequent());
+                out.push(("predicate", n.predicate()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
+                out.extend(n.subsequent().map(|c| ("subsequent", c)));
             }
         }
         Node::ImaginaryNode { .. } => {
             if let Some(n) = node.as_imaginary_node() {
-                out.push(n.numeric());
+                out.push(("numeric", n.numeric()));
             }
         }
         Node::ImplicitNode { .. } => {
             if let Some(n) = node.as_implicit_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::ImplicitRestNode { .. } => {}
         Node::InNode { .. } => {
             if let Some(n) = node.as_in_node() {
-                out.push(n.pattern());
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.push(("pattern", n.pattern()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::IndexAndWriteNode { .. } => {
             if let Some(n) = node.as_index_and_write_node() {
-                out.extend(n.receiver());
-                out.extend(n.arguments().map(|c| c.as_node()));
-                out.extend(n.block().map(|c| c.as_node()));
-                out.push(n.value());
+                out.extend(n.receiver().map(|c| ("receiver", c)));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
+                out.extend(n.block().map(|c| ("block", c.as_node())));
+                out.push(("value", n.value()));
             }
         }
         Node::IndexOperatorWriteNode { .. } => {
             if let Some(n) = node.as_index_operator_write_node() {
-                out.extend(n.receiver());
-                out.extend(n.arguments().map(|c| c.as_node()));
-                out.extend(n.block().map(|c| c.as_node()));
-                out.push(n.value());
+                out.extend(n.receiver().map(|c| ("receiver", c)));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
+                out.extend(n.block().map(|c| ("block", c.as_node())));
+                out.push(("value", n.value()));
             }
         }
         Node::IndexOrWriteNode { .. } => {
             if let Some(n) = node.as_index_or_write_node() {
-                out.extend(n.receiver());
-                out.extend(n.arguments().map(|c| c.as_node()));
-                out.extend(n.block().map(|c| c.as_node()));
-                out.push(n.value());
+                out.extend(n.receiver().map(|c| ("receiver", c)));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
+                out.extend(n.block().map(|c| ("block", c.as_node())));
+                out.push(("value", n.value()));
             }
         }
         Node::IndexTargetNode { .. } => {
             if let Some(n) = node.as_index_target_node() {
-                out.push(n.receiver());
-                out.extend(n.arguments().map(|c| c.as_node()));
-                out.extend(n.block().map(|c| c.as_node()));
+                out.push(("receiver", n.receiver()));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
+                out.extend(n.block().map(|c| ("block", c.as_node())));
             }
         }
         Node::InstanceVariableAndWriteNode { .. } => {
             if let Some(n) = node.as_instance_variable_and_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::InstanceVariableOperatorWriteNode { .. } => {
             if let Some(n) = node.as_instance_variable_operator_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::InstanceVariableOrWriteNode { .. } => {
             if let Some(n) = node.as_instance_variable_or_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::InstanceVariableReadNode { .. } => {}
         Node::InstanceVariableTargetNode { .. } => {}
         Node::InstanceVariableWriteNode { .. } => {
             if let Some(n) = node.as_instance_variable_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::IntegerNode { .. } => {}
         Node::InterpolatedMatchLastLineNode { .. } => {
             if let Some(n) = node.as_interpolated_match_last_line_node() {
-                out.extend(n.parts().iter());
+                out.extend(n.parts().iter().map(|c| ("parts", c)));
             }
         }
         Node::InterpolatedRegularExpressionNode { .. } => {
             if let Some(n) = node.as_interpolated_regular_expression_node() {
-                out.extend(n.parts().iter());
+                out.extend(n.parts().iter().map(|c| ("parts", c)));
             }
         }
         Node::InterpolatedStringNode { .. } => {
             if let Some(n) = node.as_interpolated_string_node() {
-                out.extend(n.parts().iter());
+                out.extend(n.parts().iter().map(|c| ("parts", c)));
             }
         }
         Node::InterpolatedSymbolNode { .. } => {
             if let Some(n) = node.as_interpolated_symbol_node() {
-                out.extend(n.parts().iter());
+                out.extend(n.parts().iter().map(|c| ("parts", c)));
             }
         }
         Node::InterpolatedXStringNode { .. } => {
             if let Some(n) = node.as_interpolated_x_string_node() {
-                out.extend(n.parts().iter());
+                out.extend(n.parts().iter().map(|c| ("parts", c)));
             }
         }
         Node::ItLocalVariableReadNode { .. } => {}
         Node::ItParametersNode { .. } => {}
         Node::KeywordHashNode { .. } => {
             if let Some(n) = node.as_keyword_hash_node() {
-                out.extend(n.elements().iter());
+                out.extend(n.elements().iter().map(|c| ("elements", c)));
             }
         }
         Node::KeywordRestParameterNode { .. } => {}
         Node::LambdaNode { .. } => {
             if let Some(n) = node.as_lambda_node() {
-                out.extend(n.parameters());
-                out.extend(n.body());
+                out.extend(n.parameters().map(|c| ("parameters", c)));
+                out.extend(n.body().map(|c| ("body", c)));
             }
         }
         Node::LocalVariableAndWriteNode { .. } => {
             if let Some(n) = node.as_local_variable_and_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::LocalVariableOperatorWriteNode { .. } => {
             if let Some(n) = node.as_local_variable_operator_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::LocalVariableOrWriteNode { .. } => {
             if let Some(n) = node.as_local_variable_or_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::LocalVariableReadNode { .. } => {}
         Node::LocalVariableTargetNode { .. } => {}
         Node::LocalVariableWriteNode { .. } => {
             if let Some(n) = node.as_local_variable_write_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::MatchLastLineNode { .. } => {}
         Node::MatchPredicateNode { .. } => {
             if let Some(n) = node.as_match_predicate_node() {
-                out.push(n.value());
-                out.push(n.pattern());
+                out.push(("value", n.value()));
+                out.push(("pattern", n.pattern()));
             }
         }
         Node::MatchRequiredNode { .. } => {
             if let Some(n) = node.as_match_required_node() {
-                out.push(n.value());
-                out.push(n.pattern());
+                out.push(("value", n.value()));
+                out.push(("pattern", n.pattern()));
             }
         }
         Node::MatchWriteNode { .. } => {
             if let Some(n) = node.as_match_write_node() {
-                out.push(n.call().as_node());
-                out.extend(n.targets().iter());
+                out.push(("call", n.call().as_node()));
+                out.extend(n.targets().iter().map(|c| ("targets", c)));
             }
         }
         Node::ModuleNode { .. } => {
             if let Some(n) = node.as_module_node() {
-                out.push(n.constant_path());
-                out.extend(n.body());
+                out.push(("constant_path", n.constant_path()));
+                out.extend(n.body().map(|c| ("body", c)));
             }
         }
         Node::MultiTargetNode { .. } => {
             if let Some(n) = node.as_multi_target_node() {
-                out.extend(n.lefts().iter());
-                out.extend(n.rest());
-                out.extend(n.rights().iter());
+                out.extend(n.lefts().iter().map(|c| ("lefts", c)));
+                out.extend(n.rest().map(|c| ("rest", c)));
+                out.extend(n.rights().iter().map(|c| ("rights", c)));
             }
         }
         Node::MultiWriteNode { .. } => {
             if let Some(n) = node.as_multi_write_node() {
-                out.extend(n.lefts().iter());
-                out.extend(n.rest());
-                out.extend(n.rights().iter());
-                out.push(n.value());
+                out.extend(n.lefts().iter().map(|c| ("lefts", c)));
+                out.extend(n.rest().map(|c| ("rest", c)));
+                out.extend(n.rights().iter().map(|c| ("rights", c)));
+                out.push(("value", n.value()));
             }
         }
         Node::NextNode { .. } => {
             if let Some(n) = node.as_next_node() {
-                out.extend(n.arguments().map(|c| c.as_node()));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
             }
         }
         Node::NilNode { .. } => {}
@@ -683,65 +683,65 @@ pub(crate) fn children<'pr>(node: &Node<'pr>) -> Vec<Node<'pr>> {
         Node::NumberedReferenceReadNode { .. } => {}
         Node::OptionalKeywordParameterNode { .. } => {
             if let Some(n) = node.as_optional_keyword_parameter_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::OptionalParameterNode { .. } => {
             if let Some(n) = node.as_optional_parameter_node() {
-                out.push(n.value());
+                out.push(("value", n.value()));
             }
         }
         Node::OrNode { .. } => {
             if let Some(n) = node.as_or_node() {
-                out.push(n.left());
-                out.push(n.right());
+                out.push(("left", n.left()));
+                out.push(("right", n.right()));
             }
         }
         Node::ParametersNode { .. } => {
             if let Some(n) = node.as_parameters_node() {
-                out.extend(n.requireds().iter());
-                out.extend(n.optionals().iter());
-                out.extend(n.rest());
-                out.extend(n.posts().iter());
-                out.extend(n.keywords().iter());
-                out.extend(n.keyword_rest());
-                out.extend(n.block());
+                out.extend(n.requireds().iter().map(|c| ("requireds", c)));
+                out.extend(n.optionals().iter().map(|c| ("optionals", c)));
+                out.extend(n.rest().map(|c| ("rest", c)));
+                out.extend(n.posts().iter().map(|c| ("posts", c)));
+                out.extend(n.keywords().iter().map(|c| ("keywords", c)));
+                out.extend(n.keyword_rest().map(|c| ("keyword_rest", c)));
+                out.extend(n.block().map(|c| ("block", c)));
             }
         }
         Node::ParenthesesNode { .. } => {
             if let Some(n) = node.as_parentheses_node() {
-                out.extend(n.body());
+                out.extend(n.body().map(|c| ("body", c)));
             }
         }
         Node::PinnedExpressionNode { .. } => {
             if let Some(n) = node.as_pinned_expression_node() {
-                out.push(n.expression());
+                out.push(("expression", n.expression()));
             }
         }
         Node::PinnedVariableNode { .. } => {
             if let Some(n) = node.as_pinned_variable_node() {
-                out.push(n.variable());
+                out.push(("variable", n.variable()));
             }
         }
         Node::PostExecutionNode { .. } => {
             if let Some(n) = node.as_post_execution_node() {
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::PreExecutionNode { .. } => {
             if let Some(n) = node.as_pre_execution_node() {
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::ProgramNode { .. } => {
             if let Some(n) = node.as_program_node() {
-                out.push(n.statements().as_node());
+                out.push(("statements", n.statements().as_node()));
             }
         }
         Node::RangeNode { .. } => {
             if let Some(n) = node.as_range_node() {
-                out.extend(n.left());
-                out.extend(n.right());
+                out.extend(n.left().map(|c| ("left", c)));
+                out.extend(n.right().map(|c| ("right", c)));
             }
         }
         Node::RationalNode { .. } => {}
@@ -751,35 +751,35 @@ pub(crate) fn children<'pr>(node: &Node<'pr>) -> Vec<Node<'pr>> {
         Node::RequiredParameterNode { .. } => {}
         Node::RescueModifierNode { .. } => {
             if let Some(n) = node.as_rescue_modifier_node() {
-                out.push(n.expression());
-                out.push(n.rescue_expression());
+                out.push(("expression", n.expression()));
+                out.push(("rescue_expression", n.rescue_expression()));
             }
         }
         Node::RescueNode { .. } => {
             if let Some(n) = node.as_rescue_node() {
-                out.extend(n.exceptions().iter());
-                out.extend(n.reference());
-                out.extend(n.statements().map(|c| c.as_node()));
-                out.extend(n.subsequent().map(|c| c.as_node()));
+                out.extend(n.exceptions().iter().map(|c| ("exceptions", c)));
+                out.extend(n.reference().map(|c| ("reference", c)));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
+                out.extend(n.subsequent().map(|c| ("subsequent", c.as_node())));
             }
         }
         Node::RestParameterNode { .. } => {}
         Node::RetryNode { .. } => {}
         Node::ReturnNode { .. } => {
             if let Some(n) = node.as_return_node() {
-                out.extend(n.arguments().map(|c| c.as_node()));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
             }
         }
         Node::SelfNode { .. } => {}
         Node::ShareableConstantNode { .. } => {
             if let Some(n) = node.as_shareable_constant_node() {
-                out.push(n.write());
+                out.push(("write", n.write()));
             }
         }
         Node::SingletonClassNode { .. } => {
             if let Some(n) = node.as_singleton_class_node() {
-                out.push(n.expression());
-                out.extend(n.body());
+                out.push(("expression", n.expression()));
+                out.extend(n.body().map(|c| ("body", c)));
             }
         }
         Node::SourceEncodingNode { .. } => {}
@@ -787,61 +787,66 @@ pub(crate) fn children<'pr>(node: &Node<'pr>) -> Vec<Node<'pr>> {
         Node::SourceLineNode { .. } => {}
         Node::SplatNode { .. } => {
             if let Some(n) = node.as_splat_node() {
-                out.extend(n.expression());
+                out.extend(n.expression().map(|c| ("expression", c)));
             }
         }
         Node::StatementsNode { .. } => {
             if let Some(n) = node.as_statements_node() {
-                out.extend(n.body().iter());
+                out.extend(n.body().iter().map(|c| ("body", c)));
             }
         }
         Node::StringNode { .. } => {}
         Node::SuperNode { .. } => {
             if let Some(n) = node.as_super_node() {
-                out.extend(n.arguments().map(|c| c.as_node()));
-                out.extend(n.block());
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
+                out.extend(n.block().map(|c| ("block", c)));
             }
         }
         Node::SymbolNode { .. } => {}
         Node::TrueNode { .. } => {}
         Node::UndefNode { .. } => {
             if let Some(n) = node.as_undef_node() {
-                out.extend(n.names().iter());
+                out.extend(n.names().iter().map(|c| ("names", c)));
             }
         }
         Node::UnlessNode { .. } => {
             if let Some(n) = node.as_unless_node() {
-                out.push(n.predicate());
-                out.extend(n.statements().map(|c| c.as_node()));
-                out.extend(n.else_clause().map(|c| c.as_node()));
+                out.push(("predicate", n.predicate()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
+                out.extend(n.else_clause().map(|c| ("else_clause", c.as_node())));
             }
         }
         Node::UntilNode { .. } => {
             if let Some(n) = node.as_until_node() {
-                out.push(n.predicate());
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.push(("predicate", n.predicate()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::WhenNode { .. } => {
             if let Some(n) = node.as_when_node() {
-                out.extend(n.conditions().iter());
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.extend(n.conditions().iter().map(|c| ("conditions", c)));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::WhileNode { .. } => {
             if let Some(n) = node.as_while_node() {
-                out.push(n.predicate());
-                out.extend(n.statements().map(|c| c.as_node()));
+                out.push(("predicate", n.predicate()));
+                out.extend(n.statements().map(|c| ("statements", c.as_node())));
             }
         }
         Node::XStringNode { .. } => {}
         Node::YieldNode { .. } => {
             if let Some(n) = node.as_yield_node() {
-                out.extend(n.arguments().map(|c| c.as_node()));
+                out.extend(n.arguments().map(|c| ("arguments", c.as_node())));
             }
         }
     }
     out
+}
+
+/// The node's direct children, in field order.
+pub(crate) fn children<'pr>(node: &Node<'pr>) -> Vec<Node<'pr>> {
+    fields(node).into_iter().map(|(_, child)| child).collect()
 }
 
 /// A comment-free, location-free rendering of `node`: node kinds, child

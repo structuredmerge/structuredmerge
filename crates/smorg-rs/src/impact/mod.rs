@@ -154,17 +154,69 @@ const RUBY_BACKENDS: &[&str] = &["prism", FALLBACK_RUBY_BACKEND];
 const FALLBACK_RUBY_BACKEND: &str = "kreuzberg-language-pack";
 const FALLBACK_RUBY_NOTE: &str = "smorg impact: Ruby was read with the tree-sitter fallback, not Prism; the analysis is best-effort";
 
-/// The backend that reads Ruby for this run: the one selected with
-/// `tree_haver::with_backend`, or the most preferred one built in. One
-/// backend reads every file of a run, because fingerprints from different
-/// backends do not compare.
+/// The backend that reads Ruby for this run, chosen by TreeHaver's parser
+/// service: the backend selected with `tree_haver::with_backend`, or else the
+/// first of `RUBY_BACKENDS` that is registered and loads. One backend reads
+/// every file of a run, because fingerprints from different backends do not
+/// compare.
 fn ruby_backend() -> String {
+    select_ruby_backend().unwrap_or_else(|| FALLBACK_RUBY_BACKEND.to_string())
+}
+
+fn select_ruby_backend() -> Option<String> {
+    use tree_haver::{
+        language_pack_provider::LanguagePackProvider,
+        service::{
+            ExecutionContext, ParseOptions, ParserRegistry, ParserSelection,
+            ParserSelectionRequest, TreeHaverParseService,
+        },
+    };
+
+    let requested =
+        tree_haver::current_backend_id().filter(|id| RUBY_BACKENDS.contains(&id.as_str()));
+    let registry = ParserRegistry::default();
     #[cfg(feature = "prism")]
-    prism_merge::available_ruby_backends();
-    tree_haver::current_backend_id()
-        .filter(|id| RUBY_BACKENDS.contains(&id.as_str()))
-        .or_else(|| tree_haver::preferred_backend(RUBY_BACKENDS).map(|backend| backend.id))
-        .unwrap_or_else(|| FALLBACK_RUBY_BACKEND.to_string())
+    registry.register(std::sync::Arc::new(prism_merge::PrismProvider::new())).ok()?;
+    // Selection probes every candidate. With Prism built in, the fallback may
+    // only answer from a grammar already on this machine, unless it was asked
+    // for by name: ranking it must not download a grammar nobody will use.
+    let fallback = if cfg!(feature = "prism") && requested.as_deref() != Some(FALLBACK_RUBY_BACKEND)
+    {
+        LanguagePackProvider::new_cached_only
+    } else {
+        LanguagePackProvider::new
+    };
+    registry
+        .register(std::sync::Arc::new(fallback(FALLBACK_RUBY_BACKEND.into(), "ruby".into()).ok()?))
+        .ok()?;
+    let service = TreeHaverParseService::with_profile_preferences(
+        [("ruby".to_string(), RUBY_BACKENDS.iter().map(|id| id.to_string()).collect())].into(),
+    )
+    .ok()?;
+    let request = ParserSelectionRequest {
+        language: "ruby".into(),
+        dialect: None,
+        selection: ParserSelection {
+            backend_id: requested,
+            preference: vec![],
+            required_capabilities: vec![],
+        },
+        options: ParseOptions {
+            comments: false,
+            tokens: false,
+            diagnostics: true,
+            native_extensions: false,
+        },
+    };
+    let context = ExecutionContext {
+        cancelled: Default::default(),
+        deadline: None,
+        max_batch_items: 1,
+        max_input_bytes: u64::MAX,
+        max_nodes: usize::MAX,
+        max_diagnostics: usize::MAX,
+    };
+    service.selection_report(&request, &registry.snapshot().ok()?, &context).ok()?.selected_backend
 }
 
 fn ruby_facts(backend: &str, source: &str, file: &str) -> FileFacts {

@@ -20,9 +20,14 @@ unchanged without per-pattern normalization.
 `smorg impact` prefers this backend and falls back to the tree-sitter extractor
 in `ruby-merge` only when this crate is not built in. Ruby merging stays in
 [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge),
-the tree-sitter-backed family crate. This crate registers its backend with
+the tree-sitter-backed family crate.
+
+`PrismProvider` is this crate's
 [`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver)
-on first use.
+parser provider. Register it in a `ParserRegistry` and TreeHaver's parse
+service probes it, ranks it by the caller's ordered preference and parses with
+it, as with any other backend. Node kinds are Prism's in snake case
+(`class_node`), as the Ruby Prism backend reports them.
 
 [prism]: https://github.com/ruby/prism
 [ruby-prism]: https://crates.io/crates/ruby-prism
@@ -58,7 +63,19 @@ source and generates its bindings at build time.
 ## ⚙️ Configuration
 
 The backend id is `prism` (`prism_merge::BACKEND_ID`). There is nothing to
-configure.
+configure in this crate: which backend reads Ruby is the caller's ordered
+preference, given to TreeHaver's parse service.
+
+```rust
+use std::sync::Arc;
+use tree_haver::service::{ParserProvider, ParserRegistry};
+
+let registry = ParserRegistry::default();
+registry.register(Arc::new(prism_merge::PrismProvider::new())).unwrap();
+let snapshot = registry.snapshot().unwrap();
+assert_eq!(snapshot.inventory().providers[0].id, "prism");
+assert_eq!(prism_merge::PrismProvider::new().descriptor().languages, ["ruby"]);
+```
 
 ## 🔧 Basic Usage
 

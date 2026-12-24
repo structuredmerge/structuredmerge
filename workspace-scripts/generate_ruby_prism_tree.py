@@ -55,19 +55,19 @@ def main():
             returns = accessors[name][key]
             call = f"n.{key}()"
             if returns == "Node<'pr>":
-                child_lines.append(f"out.push({call});")
+                child_lines.append(f'out.push(("{key}", {call}));')
                 canon_lines.append(f'node(out, "{key}", &{call});')
             elif returns == "Option<Node<'pr>>":
-                child_lines.append(f"out.extend({call});")
+                child_lines.append(f'out.extend({call}.map(|c| ("{key}", c)));')
                 canon_lines.append(f'optional(out, "{key}", {call});')
             elif returns == "NodeList<'pr>":
-                child_lines.append(f"out.extend({call}.iter());")
+                child_lines.append(f'out.extend({call}.iter().map(|c| ("{key}", c)));')
                 canon_lines.append(f'list(out, "{key}", &{call});')
             elif re.fullmatch(r"\w+Node<'pr>", returns):
-                child_lines.append(f"out.push({call}.as_node());")
+                child_lines.append(f'out.push(("{key}", {call}.as_node()));')
                 canon_lines.append(f'node(out, "{key}", &{call}.as_node());')
             elif re.fullmatch(r"Option<\w+Node<'pr>>", returns):
-                child_lines.append(f"out.extend({call}.map(|c| c.as_node()));")
+                child_lines.append(f'out.extend({call}.map(|c| ("{key}", c.as_node())));')
                 canon_lines.append(f'optional(out, "{key}", {call}.map(|c| c.as_node()));')
             elif returns == "ConstantId<'pr>":
                 canon_lines.append(f'bytes(out, "{key}", {call}.as_slice());')
@@ -120,13 +120,18 @@ pub(crate) fn kind(node: &Node<'_>) -> &'static str {
     }
 }
 
-/// The node's direct children, in field order.
-pub(crate) fn children<'pr>(node: &Node<'pr>) -> Vec<Node<'pr>> {
+/// The node's direct children with the field each sits in, in field order.
+pub(crate) fn fields<'pr>(node: &Node<'pr>) -> Vec<(&'static str, Node<'pr>)> {
     let mut out = Vec::new();
     match node {
 @CHILDREN@
     }
     out
+}
+
+/// The node's direct children, in field order.
+pub(crate) fn children<'pr>(node: &Node<'pr>) -> Vec<Node<'pr>> {
+    fields(node).into_iter().map(|(_, child)| child).collect()
 }
 
 /// A comment-free, location-free rendering of `node`: node kinds, child
