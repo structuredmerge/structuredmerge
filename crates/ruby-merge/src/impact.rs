@@ -8,8 +8,9 @@
 //! `Prism::Merge::ImpactExtractor` in the Ruby implementation.
 
 use ast_merge::impact::{
-    CallShape, CallSite, CallableSignature, Dispatch, DynamicEscape, FileFacts, MAIN_SCOPE,
-    MixinRecord, PROTECTED_MARK, ReceiverKind, ScopeRecord, SymbolRecord,
+    ArgType, CallShape, CallSite, CallableSignature, ChainRoot, Dispatch, DynamicEscape, FileFacts,
+    IvarRecord, MAIN_SCOPE, MixinRecord, PROTECTED_MARK, ReceiverChain, ReceiverKind, ReturnRecord,
+    ScopeRecord, SymbolRecord,
 };
 use std::collections::{BTreeSet, HashMap, HashSet};
 use tree_haver::{
@@ -26,6 +27,8 @@ const MIXIN_KINDS: &[&str] = &["include", "extend", "prepend"];
 const MIXIN_HOOKS: &[&str] = &["included", "extended", "prepended"];
 const BLOCK_EVALS: &[&str] = &["class_eval", "module_eval", "class_exec", "module_exec"];
 const CONCERN: &str = "ActiveSupport::Concern";
+/// Longest chain of calls followed to type a receiver.
+const MAX_CHAIN: usize = 4;
 
 /// The hook Ruby runs on a module when it is mixed in.
 fn mixin_hook(kind: &str) -> &'static str {
@@ -240,6 +243,9 @@ struct Ctx {
     state: usize,
     /// Id of the constant whose value is being computed.
     constant: Option<String>,
+    /// Inside `initialize`: its positional parameters, by position, that the
+    /// body never assigns.
+    params: Option<HashMap<String, usize>>,
 }
 
 type IvarKey = (Option<String>, bool, String);
@@ -265,6 +271,10 @@ struct Walker<'a> {
     mixins: Vec<Mixins>,
     /// Mixins applied outside the body of the scope that receives them.
     late_mixins: Vec<MixinRecord>,
+    /// Methods that end in a construction, with the instance variable that
+    /// memoizes it.
+    returns: Vec<(ReturnRecord, Option<IvarKey>)>,
+    ivar_writes: Vec<IvarRecord>,
 }
 
 impl<'a> Walker<'a> {
@@ -289,6 +299,8 @@ impl<'a> Walker<'a> {
             }],
             mixins: vec![Mixins::default()],
             late_mixins: Vec::new(),
+            returns: Vec::new(),
+            ivar_writes: Vec::new(),
         }
     }
 
@@ -318,6 +330,19 @@ impl<'a> Walker<'a> {
         facts.symbols = self.symbols;
         facts.scopes = self.scopes;
         facts.mixins = self.late_mixins;
+        // A memoized return holds only when nothing else is assigned to the variable.
+        facts.returns = std::mem::take(&mut self.returns)
+            .into_iter()
+            .filter(|(record, ivar)| {
+                ivar.as_ref().is_none_or(|key| {
+                    self.ivars.get(key).is_some_and(|types| {
+                        types.len() == 1 && types.contains(&Some(record.path.clone()))
+                    })
+                })
+            })
+            .map(|(record, _)| record)
+            .collect();
+        facts.ivars = self.ivar_writes;
         facts.calls = self.calls;
         facts.dynamic_escapes = self.escapes;
     }
@@ -485,6 +510,11 @@ impl<'a> Walker<'a> {
             "exception_variable" | "left_assignment_list" => {
                 for name in self.binding_names(node) {
                     ctx.locals.insert(name, None);
+                }
+                for target in self.index.descendants(node) {
+                    if target.kind == "instance_variable" {
+                        self.note_ivar(Self::text(target), None, None, ctx);
+                    }
                 }
             }
             "pair" => {
@@ -948,6 +978,8 @@ impl<'a> Walker<'a> {
             self.hook_grants(&name, parameters, body, scope, ctx);
         }
 
+        let params =
+            (name == "initialize" && !singleton).then(|| self.stable_parameters(parameters, body));
         let mut inner = Ctx {
             scope,
             owner: Some(id.clone()),
@@ -955,8 +987,10 @@ impl<'a> Walker<'a> {
             self_singleton: singleton,
             in_block: false,
             locals: HashMap::new(),
+            params,
             ..ctx.clone()
         };
+        self.note_return(&id, body, &inner);
         if let Some(parameters) = parameters {
             for local in self.binding_names(parameters) {
                 inner.locals.insert(local, None);
@@ -1372,6 +1406,13 @@ impl<'a> Walker<'a> {
         for name in self.literals(&args) {
             let read = kind != "attr_writer";
             let write = !matches!(kind, "attr_reader" | "attr");
+            if write {
+                // A writer lets anything be assigned from outside.
+                let attribute = Ctx { self_singleton: ctx.singleton, ..ctx.clone() };
+                self.note_ivar(&format!("@{name}"), None, None, &attribute);
+                let key = (ctx.scope.clone(), ctx.singleton, format!("@{name}"));
+                self.ivars.entry(key).or_default().insert(None);
+            }
             self.add_accessors(node, ctx, &name, read, write, visibility);
         }
     }
@@ -1631,6 +1672,7 @@ impl<'a> Walker<'a> {
                 self_singleton: singleton,
                 in_block: false,
                 locals: HashMap::new(),
+                params: None,
                 ..ctx.clone()
             };
             if let Some(parameters) = self.field(body, "parameters") {
@@ -1769,6 +1811,8 @@ impl<'a> Walker<'a> {
             "instance_variable" => {
                 let typed =
                     if plain || or_assign { self.constructed_constant(right) } else { None };
+                let value = (plain || or_assign).then_some(right);
+                self.note_ivar(Self::text(left), value, typed.clone(), ctx);
                 let key = (ctx.scope.clone(), ctx.self_singleton, Self::text(left).to_string());
                 self.ivars.entry(key).or_default().insert(typed);
                 self.visit(right, ctx);
@@ -1960,12 +2004,186 @@ impl<'a> Walker<'a> {
             _ => None,
         };
         call.receiver_path = path;
+        call.chain = match &ivar {
+            Some(name) => {
+                Some(ReceiverChain { root: ChainRoot::Ivar(name.clone()), calls: vec![] })
+            }
+            None if kind == ReceiverKind::Unknown => self.receiver_chain(receiver, ctx),
+            None => None,
+        };
         self.calls.push(call);
         let at = self.calls.len() - 1;
         if let Some(name) = ivar {
             self.ivar_calls.push((at, (ctx.scope.clone(), ctx.self_singleton, name)));
         }
         at
+    }
+
+    /// Positional parameters of a method, by position, that its body never
+    /// assigns: what they hold is what the caller passed.
+    fn stable_parameters(
+        &self,
+        parameters: Option<Node<'_>>,
+        body: Option<Node<'_>>,
+    ) -> HashMap<String, usize> {
+        let mut names = HashMap::new();
+        let mut optional = false;
+        for (index, param) in
+            parameters.map(|node| self.named_children(node)).unwrap_or_default().iter().enumerate()
+        {
+            match param.kind.as_str() {
+                // A required parameter after an optional one is filled from the end.
+                "identifier" if !optional => {
+                    names.insert(Self::text(param).to_string(), index);
+                }
+                "optional_parameter" => {
+                    optional = true;
+                    if let Some(name) = self.field(param, "name") {
+                        names.insert(Self::text(name).to_string(), index);
+                    }
+                }
+                _ => break,
+            }
+        }
+        let Some(body) = body else { return names };
+        for node in self.index.descendants(body) {
+            let assigned = match node.kind.as_str() {
+                "assignment" | "operator_assignment" => self.field(node, "left"),
+                "exception_variable" | "left_assignment_list" => Some(node),
+                "for" => self.field(node, "pattern"),
+                _ => None,
+            };
+            for name in assigned.map(|node| self.binding_names(node)).unwrap_or_default() {
+                names.remove(&name);
+            }
+        }
+        names
+    }
+
+    /// Record an assignment to an instance variable. `value` is what a plain
+    /// or `||=` assignment assigns, `typed` the constant it constructs.
+    fn note_ivar(&mut self, name: &str, value: Option<Node<'_>>, typed: Option<String>, ctx: &Ctx) {
+        let Some(scope) = ctx.scope.clone() else { return };
+        let position = value
+            .filter(|value| value.kind == "identifier")
+            .and_then(|value| ctx.params.as_ref()?.get(Self::text(value)).copied());
+        let kind = match (&typed, position) {
+            (Some(_), _) => "new",
+            (None, Some(_)) => "param",
+            _ => "unknown",
+        };
+        self.ivar_writes.push(IvarRecord {
+            scope,
+            singleton: ctx.self_singleton,
+            name: name.to_string(),
+            kind: kind.to_string(),
+            position: position.filter(|_| typed.is_none()),
+            path: typed,
+            nesting: ctx.nesting.clone(),
+        });
+    }
+
+    /// A method whose body ends in `Const.new(...)`, or in `@x ||= Const.new(...)`
+    /// or `@x = Const.new(...)`, and never returns early, returns a new `Const`.
+    fn note_return(&mut self, id: &str, body: Option<Node<'_>>, ctx: &Ctx) {
+        let Some(body) = body else { return };
+        let last = if body.kind == "body_statement" {
+            let statements = self.named_children(body);
+            if statements
+                .iter()
+                .any(|node| matches!(node.kind.as_str(), "rescue" | "ensure" | "else"))
+            {
+                return;
+            }
+            let Some(last) = statements.into_iter().rfind(|node| node.kind != "comment") else {
+                return;
+            };
+            last
+        } else {
+            body
+        };
+        let memoized = matches!(last.kind.as_str(), "assignment" | "operator_assignment")
+            && (last.kind == "assignment"
+                || self.field(last, "operator").is_some_and(|op| op.kind == "||="));
+        let ivar = memoized
+            .then(|| self.field(last, "left"))
+            .flatten()
+            .filter(|left| left.kind == "instance_variable");
+        let value = match ivar {
+            Some(_) => self.field(last, "right"),
+            None => Some(last),
+        };
+        let Some(path) = value.and_then(|value| self.constructed_constant(value)) else { return };
+        if self.returns_early(body) {
+            return;
+        }
+        let record = ReturnRecord { symbol: id.to_string(), path, nesting: ctx.nesting.clone() };
+        let key =
+            ivar.map(|ivar| (ctx.scope.clone(), ctx.self_singleton, Self::text(ivar).to_string()));
+        self.returns.push((record, key));
+    }
+
+    fn returns_early(&self, node: Node<'_>) -> bool {
+        self.named_children(node).into_iter().any(|child| {
+            child.kind == "return"
+                || (!matches!(child.kind.as_str(), "method" | "singleton_method")
+                    && self.returns_early(child))
+        })
+    }
+
+    /// What each positional argument of a call to `new` is.
+    fn argument_types(&self, args: &[Node<'_>], ctx: &Ctx) -> Vec<ArgType> {
+        args.iter()
+            .filter(|arg| !matches!(arg.kind.as_str(), "pair" | "block_argument"))
+            .map(|arg| {
+                let mut ivar = None;
+                match self.receiver_info(Some(arg), ctx, &mut ivar) {
+                    (ReceiverKind::Current, _) => ArgType::Current,
+                    (ReceiverKind::New, Some(path)) => ArgType::New(path),
+                    _ => ArgType::Unknown,
+                }
+            })
+            .collect()
+    }
+
+    /// The receiver as a chain of calls from something typed: `client.auth_code`
+    /// is `auth_code` applied to `client` applied to the current object.
+    fn receiver_chain(&self, receiver: Option<Node<'_>>, ctx: &Ctx) -> Option<ReceiverChain> {
+        let mut calls = Vec::new();
+        let mut node = receiver?;
+        while calls.len() < MAX_CHAIN {
+            if node.kind == "parenthesized_statements"
+                && let [only] = self.named_children(node).as_slice()
+            {
+                node = only;
+            }
+            match node.kind.as_str() {
+                // A bare identifier that is not a local is a call on the current object.
+                "identifier" if !ctx.locals.contains_key(Self::text(node)) => {
+                    calls.insert(0, Self::text(node).to_string());
+                    return Some(ReceiverChain { root: ChainRoot::Current, calls });
+                }
+                "call" => {
+                    let name = self.field(node, "method").map(Self::text).unwrap_or("call");
+                    calls.insert(0, name.to_string());
+                    let inner = self.field(node, "receiver");
+                    let mut ivar = None;
+                    let root = match self.receiver_info(inner, ctx, &mut ivar) {
+                        _ if ivar.is_some() => ivar.map(ChainRoot::Ivar),
+                        (ReceiverKind::Current, _) => Some(ChainRoot::Current),
+                        (ReceiverKind::Const, Some(path)) => Some(ChainRoot::Const(path)),
+                        (ReceiverKind::New, Some(path)) => Some(ChainRoot::New(path)),
+                        _ => None,
+                    };
+                    if let Some(root) = root {
+                        return Some(ReceiverChain { root, calls });
+                    }
+                    node = inner?;
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 
     /// What is statically known about a receiver.
@@ -2126,7 +2344,9 @@ impl<'a> Walker<'a> {
             self.escape("using", node, ctx.owner.clone(), ctx.scope.clone(), None);
         }
         let shape = self.shape(&args);
+        let arg_types = (name == "new" && shape.is_some()).then(|| self.argument_types(&args, ctx));
         let at = self.record_plain_call(node, &name, receiver, shape, ctx);
+        self.calls[at].arg_types = arg_types;
         let member = args.first().and_then(|arg| self.literal(arg)).filter(|k| !k.contains('\\'));
         if let Some(member) = member {
             self.record_member(node, &name, member, receiver, at, ctx);

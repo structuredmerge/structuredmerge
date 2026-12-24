@@ -276,6 +276,14 @@ Ruby also runs code that nobody calls by name, and the analyzer follows it:
   whatever mixes the module in, as does the `ClassMethods` of an
   `ActiveSupport::Concern`. `Const.extend(Mod)` and
   `Const.class_eval { extend Mod }` count as mixins of `Const`.
+- A receiver is typed through what methods return: a method whose body ends
+  in `Const.new(...)`, also memoized as `@x ||= Const.new(...)`, returns a
+  `Const`, so `client.auth_code.get_token` resolves when `client` and
+  `auth_code` are such methods. An instance variable set from an
+  `initialize` parameter holds the class every construction passes
+  (`Strategy.new(self)`). An early `return`, a `rescue`, an attribute writer,
+  a reassigned parameter, a subclass `initialize` or a construction with
+  another argument leaves the receiver untyped.
 - Where an object leaves the model (constructed and stored or passed on, or
   the receiver of a method the model does not know), a change to its
   conversion, comparison, hashing or iteration methods is reported with
