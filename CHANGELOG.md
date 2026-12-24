@@ -13,7 +13,8 @@
 
 ### Changed
 
-- `smorg impact` reads Ruby with Prism, the parser Ruby itself ships, in the new `prism-merge` crate (the counterpart of the `prism-merge` gem). Files the tree-sitter grammar rejected (in `parser`, `rubocop`, `rubocop-ast`, `dry-core`, `dry-schema`, `dry-types` and `pry`) are now analyzed, and the Rust and Ruby analyzers agree on every upgrade swept so far. Building `smorg` now needs a C compiler and libclang.
+- Promote `ruby-prism` to the Ruby provider in `contracts/PARSER_PROMOTION_EVIDENCE.md`. Ruby merging stays on tree-sitter in `ruby-merge` until it is ported to `prism-merge`.
+- `smorg impact` reads Ruby with Prism, the parser Ruby itself ships, in the new `prism-merge` crate (the counterpart of the `prism-merge` gem). Files the tree-sitter grammar rejected (in `parser`, `rubocop`, `rubocop-ast`, `dry-core`, `dry-schema`, `dry-types` and `pry`) are now analyzed, and the Rust and Ruby analyzers agree on all 86 dependency upgrades swept. The never-released `ruby_merge::impact` moved to `prism_merge::impact`. Building `smorg` now needs a C compiler and libclang.
 - `smorg impact` reports findings in four levels: what breaks, what changed, what could not be checked and what was ruled out. The verdict now comes from the calls the model resolved; what could not be checked is listed and no longer makes the verdict UNKNOWN. `--strict` and the new `strict_verdict` JSON field keep the old rule. The JSON report gains `strict_verdict` and `findings`.
 - `smorg impact` follows methods, classes and constants declared inside class-body and top-level conditionals as declarations. A change to one no longer counts as changed load-time code.
 - `smorg impact` names load-time code only for classes the consumer reaches, counts the rest in one finding, and names the file whose load-time code changed.
@@ -25,8 +26,6 @@
 ### Deprecated
 
 ### Removed
-
-- `ruby_merge::impact`: the tree-sitter Ruby extractor is replaced by `prism_merge::impact`, with the same `extract_symbol_facts(source, file)` entry point.
 
 ### Fixed
 

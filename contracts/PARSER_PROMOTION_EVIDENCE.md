@@ -8,7 +8,7 @@ promotion.
 
 | Candidate | Existing authority/baseline | Current kernel integration | Decision state | Next evidence required |
 | --- | --- | --- | --- | --- |
-| `ruby-prism` | Ruby Prism provider and retained Slice 1021–1023 reports | Not present in `Cargo.lock` or workspace manifests | Deferred; no promotion | Port candidate provider, run Ruby golden-master and micro/dev with source-preservation and reliability gates |
+| `ruby-prism` | Ruby Prism provider (the `prism-merge` gem), the shared `impact-v1` fixture contract and retained Slice 1021–1023 reports | The `prism-merge` provider crate, which registers the `prism` backend with `tree-haver`; `smorg impact` reads Ruby through it | Promoted as the Ruby provider (see below) | Port Ruby merging from `ruby-merge` to `prism-merge`, run Ruby golden-master and micro/dev with source-preservation and reliability gates, then retire the tree-sitter Ruby path |
 | `oxc_parser` | TypeScript compiler provider and TS/TSX installed-artifact fixtures | Not present in `Cargo.lock` or workspace manifests | Deferred; no promotion | Compare TS/TSX ownership, diagnostics and source bytes against the installed provider and golden corpus |
 | `swc_ecma_parser` | TypeScript compiler provider and TS/TSX installed-artifact fixtures | Not present in `Cargo.lock` or workspace manifests | Deferred; no promotion | Run the same TS/TSX comparison as `oxc_parser`; retain whichever evidence actually passes |
 | `saphyr` | Ruby Psych/YAML provider and typed YAML fixtures | Not present in `Cargo.lock` or workspace manifests | Deferred; no promotion | Compare YAML comments, anchors, diagnostics, ownership and source preservation against Psych |
@@ -24,13 +24,26 @@ promotion.
 - The installed Python typed-core gate and benchmark protocol pass against the
   checked-in generated artifact, but they exercise current typed providers and
   do not claim any candidate parser promotion.
-- Absence from the workspace dependency graph is verified by the current
-  `Cargo.lock` and manifests. That is a reproducible integration-state fact,
+- Absence of the five deferred candidates from the workspace dependency graph
+  is verified by the current `Cargo.lock` and manifests. That is a reproducible integration-state fact,
   not a quality or rejection judgment about any upstream parser crate.
+
+## Recorded decisions
+
+- **`ruby-prism`, 2026-12-24: promoted as the Ruby provider.** Decided by the
+  project owner. Prism is the parser Ruby itself ships and the one the Ruby
+  implementation is built on; the tree-sitter Ruby grammar rejects files Ruby
+  accepts. The first port is Ruby fact extraction for `smorg impact`, in the
+  `prism-merge` crate. Evidence: all 499 cases of the shared `impact-v1`
+  contract pass, and the Rust and Ruby analyzers agree on 86 of 86 real
+  dependency upgrades swept across three gems, where the tree-sitter
+  extractor agreed on 79. Ruby merging still runs on tree-sitter in
+  `ruby-merge` until it is ported and passes the gates in the matrix.
+  `structuredmerge-core` does not depend on `ruby-prism` yet.
 
 ## Promotion guard
 
-Until each candidate has a recorded comparison report, raw benchmark result,
+Until each remaining candidate has a recorded comparison report, raw benchmark result,
 provenance and explicit authority decision, it must remain out of the kernel
 defaults and provider registry. The optional foreign-runtime sidecar remains
 deferred and does not block binding or release work.
