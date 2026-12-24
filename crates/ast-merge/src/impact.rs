@@ -2307,7 +2307,7 @@ fn note_load_time(
         .iter()
         .chain(after)
         .filter(|facts| {
-            facts.scopes.iter().any(|scope| scopes.contains(&scope.id))
+            facts.scopes.iter().any(|scope| scope.id != MAIN_SCOPE && scopes.contains(&scope.id))
                 || facts.symbols.iter().any(|record| symbols.contains(&record.id))
         })
         .map(|facts| facts.file.as_str())
@@ -2324,14 +2324,18 @@ fn note_load_time(
             continue;
         }
         let files = load_time_files(id, &bodies[0], &bodies[1]);
-        let concerns = if id == MAIN_SCOPE {
-            files.iter().any(|file| reached_files.contains(file.as_str()))
+        // Top-level code concerns the consumer when its file declares something reached.
+        let file = if id == MAIN_SCOPE {
+            files.iter().find(|file| reached_files.contains(file.as_str()))
         } else {
-            scopes.contains(id)
+            files.first()
         };
+        let concerns = if id == MAIN_SCOPE { file.is_some() } else { scopes.contains(id) };
         if concerns {
-            let file = files.first().unwrap_or(&change.file);
+            let file = file.unwrap_or(&change.file);
             notes.push(format!("load-time code of {id} changed ({file})"));
+        } else if let Some(file) = files.first().filter(|_| id == MAIN_SCOPE) {
+            unreached.push(format!("{id} ({file})"));
         } else {
             unreached.push(id.clone());
         }
