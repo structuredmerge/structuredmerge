@@ -342,8 +342,16 @@ const CORE_CONSTANTS: &[&str] = &[
     "Warning",
 ];
 
-/// Dynamic escapes that dispatch a callable by name.
-const SEND_KINDS: &[&str] = &["send", "public_send", "__send__"];
+/// Dynamic escapes that dispatch a callable by name, or fetch one to call.
+const SEND_KINDS: &[&str] = &[
+    "send",
+    "public_send",
+    "__send__",
+    "method",
+    "public_method",
+    "instance_method",
+    "public_instance_method",
+];
 
 /// Besides operators and `to_*` conversions: see [`is_common_name`].
 const COMMON_NAMES: &[&str] = &["inspect", "hash", "eql?", "equal?", "coerce"];
@@ -2202,7 +2210,7 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
 
     // Unchanged dependency callables that may still reach changed code through
     // something the model cannot follow.
-    // `send` can only run a callable: with none changed, directly or through
+    // `send` and `method` can only run a callable: with none changed, directly or through
     // what it calls, there is nothing for it to reach.
     let callables_changed =
         state.changes.keys().any(|id| old.effective.get(id).is_some_and(SymbolRecord::is_callable));
@@ -2525,6 +2533,13 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
             match_implicit(call, &consumed, old, new, state);
         }
         if name_match {
+            // A name keeps the place of its first call, matched or not, so
+            // the notes come out in the order the Ruby analyzer gives them.
+            let at =
+                unresolved.iter().position(|(name, _)| name == &call.name).unwrap_or_else(|| {
+                    unresolved.push((call.name.clone(), vec![]));
+                    unresolved.len() - 1
+                });
             if let Some(change) = named_change(call, &consumer_names, &dependency_names, state) {
                 state.affected.push(AffectedCall {
                     call: call.clone(),
@@ -2533,12 +2548,10 @@ fn match_consumer_calls(consumer: &[FileFacts], old: &World, new: &World, state:
                 });
                 continue;
             }
-            match unresolved.iter_mut().find(|(name, _)| name == &call.name) {
-                Some((_, calls)) => calls.push(call),
-                None => unresolved.push((call.name.clone(), vec![call])),
-            }
+            unresolved[at].1.push(call);
         }
     }
+    unresolved.retain(|(_, calls)| !calls.is_empty());
     let (common, particular): (Vec<_>, Vec<_>) =
         unresolved.into_iter().partition(|(name, _)| is_common_name(name));
     for (name, calls) in particular {
