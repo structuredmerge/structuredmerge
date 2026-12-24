@@ -1522,6 +1522,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "prism-merge"
+version = "0.6.0"
+dependencies = [
+ "ast-merge",
+ "ruby-prism",
+ "serde_json",
+ "sha2 0.10.9",
+ "tree-haver",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1748,6 +1759,27 @@ dependencies = [
  "regex-lite",
  "serde_json",
  "tree-haver",
+]
+
+[[package]]
+name = "ruby-prism"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08c7454f55f588ac8a02e0d240acf6638afab29c92fad4dc7f19c85aca3c0897"
+dependencies = [
+ "ruby-prism-sys",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ruby-prism-sys"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1fcfca28ae22c5f9ca3c93b7e0fd7c8d9e27efe0f845d703b335b18bde125752"
+dependencies = [
+ "cc",
+ "shlex 2.0.1",
 ]
 
 [[package]]
@@ -2095,6 +2127,7 @@ dependencies = [
  "libc",
  "markdown-merge",
  "plain-merge",
+ "prism-merge",
  "rbs-merge",
  "ruby-merge",
  "rust-merge",
@@ -2104,6 +2137,7 @@ dependencies = [
  "structuredmerge-core",
  "structuredmerge-toml-merge",
  "tempfile",
+ "tree-haver",
  "typescript-merge",
  "yaml-merge",
 ]

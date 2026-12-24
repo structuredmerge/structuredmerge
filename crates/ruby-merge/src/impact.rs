@@ -4,8 +4,14 @@
 //!
 //! One pass over the tree records declared scopes with their ancestry,
 //! declared symbols, call sites with what is statically known about their
-//! receiver, and the constructs the static model cannot follow. It mirrors
-//! `Prism::Merge::ImpactExtractor` in the Ruby implementation.
+//! receiver, and the constructs the static model cannot follow.
+//!
+//! This is the fallback extractor. `prism-merge` is the preferred one: it
+//! reads Ruby with the parser Ruby ships, and it is the one held to the shared
+//! `impact-v1` contract and to parity with the Ruby implementation. This one
+//! is best-effort, for builds without a C toolchain: the tree-sitter grammar
+//! rejects some files Ruby accepts, and new impact features land in
+//! `prism-merge` first.
 
 use ast_merge::impact::{
     ArgType, CallShape, CallSite, CallableSignature, ChainRoot, Dispatch, DynamicEscape, FileFacts,

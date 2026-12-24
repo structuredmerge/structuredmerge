@@ -2,7 +2,7 @@
 //!
 //! All parsing, canonical AST fingerprinting, symbol extraction, diffing,
 //! transitive callee propagation, and verdict classification live in the SM
-//! toolkit (`tree-haver`, `ast-merge::impact`, `ruby-merge::impact`,
+//! toolkit (`tree-haver`, `ast-merge::impact`, `prism-merge::impact`,
 //! `rust-merge::impact`, `typescript-merge::impact`).
 
 use ast_merge::impact::{FileFacts, ImpactReport, Level, Verdict, analyze_impact};
@@ -39,21 +39,22 @@ pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Writ
         }
     };
 
-    let before_facts = match collect_facts(&opts.before, opts.lang.as_deref()) {
+    let ruby_backend = ruby_backend();
+    let before_facts = match collect_facts(&opts.before, opts.lang.as_deref(), &ruby_backend) {
         Ok(f) => f,
         Err(err) => {
             let _ = writeln!(stderr, "smorg impact: failed reading --before: {err}");
             return 4;
         }
     };
-    let after_facts = match collect_facts(&opts.after, opts.lang.as_deref()) {
+    let after_facts = match collect_facts(&opts.after, opts.lang.as_deref(), &ruby_backend) {
         Ok(f) => f,
         Err(err) => {
             let _ = writeln!(stderr, "smorg impact: failed reading --after: {err}");
             return 4;
         }
     };
-    let consumer_facts = match collect_facts(&opts.consumer, opts.lang.as_deref()) {
+    let consumer_facts = match collect_facts(&opts.consumer, opts.lang.as_deref(), &ruby_backend) {
         Ok(f) => f,
         Err(err) => {
             let _ = writeln!(stderr, "smorg impact: failed reading --consumer: {err}");
@@ -62,6 +63,12 @@ pub fn run_impact(args: &[String], stdout: &mut dyn Write, stderr: &mut dyn Writ
     };
 
     let report = analyze_impact(&before_facts, &after_facts, &consumer_facts);
+    let read_ruby = [&before_facts, &after_facts, &consumer_facts]
+        .iter()
+        .any(|facts| facts.iter().any(|file| file.language == "ruby"));
+    if read_ruby && ruby_backend == FALLBACK_RUBY_BACKEND {
+        let _ = writeln!(stderr, "{FALLBACK_RUBY_NOTE}");
+    }
 
     if opts.format == "json" {
         match serde_json::to_string_pretty(&report) {
@@ -141,7 +148,94 @@ fn parse_args(args: &[String]) -> Result<Option<ImpactOptions>, String> {
     }))
 }
 
-fn collect_facts(root: &Path, lang: Option<&str>) -> Result<Vec<FileFacts>, String> {
+/// Ruby backends, best first. Prism is the reference; the tree-sitter
+/// extractor is a best-effort fallback for a build without Prism.
+const RUBY_BACKENDS: &[&str] = &["prism", FALLBACK_RUBY_BACKEND];
+const FALLBACK_RUBY_BACKEND: &str = "kreuzberg-language-pack";
+const FALLBACK_RUBY_NOTE: &str = "smorg impact: Ruby was read with the tree-sitter fallback, not Prism; the analysis is best-effort";
+
+/// The backend that reads Ruby for this run, chosen by TreeHaver's parser
+/// service: the backend selected with `tree_haver::with_backend` or named by
+/// `TREE_HAVER_BACKEND`, or else the
+/// first of `RUBY_BACKENDS` that is registered and loads. One backend reads
+/// every file of a run, because fingerprints from different backends do not
+/// compare.
+fn ruby_backend() -> String {
+    select_ruby_backend().unwrap_or_else(|| FALLBACK_RUBY_BACKEND.to_string())
+}
+
+fn select_ruby_backend() -> Option<String> {
+    use tree_haver::{
+        language_pack_provider::LanguagePackProvider,
+        service::{
+            ExecutionContext, ParseOptions, ParserRegistry, ParserSelection,
+            ParserSelectionRequest, TreeHaverParseService,
+        },
+    };
+
+    let registry = ParserRegistry::default();
+    // Prism registers its backend id on construction, so it comes first: an
+    // id that is not registered cannot be requested.
+    #[cfg(feature = "prism")]
+    registry.register(std::sync::Arc::new(prism_merge::PrismProvider::new())).ok()?;
+    let requested =
+        tree_haver::requested_backend_id().filter(|id| RUBY_BACKENDS.contains(&id.as_str()));
+    // Selection probes every candidate. With Prism built in, the fallback may
+    // only answer from a grammar already on this machine, unless it was asked
+    // for by name: ranking it must not download a grammar nobody will use.
+    let fallback = if cfg!(feature = "prism") && requested.as_deref() != Some(FALLBACK_RUBY_BACKEND)
+    {
+        LanguagePackProvider::new_cached_only
+    } else {
+        LanguagePackProvider::new
+    };
+    registry
+        .register(std::sync::Arc::new(fallback(FALLBACK_RUBY_BACKEND.into(), "ruby".into()).ok()?))
+        .ok()?;
+    let service = TreeHaverParseService::with_profile_preferences(
+        [("ruby".to_string(), RUBY_BACKENDS.iter().map(|id| id.to_string()).collect())].into(),
+    )
+    .ok()?;
+    let request = ParserSelectionRequest {
+        language: "ruby".into(),
+        dialect: None,
+        selection: ParserSelection {
+            backend_id: requested,
+            preference: vec![],
+            required_capabilities: vec![],
+        },
+        options: ParseOptions {
+            comments: false,
+            tokens: false,
+            diagnostics: true,
+            native_extensions: false,
+        },
+    };
+    let context = ExecutionContext {
+        cancelled: Default::default(),
+        deadline: None,
+        max_batch_items: 1,
+        max_input_bytes: u64::MAX,
+        max_nodes: usize::MAX,
+        max_diagnostics: usize::MAX,
+    };
+    service.selection_report(&request, &registry.snapshot().ok()?, &context).ok()?.selected_backend
+}
+
+fn ruby_facts(backend: &str, source: &str, file: &str) -> FileFacts {
+    #[cfg(feature = "prism")]
+    if backend == prism_merge::BACKEND_ID {
+        return prism_merge::impact::extract_symbol_facts(source, file);
+    }
+    let _ = backend;
+    ruby_merge::impact::extract_symbol_facts(source, file)
+}
+
+fn collect_facts(
+    root: &Path,
+    lang: Option<&str>,
+    ruby_backend: &str,
+) -> Result<Vec<FileFacts>, String> {
     let mut files = Vec::new();
     collect_files(root, true, &mut files)?;
     files.sort();
@@ -165,7 +259,7 @@ fn collect_facts(root: &Path, lang: Option<&str>) -> Result<Vec<FileFacts>, Stri
         };
 
         out.push(match detected {
-            "ruby" => ruby_merge::impact::extract_symbol_facts(&source, &display_name),
+            "ruby" => ruby_facts(ruby_backend, &source, &display_name),
             "rust" => rust_merge::impact::extract_symbol_facts(&source, &display_name),
             "tsx" => typescript_merge::impact::extract_symbol_facts(&source, &display_name, true),
             _ => typescript_merge::impact::extract_symbol_facts(&source, &display_name, false),
@@ -309,7 +403,7 @@ mod tests {
     fn analyze(language: &str, before: &str, after: &str, consumer: &str) -> ImpactReport {
         let facts = |source: &str, file: &str| match language {
             "rust" => [rust_merge::impact::extract_symbol_facts(source, file)],
-            "ruby" => [ruby_merge::impact::extract_symbol_facts(source, file)],
+            "ruby" => [ruby_facts(&ruby_backend(), source, file)],
             _ => [typescript_merge::impact::extract_symbol_facts(source, file, language == "tsx")],
         };
         // The names matter: a consumer `require "dep"` loads `dep.rb`.
@@ -320,6 +414,7 @@ mod tests {
         )
     }
 
+    #[cfg(feature = "prism")]
     fn kinds(report: &ImpactReport) -> Vec<&'static str> {
         let mut kinds: Vec<_> =
             report.affected_calls.iter().map(|hit| hit.change.kind.as_str()).collect();
@@ -327,7 +422,36 @@ mod tests {
         kinds
     }
 
+    /// What a run that reads Ruby prints to stderr.
+    fn ruby_note() -> String {
+        if cfg!(feature = "prism") { String::new() } else { format!("{FALLBACK_RUBY_NOTE}\n") }
+    }
+
     #[test]
+    #[cfg(feature = "prism")]
+    fn prism_is_the_preferred_ruby_backend() {
+        assert_eq!(ruby_backend(), "prism");
+    }
+
+    #[test]
+    fn the_tree_sitter_fallback_reads_ruby_when_selected() {
+        let (backend, report) = tree_haver::with_backend(FALLBACK_RUBY_BACKEND, || {
+            let report = analyze(
+                "ruby",
+                "class Dep\n  def run(a)\n  end\nend\n",
+                "class Dep\n  def run(a, b)\n  end\nend\n",
+                "require \"dep\"\nDep.new.run(1)\n",
+            );
+            (ruby_backend(), report)
+        })
+        .unwrap();
+        assert_eq!(backend, FALLBACK_RUBY_BACKEND);
+        assert_eq!(report.verdict.as_str(), "BREAKING");
+    }
+
+    // The contract is Prism's. The fallback is best-effort and not held to it.
+    #[test]
+    #[cfg(feature = "prism")]
     fn ruby_impact_contract() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../fixtures/conformance/impact-v1/ruby_cases.json");
@@ -406,7 +530,7 @@ mod tests {
             ("consumer/app.rb", "require \"dep\"\n"),
         ]);
         let (status, stdout, stderr) = scratch.run(&["--json"]);
-        assert_eq!((status, stderr.as_str()), (0, ""));
+        assert_eq!((status, stderr.as_str()), (0, ruby_note().as_str()));
         let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
         let checks: Vec<&str> = report["findings"]
             .as_array()
@@ -426,7 +550,7 @@ mod tests {
             ("consumer/app.rb", "A.f(1, k: 2)\n"),
         ]);
         let (status, stdout, stderr) = scratch.run(&["--json"]);
-        assert_eq!((status, stderr.as_str()), (1, ""));
+        assert_eq!((status, stderr.as_str()), (1, ruby_note().as_str()));
         let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
         let hit = &report["affected_calls"][0];
         assert_eq!(report["verdict"], "BEHAVIORAL");
