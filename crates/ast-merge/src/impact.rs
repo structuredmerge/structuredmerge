@@ -2868,16 +2868,29 @@ fn note_load_time(
 ) {
     let bodies = [load_time_bodies(before), load_time_bodies(after)];
     let (scopes, symbols) = reached(consumer, old, new, state);
+    let loaded = loaded_files(before, after, consumer);
+    // A file the consumer is not seen to load only counts for what no loaded
+    // file declares: reopening a namespace the consumer got elsewhere does
+    // not show the file ran.
+    let elsewhere: HashSet<&str> = before
+        .iter()
+        .chain(after)
+        .filter(|facts| loaded.contains(facts.file.as_str()))
+        .flat_map(|facts| facts.scopes.iter().map(|scope| scope.id.as_str()))
+        .collect();
     let reached_files: HashSet<&str> = before
         .iter()
         .chain(after)
         .filter(|facts| {
-            facts.scopes.iter().any(|scope| scope.id != MAIN_SCOPE && scopes.contains(&scope.id))
-                || facts.symbols.iter().any(|record| symbols.contains(&record.id))
+            let open = loaded.contains(facts.file.as_str());
+            facts.scopes.iter().any(|scope| {
+                scope.id != MAIN_SCOPE
+                    && scopes.contains(&scope.id)
+                    && (open || !elsewhere.contains(scope.id.as_str()))
+            }) || facts.symbols.iter().any(|record| symbols.contains(&record.id))
         })
         .map(|facts| facts.file.as_str())
         .collect();
-    let loaded = loaded_files(before, after, consumer);
     let mut notes = Vec::new();
     let mut required = Vec::new();
     let mut unreached = Vec::new();
