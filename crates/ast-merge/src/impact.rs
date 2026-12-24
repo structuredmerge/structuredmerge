@@ -1824,6 +1824,8 @@ struct State {
     suspects: BTreeMap<String, String>,
     /// Each hidden reach noted, with the consumer's ways into it.
     reach: Vec<(String, Vec<String>)>,
+    /// Each generator and name noted, with the call sites of that name.
+    generated: Vec<(String, Vec<String>)>,
     /// Calls behind each (callee, caller) edge, from both versions.
     edge_calls: HashMap<(String, String), Vec<CallSite>>,
     /// (target, alias) edges.
@@ -1998,6 +2000,30 @@ impl State {
         }
     }
 
+    fn fold_generated(&mut self) {
+        for (key, sites) in std::mem::take(&mut self.generated) {
+            let message = match sites.as_slice() {
+                [site] => format!("{} at {site} is not statically resolvable", &key[1..]),
+                _ => format!(
+                    "{} is not statically resolvable at {} call sites, first at {}",
+                    &key[1..],
+                    sites.len(),
+                    sites[0]
+                ),
+            };
+            self.rename_note(&key, message);
+        }
+    }
+
+    fn rename_note(&mut self, key: &str, message: String) {
+        if let Some(at) = self.uncertainties.iter().position(|known| known == key) {
+            self.uncertainties[at] = message.clone();
+        }
+        if let Some(check) = self.checks.remove(key) {
+            self.checks.insert(message, check);
+        }
+    }
+
     fn fold_reach(&mut self) {
         for (key, entries) in std::mem::take(&mut self.reach) {
             let mut through =
@@ -2006,12 +2032,7 @@ impl State {
                 through.push_str(&format!(" and {} more", entries.len() - REACH_SHOWN));
             }
             let message = format!("{} may reach changed code: called through {through}", &key[1..]);
-            if let Some(at) = self.uncertainties.iter().position(|known| known == &key) {
-                self.uncertainties[at] = message.clone();
-            }
-            if let Some(check) = self.checks.remove(&key) {
-                self.checks.insert(message, check);
-            }
+            self.rename_note(&key, message);
         }
     }
 
@@ -2534,13 +2555,20 @@ fn note_generated(call: &CallSite, scope: &str, old: &World, new: &World, state:
         if state.changes.is_empty() && snippets(before) == snippets(after) {
             continue;
         }
-        state.note(
-            format!(
-                "{ancestor} defines methods dynamically ({} at {}:{}); `{}` at {}:{} is not statically resolvable",
-                escape.kind, escape.file, escape.line, call.name, call.file, call.line
-            ),
-            "dynamic_definition",
+        // One note for each generator and name, however many calls there are.
+        let key = format!(
+            "\0{ancestor} defines methods dynamically ({} at {}:{}); `{}`",
+            escape.kind, escape.file, escape.line, call.name
         );
+        state.note(key.clone(), "dynamic_definition");
+        let site = format!("{}:{}", call.file, call.line);
+        let at = state.generated.iter().position(|(known, _)| known == &key).unwrap_or_else(|| {
+            state.generated.push((key, vec![]));
+            state.generated.len() - 1
+        });
+        if !state.generated[at].1.contains(&site) {
+            state.generated[at].1.push(site);
+        }
         return;
     }
 }
@@ -3206,6 +3234,7 @@ pub fn analyze_impact(
         check_consumer_escapes(consumer, &old, &new, &mut state);
     }
     state.fold_reach();
+    state.fold_generated();
     for message in std::mem::take(&mut state.uncertainties) {
         if !uncertainties.contains(&message) {
             uncertainties.push(message);

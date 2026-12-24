@@ -466,6 +466,8 @@ struct Walker<'s> {
     /// Calls that belong to an escape (by index) without being call sites.
     escape_sites: HashMap<usize, CallSite>,
     frozen_strings: bool,
+    /// How many anonymous classes and modules each scope has built so far.
+    built: HashMap<Option<String>, usize>,
     /// Calls whose receiver is an instance variable, settled in `finish`.
     ivar_calls: Vec<(usize, IvarKey)>,
     ivars: HashMap<IvarKey, BTreeSet<Option<String>>>,
@@ -483,6 +485,7 @@ struct Walker<'s> {
 impl<'s> Walker<'s> {
     fn new(source: &'s str, file: &'s str) -> Self {
         Self {
+            built: HashMap::new(),
             base: source.as_ptr() as usize,
             file,
             symbols: Vec::new(),
@@ -958,6 +961,60 @@ impl<'s> Walker<'s> {
         }
     }
 
+    /// What `Class.new` or `Module.new` builds: "class" or "module".
+    fn scope_builder(node: &Node<'_>) -> Option<&'static str> {
+        let call = node.as_call_node()?;
+        let receiver = call.receiver().filter(is_constant)?;
+        if name_of(&call.name()) != "new" {
+            return None;
+        }
+        match text(&receiver).trim_start_matches("::") {
+            "Class" => Some("class"),
+            "Module" => Some("module"),
+            _ => None,
+        }
+    }
+
+    /// `Class.new(Parent) { ... }` and `Module.new { ... }`: the block is the
+    /// body of a class or module, named `id` when it is assigned to a
+    /// constant. The block does not open a lexical scope for constants.
+    fn built_scope(&mut self, call: &CallNode<'_>, id: Option<String>, ctx: &mut Ctx) {
+        let node = call.as_node();
+        let Some(kind) = Self::scope_builder(&node) else { return };
+        // An anonymous one is told from its siblings by its place in its
+        // scope, which a line number would not keep between two versions.
+        let id = id.unwrap_or_else(|| {
+            let count = self.built.entry(ctx.scope.clone()).or_insert(0);
+            *count += 1;
+            format!("<{kind} {} {} {count}>", self.file, ctx.scope.as_deref().unwrap_or("main"))
+        });
+        let parent = arguments(call).into_iter().next().filter(|_| kind == "class");
+        let superclass = parent
+            .as_ref()
+            .map(|parent| if is_constant(parent) { text(parent) } else { "<dynamic>".to_string() });
+        self.record_call(call, "new", call.receiver().as_ref(), ctx);
+        self.visit_optional(call.arguments().map(|list| list.as_node()), ctx);
+        if let Some(path) = parent.as_ref().filter(|parent| is_constant(parent)).map(text) {
+            // Subclassing runs the parent's `inherited` hook.
+            let inner = Ctx { scope: Some(id.clone()), owner: None, ..ctx.clone() };
+            let shape = CallShape { positional: 1, keywords: vec![] };
+            self.typed_call(
+                &node,
+                "inherited",
+                ReceiverKind::Const,
+                Some(path),
+                Some(shape),
+                &inner,
+            );
+        }
+        let mut inner = self.open_scope(&id, kind, superclass, &node, ctx);
+        inner.nesting = ctx.nesting.clone();
+        let at = self.scopes.len() - 1;
+        let body = call.block().and_then(|block| block.as_block_node()).and_then(|b| b.body());
+        self.visit_optional(body, &mut inner);
+        self.close_scope(at, &inner);
+    }
+
     /// Copy the mixins gathered while walking a body onto its scope record.
     fn close_scope(&mut self, at: usize, inner: &Ctx) {
         let mixins = std::mem::take(&mut self.mixins[self.states[inner.state].mixins]);
@@ -1401,6 +1458,12 @@ impl<'s> Walker<'s> {
             && self.declaration(call, &name, ctx)
         {
             return;
+        }
+        if ctx.owner.is_none()
+            && call.block().is_some_and(|block| block.as_block_node().is_some())
+            && Self::scope_builder(&call.as_node()).is_some()
+        {
+            return self.built_scope(call, None, ctx);
         }
         self.record_call(call, &name, receiver.as_ref(), ctx);
         self.add_late_mixins(call, ctx);
@@ -1952,6 +2015,10 @@ impl<'s> Walker<'s> {
             let at = self.scopes.len() - 1;
             self.visit_generated_class(&call, base, &id, ctx, &mut inner);
             self.close_scope(at, &inner);
+        } else if let Some(call) =
+            value.as_call_node().filter(|_| Self::scope_builder(value).is_some())
+        {
+            self.built_scope(&call, Some(id), ctx);
         } else {
             // The value is computed by whatever it calls.
             let mut inner = Ctx { constant: Some(id), ..ctx.clone() };
@@ -2442,6 +2509,34 @@ mod tests {
         assert_eq!(inner.extends, ["::Outer::Inner", "Singleton"]);
         assert_eq!(inner.prepends, ["::Top"]);
         assert_eq!(inner.nesting, ["Outer"]);
+    }
+
+    #[test]
+    fn reads_the_block_of_class_new_and_module_new_as_a_body() {
+        let facts = extract(
+            "module Outer\n  Named = Class.new(Base) do\n    include Mixin\n    def go; end\n  end\n  Class.new do\n    extend Macros\n    macro :a\n  end\n  Module.new { def help; end }\n  def build\n    Class.new { def inner; end }\n  end\nend\n",
+        );
+        let scope = |id: &str| facts.scopes.iter().find(|scope| scope.id == id).unwrap();
+        let mut ids: Vec<&str> = facts.scopes.iter().map(|scope| scope.id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["<class x.rb Outer 1>", "<module x.rb Outer 2>", "Outer", "Outer::Named"]);
+        let named = scope("Outer::Named");
+        assert_eq!(named.kind, "class");
+        assert_eq!(named.superclass.as_deref(), Some("Base"));
+        assert_eq!(named.includes, ["Mixin"]);
+        assert_eq!(named.nesting, ["Outer"]);
+        let anonymous = scope("<class x.rb Outer 1>");
+        assert_eq!((anonymous.kind.as_str(), anonymous.superclass.as_deref()), ("class", None));
+        assert_eq!(anonymous.extends, ["Macros"]);
+        assert_eq!(scope("<module x.rb Outer 2>").kind, "module");
+        symbol(&facts, "Outer::Named#go");
+        symbol(&facts, "<module x.rb Outer 2>#help");
+        let call = facts.calls.iter().find(|call| call.name == "macro").unwrap();
+        assert_eq!(call.self_scope.as_deref(), Some("<class x.rb Outer 1>"));
+        assert!(call.self_singleton);
+        assert_eq!(call.nesting, ["Outer"]);
+        // Inside a method the block is not read as a class body.
+        symbol(&facts, "Outer#inner");
     }
 
     #[test]
