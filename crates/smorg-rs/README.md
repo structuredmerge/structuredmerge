@@ -381,6 +381,7 @@ bump a change calls for: that is the caller's policy.
 | --- | --- |
 | `removed`, `added` | a public method, constant, class or module went or came; what a removed or added class holds is not listed |
 | `visibility_restricted`, `visibility_loosened` | it stopped or started being public |
+| `kind_changed` | a class became a module or a constant, or the other way round; nothing else is said about it |
 | `signature_narrowed` | some call the old signature accepted is refused |
 | `signature_widened` | every old call is accepted, and more |
 | `signature_changed` | the signature changed and neither can be shown, as when a method with positional arguments gains keywords |
@@ -392,6 +393,11 @@ bump a change calls for: that is the caller's policy.
 | `deprecated` | a `@deprecated` tag was added |
 | `dynamic_definition_changed` | the class generates its methods differently |
 | `file_added`, `file_removed` | a file a consumer could require |
+
+A method or constant a class inherits counts as its own, so moving one to a
+parent or a mixin is not a removal. `initialize` stands for `new`: a change to
+its arguments is reported on `A#initialize`, and `private_class_method :new`
+as `visibility_restricted`.
 
 Public means visible in Ruby, and neither the symbol nor a scope around it is
 hidden by `private_constant`, tagged `@api private`, `@private` or `:nodoc:`

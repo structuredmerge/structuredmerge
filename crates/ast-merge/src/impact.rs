@@ -1345,6 +1345,61 @@ impl World {
             || self.symbols.get(id).is_some_and(|entry| entry.record.kind == "constant")
     }
 
+    fn scope_kind(&self, id: &str) -> Option<&str> {
+        self.scopes.get(id).map(|scope| scope.kind.as_str())
+    }
+
+    /// The record that answers for `id`: its own, or the one its scope
+    /// inherits, renamed to `id`. `None` when the scope does not exist. A
+    /// class with no `initialize` of its own takes the one of `Object`, or
+    /// one of unknown arity when an ancestor is not modelled.
+    fn answering(&self, id: &str) -> Option<SymbolRecord> {
+        if let Some(own) = self.effective.get(id) {
+            return Some(own.clone());
+        }
+        let Some(at) = id.find(['#', '.']) else {
+            let (owner, _) = id.rsplit_once("::")?;
+            self.scopes.get(owner)?;
+            let found = self.effective.get(&self.lookup_const(&format!("::{id}"), &[]))?;
+            return Some(SymbolRecord {
+                id: id.to_string(),
+                owner: owner.to_string(),
+                ..found.clone()
+            });
+        };
+        let (owner, name) = (&id[..at], &id[at + 1..]);
+        let scope = self.scopes.get(owner)?;
+        let singleton = id[at..].starts_with('.');
+        if let Some(found) = self.lookup(owner, name, singleton, None) {
+            let record = self.effective.get(&found.record.id).unwrap_or(&found.record);
+            return Some(SymbolRecord {
+                id: id.to_string(),
+                owner: owner.to_string(),
+                singleton,
+                ..record.clone()
+            });
+        }
+        if singleton || name != "initialize" || scope.kind != "class" {
+            return None;
+        }
+        let modelled =
+            self.ancestors(owner).iter().all(|ancestor| self.scopes.contains_key(ancestor));
+        let parameters = modelled.then(|| CallableSignature::arity(0, 0));
+        Some(SymbolRecord {
+            id: id.to_string(),
+            name: name.to_string(),
+            kind: "method".to_string(),
+            owner: owner.to_string(),
+            signature: parameters
+                .as_ref()
+                .map_or_else(|| "(?)".to_string(), CallableSignature::canonical),
+            parameters,
+            file: scope.file.clone(),
+            line: scope.line,
+            ..SymbolRecord::default()
+        })
+    }
+
     /// Include modules extended by a superclass, whose singleton methods
     /// are also visible on its descendants.
     fn lineage(&self, id: &str) -> Vec<String> {
@@ -1375,6 +1430,8 @@ impl World {
             let record = &entry.record;
             if let Some(peer) = other.symbols.get(id)
                 && record.exported == peer.record.exported
+                && record.body_fingerprint.ends_with(PROTECTED_MARK)
+                    == peer.record.body_fingerprint.ends_with(PROTECTED_MARK)
             {
                 continue;
             }
@@ -1892,6 +1949,8 @@ impl World {
 
 #[derive(Default)]
 struct State {
+    /// What a visibility word or a comment makes private, before and after.
+    hidden: [HashSet<String>; 2],
     changes: BTreeMap<String, SymbolChange>,
     callers: HashMap<String, BTreeSet<String>>,
     unknown_calls: BTreeMap<String, Vec<CallSite>>,
@@ -2175,7 +2234,11 @@ fn change(
 }
 
 fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) -> State {
-    let mut state = State::default();
+    let hidden = [before, after].map(|files| {
+        let tags = files.iter().flat_map(|facts| &facts.tags);
+        tags.filter(|record| record.tag == "private").map(|record| record.id.clone()).collect()
+    });
+    let mut state = State { hidden, ..State::default() };
 
     for (id, prior) in &old.effective {
         let current = new.effective.get(id);
@@ -2191,7 +2254,8 @@ fn compare(before: &[FileFacts], after: &[FileFacts], old: &World, new: &World) 
                         .parameters
                         .as_ref()
                         .zip(current.parameters.as_ref())
-                        .is_some_and(|(a, b)| a.defaults != b.defaults) =>
+                        .is_some_and(|(a, b)| a.defaults != b.defaults)
+                    || old.scope_kind(id) != new.scope_kind(id) =>
             {
                 ChangeKind::BodyChanged
             }
@@ -2837,9 +2901,57 @@ fn named_change(
     state.changes.get(*only).cloned()
 }
 
+/// A class that can no longer be constructed: it became a module, or made
+/// `new` private.
+fn lost_constructor(
+    call: &CallSite,
+    old: &World,
+    new: &World,
+    state: &State,
+) -> Option<SymbolChange> {
+    if !old.conv.arity_model
+        || call.dispatch != Dispatch::Method
+        || call.name != "new"
+        || call.receiver_kind != ReceiverKind::Const
+    {
+        return None;
+    }
+    let scope = old.named_scope(call)?;
+    let id = format!("{scope}.new");
+    if old.scope_kind(&scope) != Some("class")
+        || !old.dependency_scope(&scope)
+        || new.symbols.contains_key(&id)
+    {
+        return None;
+    }
+    let hidden =
+        |world: &World, side: usize| hidden_new(world, &scope, || state.hidden[side].contains(&id));
+    let kind = if new.scope_kind(&scope) == Some("module") {
+        ChangeKind::Removed
+    } else if hidden(new, 1) && !hidden(old, 0) && !call.bypass_visibility {
+        ChangeKind::VisibilityRestricted
+    } else {
+        return None;
+    };
+    let record = old.answering(&format!("{scope}#initialize"))?;
+    Some(SymbolChange {
+        symbol_id: id,
+        name: "new".to_string(),
+        ..change(&record, None, kind, None)
+    })
+}
+
 /// Match one consumer call. Returns whether it is a call on a receiver of
 /// unknown type that could be a call to a changed callable.
 fn match_call(call: &CallSite, old: &World, new: &World, state: &mut State) -> bool {
+    if let Some(change) = lost_constructor(call, old, new, state) {
+        state.affected.push(AffectedCall {
+            call: call.clone(),
+            change,
+            matched_by: "constructor".into(),
+        });
+        return false;
+    }
     let resolution = old.resolve(call);
     let next_resolution = new.resolve(call);
     // A mixin or parent may disappear from the lookup chain while its
@@ -3668,6 +3780,15 @@ pub struct ApiReport {
     pub parse_errors: Vec<String>,
 }
 
+/// Whether a class makes its own `new` private: a `new` it declares, or the
+/// inherited one named by a visibility word.
+fn hidden_new(world: &World, id: &str, tagged: impl Fn() -> bool) -> bool {
+    match world.effective.get(&format!("{id}.new")) {
+        Some(declared) => !declared.exported,
+        None => tagged(),
+    }
+}
+
 /// The two versions and what their comments say, for the public-API report.
 struct Api<'a> {
     worlds: [&'a World; 2],
@@ -3683,7 +3804,7 @@ impl Api<'_> {
     /// Public: visible in Ruby, and neither it nor a scope around it is
     /// hidden by `private_constant`, tagged private, or named internal.
     fn public(&self, record: &SymbolRecord, side: usize) -> bool {
-        if !record.exported {
+        if !record.exported && !self.constructor(record, side) {
             return false;
         }
         let names: Vec<&str> =
@@ -3710,10 +3831,23 @@ impl Api<'_> {
         })
     }
 
+    /// `initialize` is private, but its arguments are those of `new`.
+    fn constructor(&self, record: &SymbolRecord, side: usize) -> bool {
+        let world = self.worlds[side];
+        record.id.ends_with("#initialize")
+            && world.scope_kind(&record.owner) == Some("class")
+            && !hidden_new(world, &record.owner, || {
+                self.tagged(&format!("{}.new", record.owner), side, "private")
+            })
+    }
+
     /// Whether the scope that holds this symbol is public in that version.
     fn holder_public(&self, record: &SymbolRecord, side: usize) -> bool {
-        core_id(&record.owner)
-            || self.worlds[side]
+        if core_id(&record.owner) {
+            return true;
+        }
+        self.worlds[side].scope_kind(&record.owner).is_some()
+            && self.worlds[side]
                 .effective
                 .get(&record.owner)
                 .is_some_and(|holder| self.public(holder, side))
@@ -3796,10 +3930,18 @@ pub fn analyze_api(before: &[FileFacts], after: &[FileFacts], internal: &[String
 
 fn api_symbol_facts(api: &Api<'_>, state: &State, facts: &mut Vec<ApiFact>) {
     let [old, new] = api.worlds;
-    let ids: BTreeSet<&String> = old.effective.keys().chain(new.effective.keys()).collect();
-    for id in ids {
-        let before = old.effective.get(id);
-        let after = new.effective.get(id);
+    // A visibility word can name an inherited method, which has no symbol.
+    let named = api.tags.iter().flat_map(HashMap::keys).filter(|id| id.contains(['#', '.']));
+    let named = named.map(|id| match id.strip_suffix(".new") {
+        Some(owner) => format!("{owner}#initialize"),
+        None => id.to_string(),
+    });
+    let ids: BTreeSet<String> =
+        old.effective.keys().chain(new.effective.keys()).cloned().chain(named).collect();
+    for id in &ids {
+        let before = old.answering(id);
+        let after = new.answering(id);
+        let (before, after) = (before.as_ref(), after.as_ref());
         let Some(record) = after.or(before) else { continue };
         // A class Ruby defines is not the library's to add or remove.
         if !(before.is_some() && after.is_some())
@@ -3866,8 +4008,17 @@ fn api_changes(
     fact: &mut AddFact<'_>,
 ) {
     let [old, new] = api.worlds;
+    // One side of the comparison is inherited.
+    let moved = !(old.effective.contains_key(id) && new.effective.contains_key(id));
     if api.tagged(id, 1, "deprecated") && !api.tagged(id, 0, "deprecated") {
         fact("deprecated", None, None, None);
+    }
+    if !after.is_callable() {
+        let was = old.scope_kind(id).unwrap_or(&before.kind);
+        let now = new.scope_kind(id).unwrap_or(&after.kind);
+        if was != now {
+            return fact("kind_changed", Some(was.to_string()), Some(now.to_string()), None);
+        }
     }
     if matches!(after.kind.as_str(), "class" | "module") {
         let lineage = |world: &World| -> Vec<String> {
@@ -3934,6 +4085,10 @@ fn api_changes(
             Some(after.signature.clone()),
             None,
         );
+    } else if moved {
+        if before.body_fingerprint != after.body_fingerprint {
+            fact("body_changed", None, None, None);
+        }
     } else if let Some(change) = state.changes.get(id) {
         fact(
             "body_changed",
