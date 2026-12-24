@@ -4,6 +4,21 @@
 
 ### Added
 
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- Add experimental `smorg impact` to compare dependency versions against Ruby, Rust and TypeScript consumers and report affected calls and analysis gaps in text or JSON. The Ruby model resolves constants, inheritance, mixins, aliases, visibility and generated methods, follows changes through helper calls, load-time code and the calls Ruby makes on its own, and shares its report format and contract cases with `smorg-rb impact`. Rust and TypeScript support is syntactic.
 - Show the StructuredMerge logo at the top of the root README and every hand-written crate README, as the Ruby implementation does.
 - Document every crate: each crate README now has a synopsis, configuration notes and a usage example, and READMEs were added for `ast-crispr`, `ast-merge-git`, `bash-merge`, `rbs-merge`, `smorg`, `structuredmerge-core-py` and `ingest_observation`. The READMEs are also the crate-level rustdoc, so their examples run as doctests and docs.rs has a front page.
 - `smorg impact` types a receiver through what methods return and what constructors are given. A method whose body ends in `Const.new(...)` (also memoized as `@x ||= Const.new(...)`) returns a `Const`, so `client.auth_code.get_token` resolves when `client` and `auth_code` are such methods. An instance variable set from an `initialize` parameter holds the class every construction passes (`Strategy.new(self)`). Anything that could put another object there (an early `return`, a `rescue`, an attribute writer, a reassigned parameter, a subclass `initialize`, a construction with another or unknown argument) leaves the receiver untyped, as before.
@@ -17,6 +32,7 @@
 
 ### Changed
 
+- [kc] alef-1-0-1: Upgrade `alef` from `1.0.0` to `1.0.1` (with the reviewed GitHub-published checksum) and regenerate bindings, docs, e2e suites, and test apps for `0.6.0`.
 - Promote `ruby-prism` to the Ruby provider in `contracts/PARSER_PROMOTION_EVIDENCE.md`. Ruby merging stays on tree-sitter in `ruby-merge` until it is ported to `prism-merge`.
 - `smorg impact` reads Ruby with Prism, the parser Ruby itself ships, in the new `prism-merge` crate (the counterpart of the `prism-merge` gem). Files the tree-sitter grammar rejected (in `parser`, `rubocop`, `rubocop-ast`, `dry-core`, `dry-schema`, `dry-types` and `pry`) are now analyzed, and the Rust and Ruby analyzers agree on all 86 dependency upgrades swept. The tree-sitter extractor stays in `ruby_merge::impact` as a best-effort fallback: `smorg` built with `--no-default-features` (no C compiler or libclang needed) uses it and says so on stderr. Prism is a TreeHaver parser provider (`prism_merge::PrismProvider`), and `smorg impact` picks its Ruby backend through TreeHaver's parse service with the ordered preference `prism`, then `kreuzberg-language-pack`. `TREE_HAVER_BACKEND` names the backend to use instead, as in the Ruby `tree_haver` (`tree_haver::requested_backend_id`).
 - `smorg impact` reports findings in four levels: what breaks, what changed, what could not be checked and what was ruled out. The verdict now comes from the calls the model resolved; what could not be checked is listed and no longer makes the verdict UNKNOWN. `--strict` and the new `strict_verdict` JSON field keep the old rule. The JSON report gains `strict_verdict` and `findings`.
@@ -33,9 +49,9 @@
 - `smorg impact` rules out what a Ruby dependency could only do through another library: when the consumer neither requires nor names it, its load-time changes, changed requires, and name matches on untyped receivers no longer make `--strict` answer UNKNOWN. Each such finding says so. The doubt stays when the consumer calls `Bundler.require` or loads by a computed name, reads a global the dependency assigns, or when the dependency changed something at top level, in a class Ruby defines, or in a class the consumer declares.
 - `smorg impact` rules out more of what an untouched Ruby dependency cannot do: a changed method or constant at top level, in a class Ruby defines, or in a class the consumer declares keeps the doubt only when the consumer could meet it. That is when the consumer writes its name, computes a method name (`send`), or Ruby calls it itself (an operator, `to_s`, `each`, `initialize`, `require` and the like). A dependency that patches `String` with a method the consumer never calls no longer makes `--strict` answer UNKNOWN.
 
-### Deprecated
-
 ### Removed
+
+- [kc] publish-drop-macos-runners: Remove `macos-15` (`macos-arm64`) jobs from `.github/workflows/publish.yml` so GitHub macOS runner starvation cannot block releases.
 
 ### Fixed
 
@@ -55,22 +71,6 @@
 - `smorg impact` no longer counts the top-level code of a Ruby file as reached because the file reopens a namespace the consumer got from a file it requires. A file the consumer is not seen to load now counts only for what no loaded file declares.
 - `smorg impact` reads a load path anchored at `__dir__` (`load "#{__dir__}/lib/version.rb"`) as a file beside the one that loads it. It counted as a load by a computed name.
 - `smorg impact` no longer answers SAFE when a Ruby dependency changed, added or removed a `method_missing` that may answer a consumer call on a receiver of unknown type. Such calls are now one unchecked finding, UNKNOWN under `--strict`. A changed `respond_to_missing?` does the same for `respond_to?`.
-
-### Security
-
-## [0.6.0] - 2026-12-23
-
-### Added
-
-- Add experimental `smorg impact` to compare dependency versions against Ruby, Rust and TypeScript consumers and report affected calls and analysis gaps in text or JSON. The Ruby model resolves constants, inheritance, mixins, aliases, visibility and generated methods, follows changes through helper calls, load-time code and the calls Ruby makes on its own, and shares its report format and contract cases with `smorg-rb impact`. Rust and TypeScript support is syntactic.
-
-### Changed
-
-- [kc] alef-1-0-1: Upgrade `alef` from `1.0.0` to `1.0.1` (with the reviewed GitHub-published checksum) and regenerate bindings, docs, e2e suites, and test apps for `0.6.0`.
-
-### Removed
-
-- [kc] publish-drop-macos-runners: Remove `macos-15` (`macos-arm64`) jobs from `.github/workflows/publish.yml` so GitHub macOS runner starvation cannot block releases.
 
 ## [0.5.1] - 2026-12-23
 
