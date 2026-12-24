@@ -375,6 +375,13 @@ jobs:
       - name: Place fixtures beside kernel
         shell: bash
         run: mv shared-fixtures ../fixtures
+      # Install the toolchain once, up front. Otherwise the first cargo or rustfmt
+      # proxy call upgrades the runner's preinstalled stable, and two at once corrupt it.
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          components: rust-src, rustfmt, clippy
       - name: Install Alef formatters
         shell: bash
         run: |
