@@ -21,6 +21,13 @@ The Ruby implementation,
 [`prism-merge`](https://github.com/structuredmerge/structuredmerge-ruby), is the
 behavioural reference; this crate follows it through shared fixtures.
 
+`ruby_merge::impact` is the fallback Ruby fact extractor for dependency impact
+analysis. The preferred one is
+[`prism-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/prism-merge#impact-facts),
+which reads Ruby with Prism: it is the one held to the shared contract, and
+`smorg impact` uses it whenever it is built in. This one is best-effort, for
+builds without a C toolchain.
+
 ## 💡 Info you can shake a stick at
 
 Built and tested with the stable Rust toolchain. No minimum supported Rust version is declared.

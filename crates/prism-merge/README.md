@@ -17,7 +17,8 @@ that Ruby parses is a file this crate parses, and formatting-only differences
 (quote style, guard style, endless methods, `and`/`&&`) leave fingerprints
 unchanged without per-pattern normalization.
 
-Ruby merging stays in
+`smorg impact` prefers this backend and falls back to the tree-sitter extractor
+in `ruby-merge` only when this crate is not built in. Ruby merging stays in
 [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge),
 the tree-sitter-backed family crate. This crate registers its backend with
 [`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver)

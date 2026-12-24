@@ -17,6 +17,12 @@ path = "src/main.rs"
 name = "smorg-rs"
 path = "src/main.rs"
 
+[features]
+default = ["prism"]
+# Read Ruby with Prism for `smorg impact`. Needs a C compiler and libclang to
+# build; without it Ruby is read with the tree-sitter fallback.
+prism = ["dep:prism-merge"]
+
 [dependencies]
 ast-merge = { version = "0.6.0", path = "../ast-merge" }
 ast-merge-git = { version = "0.6.0", path = "../ast-merge-git" }
@@ -27,7 +33,7 @@ go-merge = { version = "0.6.0", path = "../go-merge" }
 json-merge = { version = "0.6.0", path = "../json-merge" }
 markdown-merge = { version = "0.6.0", path = "../markdown-merge" }
 plain-merge = { version = "0.6.0", path = "../plain-merge" }
-prism-merge = { version = "0.6.0", path = "../prism-merge" }
+prism-merge = { version = "0.6.0", path = "../prism-merge", optional = true }
 rbs-merge = { version = "0.6.0", path = "../rbs-merge" }
 ruby-merge = { version = "0.6.0", path = "../ruby-merge" }
 rust-merge = { version = "0.6.0", path = "../rust-merge" }
@@ -37,6 +43,7 @@ serde_json = "1.0"
 structuredmerge-core = { version = "0.6.0", path = "../structuredmerge-core" }
 tempfile = "3"
 toml-merge = { package = "structuredmerge-toml-merge", version = "0.6.0", path = "../toml-merge" }
+tree-haver = { version = "0.6.0", path = "../tree-haver" }
 typescript-merge = { version = "0.6.0", path = "../typescript-merge" }
 yaml-merge = { version = "0.6.0", path = "../yaml-merge" }
 

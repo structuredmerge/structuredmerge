@@ -4,6 +4,7 @@
 
 ### Added
 
+- `tree_haver::preferred_backend` returns the first registered backend from a list given best first, as `preferred:` does in the Ruby `tree_haver`. `smorg impact` uses it to choose how Ruby is read.
 - Show the StructuredMerge logo at the top of the root README and every hand-written crate README, as the Ruby implementation does.
 - Document every crate: each crate README now has a synopsis, configuration notes and a usage example, and READMEs were added for `ast-crispr`, `ast-merge-git`, `bash-merge`, `rbs-merge`, `smorg`, `structuredmerge-core-py` and `ingest_observation`. The READMEs are also the crate-level rustdoc, so their examples run as doctests and docs.rs has a front page.
 - `smorg impact` types a receiver through what methods return and what constructors are given. A method whose body ends in `Const.new(...)` (also memoized as `@x ||= Const.new(...)`) returns a `Const`, so `client.auth_code.get_token` resolves when `client` and `auth_code` are such methods. An instance variable set from an `initialize` parameter holds the class every construction passes (`Strategy.new(self)`). Anything that could put another object there (an early `return`, a `rescue`, an attribute writer, a reassigned parameter, a subclass `initialize`, a construction with another or unknown argument) leaves the receiver untyped, as before.
@@ -14,7 +15,7 @@
 ### Changed
 
 - Promote `ruby-prism` to the Ruby provider in `contracts/PARSER_PROMOTION_EVIDENCE.md`. Ruby merging stays on tree-sitter in `ruby-merge` until it is ported to `prism-merge`.
-- `smorg impact` reads Ruby with Prism, the parser Ruby itself ships, in the new `prism-merge` crate (the counterpart of the `prism-merge` gem). Files the tree-sitter grammar rejected (in `parser`, `rubocop`, `rubocop-ast`, `dry-core`, `dry-schema`, `dry-types` and `pry`) are now analyzed, and the Rust and Ruby analyzers agree on all 86 dependency upgrades swept. The never-released `ruby_merge::impact` moved to `prism_merge::impact`. Building `smorg` now needs a C compiler and libclang.
+- `smorg impact` reads Ruby with Prism, the parser Ruby itself ships, in the new `prism-merge` crate (the counterpart of the `prism-merge` gem). Files the tree-sitter grammar rejected (in `parser`, `rubocop`, `rubocop-ast`, `dry-core`, `dry-schema`, `dry-types` and `pry`) are now analyzed, and the Rust and Ruby analyzers agree on all 86 dependency upgrades swept. The tree-sitter extractor stays in `ruby_merge::impact` as a best-effort fallback: `smorg` built with `--no-default-features` (no C compiler or libclang needed) uses it and says so on stderr.
 - `smorg impact` reports findings in four levels: what breaks, what changed, what could not be checked and what was ruled out. The verdict now comes from the calls the model resolved; what could not be checked is listed and no longer makes the verdict UNKNOWN. `--strict` and the new `strict_verdict` JSON field keep the old rule. The JSON report gains `strict_verdict` and `findings`.
 - `smorg impact` follows methods, classes and constants declared inside class-body and top-level conditionals as declarations. A change to one no longer counts as changed load-time code.
 - `smorg impact` names load-time code only for classes the consumer reaches, counts the rest in one finding, and names the file whose load-time code changed.

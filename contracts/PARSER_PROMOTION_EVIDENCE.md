@@ -8,7 +8,7 @@ promotion.
 
 | Candidate | Existing authority/baseline | Current kernel integration | Decision state | Next evidence required |
 | --- | --- | --- | --- | --- |
-| `ruby-prism` | Ruby Prism provider (the `prism-merge` gem), the shared `impact-v1` fixture contract and retained Slice 1021–1023 reports | The `prism-merge` provider crate, which registers the `prism` backend with `tree-haver`; `smorg impact` reads Ruby through it | Promoted as the Ruby provider (see below) | Port Ruby merging from `ruby-merge` to `prism-merge`, run Ruby golden-master and micro/dev with source-preservation and reliability gates, then retire the tree-sitter Ruby path |
+| `ruby-prism` | Ruby Prism provider (the `prism-merge` gem), the shared `impact-v1` fixture contract and retained Slice 1021–1023 reports | The `prism-merge` provider crate, which registers the `prism` backend with `tree-haver`; `smorg impact` prefers it and falls back to tree-sitter only when it is not built in | Promoted as the Ruby provider (see below) | Port Ruby merging from `ruby-merge` to `prism-merge`, run Ruby golden-master and micro/dev with source-preservation and reliability gates, then retire the tree-sitter Ruby path |
 | `oxc_parser` | TypeScript compiler provider and TS/TSX installed-artifact fixtures | Not present in `Cargo.lock` or workspace manifests | Deferred; no promotion | Compare TS/TSX ownership, diagnostics and source bytes against the installed provider and golden corpus |
 | `swc_ecma_parser` | TypeScript compiler provider and TS/TSX installed-artifact fixtures | Not present in `Cargo.lock` or workspace manifests | Deferred; no promotion | Run the same TS/TSX comparison as `oxc_parser`; retain whichever evidence actually passes |
 | `saphyr` | Ruby Psych/YAML provider and typed YAML fixtures | Not present in `Cargo.lock` or workspace manifests | Deferred; no promotion | Compare YAML comments, anchors, diagnostics, ownership and source preservation against Psych |
@@ -37,7 +37,8 @@ promotion.
   `prism-merge` crate. Evidence: all 499 cases of the shared `impact-v1`
   contract pass, and the Rust and Ruby analyzers agree on 86 of 86 real
   dependency upgrades swept across three gems, where the tree-sitter
-  extractor agreed on 79. Ruby merging still runs on tree-sitter in
+  extractor agreed on 79. The tree-sitter extractor stays in `ruby-merge` as a
+  best-effort fallback, not held to the contract. Ruby merging still runs on tree-sitter in
   `ruby-merge` until it is ported and passes the gates in the matrix.
   `structuredmerge-core` does not depend on `ruby-prism` yet.
 

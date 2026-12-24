@@ -2136,6 +2136,7 @@ dependencies = [
  "structuredmerge-core",
  "structuredmerge-toml-merge",
  "tempfile",
+ "tree-haver",
  "typescript-merge",
  "yaml-merge",
 ]

@@ -1118,6 +1118,13 @@ pub fn backend_reference(id: &str) -> Option<BackendReference> {
         .cloned()
 }
 
+/// The first backend in `preferred`, in order, that is registered. A provider
+/// crate registers its backend on first use, so a backend that is not built
+/// in is passed over for the next one.
+pub fn preferred_backend(preferred: &[&str]) -> Option<BackendReference> {
+    preferred.iter().find_map(|id| backend_reference(id))
+}
+
 pub fn registered_backends() -> Vec<BackendReference> {
     let mut backends = backend_registry()
         .lock()

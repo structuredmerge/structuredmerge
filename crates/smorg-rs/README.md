@@ -54,6 +54,10 @@ This crate is part of the StructuredMerge Rust package family. The implementatio
 cargo install smorg
 ```
 
+The default build reads Ruby with Prism for `smorg impact`, which needs a C
+compiler and libclang. Without them, `cargo install smorg --no-default-features`
+builds a `smorg` that reads Ruby with a best-effort tree-sitter fallback.
+
 This installs both `smorg` and `smorg-rs`.
 
 ## ⚙️ Configuration

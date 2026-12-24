@@ -67,7 +67,7 @@ The family is intentionally layered:
 | [`yaml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-merge#readme) | YAML | Key-aware YAML template merge. |
 | [`structuredmerge-toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/toml-merge#readme) | TOML | Table- and key-aware TOML template merge. |
 | [`markdown-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/markdown-merge#readme) | Markdown | Heading-section merge, with nested merges for fenced code. |
-| [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge#readme) | Ruby source | Declaration-aware merge. |
+| [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge#readme) | Ruby source | Declaration-aware merge, and the fallback Ruby extractor for impact analysis. |
 | [`rust-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/rust-merge#readme) | Rust source | Item-aware two-way and three-way merge; tree-sitter and `syn` backends. |
 | [`go-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/go-merge#readme) | Go source | Declaration-aware two-way and three-way merge. |
 | [`typescript-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/typescript-merge#readme) | TypeScript, TSX | Declaration-aware two-way and three-way merge; Oxc provider. |
@@ -147,7 +147,7 @@ Short pointers only. Each feature is documented where it lives.
   of a dependency against the code that uses it, without running either, and
   reports SAFE, BEHAVIORAL, BREAKING or UNKNOWN. The engine is
   [`ast_merge::impact`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge#impact-analysis); the Ruby extractor is in
-  [`prism-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/prism-merge#impact-facts).
+  [`prism-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/prism-merge#impact-facts), with a best-effort tree-sitter fallback in `ruby-merge`.
 - **Templates.** [`ast-template`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-template#readme) applies a template
   directory to a project and converges;
   [`kettle-rusty`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/kettle-rusty#readme) keeps a Rust crate's

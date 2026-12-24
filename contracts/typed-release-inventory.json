@@ -215,6 +215,7 @@
         "rust-merge",
         "structuredmerge-core",
         "structuredmerge-toml-merge",
+        "tree-haver",
         "typescript-merge",
         "yaml-merge"
       ]
