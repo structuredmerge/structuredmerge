@@ -166,7 +166,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: bfcce8773a53788823a0aac7a7d413bf1987fb7a
+          ref: 99d9e1a4e79b2ecc21b475de5994412b9437036c
           path: shared-fixtures
       - name: Place fixtures beside kernel
         shell: bash
@@ -910,7 +910,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: bfcce8773a53788823a0aac7a7d413bf1987fb7a
+          ref: 99d9e1a4e79b2ecc21b475de5994412b9437036c
           path: shared-fixtures
       - name: Place fixtures beside kernel
         shell: bash
@@ -957,7 +957,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: bfcce8773a53788823a0aac7a7d413bf1987fb7a
+          ref: 99d9e1a4e79b2ecc21b475de5994412b9437036c
           path: shared-fixtures
       - name: Place fixtures beside kernel
         shell: bash

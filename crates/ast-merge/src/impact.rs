@@ -220,6 +220,24 @@ pub struct ScopeRecord {
     pub body_fingerprint: Option<String>,
 }
 
+/// A mixin applied outside the body of the class or module that receives it.
+/// `target` and `path` are unresolved constant paths, looked up from
+/// `nesting`; `kind` is `include`, `extend` or `prepend`.
+///
+/// Without `hook`, `target` itself gains the mixin: `Target.extend(Mod)` or
+/// `Target.class_eval { extend Mod }`. With `hook` (`included`, `extended` or
+/// `prepended`), `target` is a module whose hook applies the mixin to
+/// whatever mixes `target` in.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MixinRecord {
+    pub target: String,
+    pub nesting: Vec<String>,
+    pub kind: String,
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<String>,
+}
+
 /// Id of the scope that holds a file's top-level statements.
 pub const MAIN_SCOPE: &str = "<main>";
 /// Suffix on the fingerprint of a protected method.
@@ -262,8 +280,16 @@ const PROTOCOL_METHODS: &[&str] = &[
     "deconstruct",
     "deconstruct_keys",
 ];
-/// Built-in queries that never call back into the receiver.
+/// Built-ins that never call back into the receiver. Mixing in and
+/// `class_eval` run a hook or a block, which are modelled on their own.
 const INERT_QUERIES: &[&str] = &[
+    "include",
+    "extend",
+    "prepend",
+    "class_eval",
+    "module_eval",
+    "class_exec",
+    "module_exec",
     "nil?",
     "class",
     "frozen?",
@@ -388,6 +414,8 @@ pub struct FileFacts {
     pub parse_errors: Vec<String>,
     #[serde(default)]
     pub scopes: Vec<ScopeRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mixins: Vec<MixinRecord>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -666,6 +694,7 @@ impl World {
         };
         world.add_facts(dependency, true);
         world.add_facts(consumer, false);
+        world.apply_mixins(dependency.iter().chain(consumer).flat_map(|facts| &facts.mixins));
         world.add_scope_symbols();
 
         let ids: Vec<String> = world.scopes.keys().cloned().collect();
@@ -738,6 +767,69 @@ impl World {
             _ => {
                 self.symbols
                     .insert(record.id.clone(), Entry { record: record.clone(), dependency });
+            }
+        }
+    }
+
+    /// Mixins applied from outside a class body, then the ones a module's
+    /// `included`, `extended` or `prepended` hook applies to whatever mixes
+    /// the module in. A granted mixin is added last, as Ruby does.
+    fn apply_mixins<'f>(&mut self, records: impl Iterator<Item = &'f MixinRecord>) {
+        fn list<'s>(scope: &'s mut Scope, kind: &str) -> &'s mut Vec<ConstRef> {
+            match kind {
+                "include" => &mut scope.includes,
+                "extend" => &mut scope.extends,
+                _ => &mut scope.prepends,
+            }
+        }
+        let mut grants: HashMap<(String, String), Vec<(String, ConstRef)>> = HashMap::new();
+        for record in records {
+            let owner = self.resolve_const(&record.target, &record.nesting);
+            let reference = (record.path.clone(), record.nesting.clone());
+            if let Some(hook) = &record.hook {
+                grants
+                    .entry((owner, hook.clone()))
+                    .or_default()
+                    .push((record.kind.clone(), reference));
+            } else if let Some(scope) = self.scopes.get_mut(&owner) {
+                let list = list(scope, &record.kind);
+                if !list.contains(&reference) {
+                    list.push(reference);
+                }
+            }
+        }
+        if grants.is_empty() {
+            return;
+        }
+        let ids: Vec<String> = self.scopes.keys().cloned().collect();
+        loop {
+            let mut added = false;
+            for id in &ids {
+                for (kind, hook) in
+                    [("include", "included"), ("extend", "extended"), ("prepend", "prepended")]
+                {
+                    let Some(refs) = self.scopes.get_mut(id).map(|scope| list(scope, kind).clone())
+                    else {
+                        continue;
+                    };
+                    for (path, nesting) in refs {
+                        let module = self.resolve_const(&path, &nesting);
+                        let Some(granted) = grants.get(&(module, hook.to_string())) else {
+                            continue;
+                        };
+                        let Some(scope) = self.scopes.get_mut(id) else { continue };
+                        for (kind, reference) in granted {
+                            let list = list(scope, kind);
+                            if !list.contains(reference) {
+                                list.push(reference.clone());
+                                added = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if !added {
+                break;
             }
         }
     }
