@@ -58,6 +58,8 @@ pub use ast_crispr::{
 pub use ast_crispr::{CrisprDestinationReport, CrisprMatchReport, CrisprSelectionReport};
 pub use ast_crispr::{CrisprLimitConstraint, CrisprLimitOperator, CrisprLimitReport};
 pub use structural::*;
+mod source_process;
+pub use source_process::*;
 mod templates;
 pub use templates::*;
 pub mod artifact_inventory;

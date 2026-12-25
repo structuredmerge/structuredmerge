@@ -1,11 +1,11 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "python",
-  "review_reason": "Additive: classify_template_target and TemplateTargetClassification exported; no existing signature changed",
+  "review_reason": "Additive: process_source and ProcessReport records exported; no existing signature changed",
   "files": {
-    "structuredmerge_core/__init__.py": "c8677bec5edf883117ba9675a0bb9cd67c8577f1ed52f688b07d13a51e8b5c4b",
-    "structuredmerge_core/_native.pyi": "90900c3de1b82342101c7d4bef3783b0410ef3ec90577ea889fcb27e09617d22",
-    "structuredmerge_core/api.py": "e94279523dbf8b0d957e1419c2c18c917042a5fcf40273ef385258dca13c7c19",
+    "structuredmerge_core/__init__.py": "e0a1af671ed9d94b2355c9feaa85257a3f79943a39aa35fa4ecea65ff4fdb49c",
+    "structuredmerge_core/_native.pyi": "67fc03f97373acccee821ecec20ca7b81c8274a567cdb79118df5d2ba950a9d9",
+    "structuredmerge_core/api.py": "4b944ca9b20e8c6af8c5fd7a013f9ffff5f1aea87d6b32097e3ae83ef84ce6e2",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
     "structuredmerge_core/options.py": "bd4cf941ccbd622f743a2364253365206b922ee2f48597fe2bfd62a9fd115640",
     "structuredmerge_core/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
