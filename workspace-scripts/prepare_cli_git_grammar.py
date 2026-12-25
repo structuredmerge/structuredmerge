@@ -8,7 +8,9 @@ The resulting cache is retained for the job; callers own its final cleanup.
 import argparse
 import json
 import os
+import sys
 import tempfile
+import time
 from pathlib import Path
 
 from check_core_python_source import run
@@ -16,6 +18,7 @@ from typed_cli_git import CAPTURE_LIMIT, digest
 
 ROOT = Path(__file__).resolve().parents[1]
 PROVISION_BUDGET = 256 * 1024**2
+RETRY_DELAYS = (5, 15)
 
 
 def prepare(binary, destination):
@@ -104,6 +107,10 @@ def prepare(binary, destination):
             report.update(passed=True, cache=str(destination))
     except Exception as error:
         report["error"] = str(error)
+        # CI does not keep the evidence directory, so show the CLI's own message.
+        stderr = evidence / "provision.stderr"
+        if stderr.is_file():
+            print(stderr.read_text(errors="replace")[-4000:], file=sys.stderr, flush=True)
         raise
     finally:
         (evidence / "report.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -111,9 +118,24 @@ def prepare(binary, destination):
     return report
 
 
+def prepare_with_retries(binary, destination):
+    """Retry failed runs; each attempt starts from a new cold cache.
+
+    Only RuntimeError (the CLI run failed, typically a grammar download) is retried.
+    A wrong merge result or an unusable destination fails at once.
+    """
+    for delay in RETRY_DELAYS:
+        try:
+            return prepare(binary, destination)
+        except RuntimeError as error:
+            print(f"{error}; retrying in {delay}s", file=sys.stderr, flush=True)
+            time.sleep(delay)
+    return prepare(binary, destination)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--cache", type=Path, required=True)
     args = parser.parse_args()
-    print(json.dumps(prepare(args.binary, args.cache), indent=2))
+    print(json.dumps(prepare_with_retries(args.binary, args.cache), indent=2))

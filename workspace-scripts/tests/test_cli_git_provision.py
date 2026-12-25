@@ -68,6 +68,23 @@ class CliGitProvisionTest(unittest.TestCase):
     def test_wrong_merge_result_is_not_provisioning_success(self):
         self.exercise(wrong_output=True)
 
+    def test_only_failed_runs_are_retried(self):
+        for outcomes, calls, expected in (
+            ([RuntimeError("download"), {"passed": True}], 2, None),
+            ([RuntimeError("download")] * 3, 3, RuntimeError),
+            ([ValueError("wrong result")], 1, ValueError),
+        ):
+            with (
+                patch.object(gate, "prepare", side_effect=outcomes) as prepare,
+                patch.object(gate.time, "sleep"),
+            ):
+                if expected:
+                    with pytest.raises(expected):
+                        gate.prepare_with_retries(self.binary, self.destination)
+                else:
+                    assert gate.prepare_with_retries(self.binary, self.destination)["passed"]
+                assert prepare.call_count == calls
+
     def test_existing_or_outside_cache_is_never_overwritten(self):
         self.destination.mkdir()
         marker = self.destination / "owned-by-user"
