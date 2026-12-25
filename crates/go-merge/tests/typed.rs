@@ -391,3 +391,58 @@ fn owners_added_on_both_sides_keep_the_blank_line_each_one_controls() {
         assert_eq!(result.evidence.result.output.as_deref(), Some(expected.as_str()), "{name}");
     }
 }
+
+/// Each spec of a grouped import is an owner of its own, so import changes on both sides
+/// merge to the union of the two sets instead of replacing one whole group with another.
+#[test]
+fn grouped_import_specs_merge_as_individual_owners() {
+    let parser = Parser::new("go");
+    let body = "\nfunc main() {\n\tfmt.Println(\"demo\")\n}\n";
+    let group = |specs: &[&str]| {
+        let lines = specs.iter().map(|spec| format!("\t{spec}\n")).collect::<String>();
+        format!("package main\n\nimport (\n{lines})\n{body}")
+    };
+    for (name, base, ours, theirs, expected) in [
+        (
+            "both sides add an import to a group",
+            group(&["\"fmt\""]),
+            group(&["\"fmt\"", "\"os\""]),
+            group(&["\"fmt\"", "\"strings\""]),
+            group(&["\"fmt\"", "\"os\"", "\"strings\""]),
+        ),
+        (
+            "both sides turn a single import into a group and add to it",
+            format!("package main\n\nimport \"fmt\"\n{body}"),
+            group(&["\"fmt\"", "\"os\""]),
+            group(&["\"fmt\"", "\"strings\""]),
+            group(&["\"fmt\"", "\"os\"", "\"strings\""]),
+        ),
+        (
+            "one side adds an import, the other edits a function",
+            group(&["\"fmt\""]),
+            group(&["\"fmt\"", "\"os\""]),
+            group(&["\"fmt\""]).replace("demo", "edited"),
+            group(&["\"fmt\"", "\"os\""]).replace("demo", "edited"),
+        ),
+        (
+            "one side removes an import, the other adds one",
+            group(&["\"fmt\"", "\"os\""]),
+            group(&["\"fmt\""]),
+            group(&["\"fmt\"", "\"os\"", "\"strings\""]),
+            group(&["\"fmt\"", "\"strings\""]),
+        ),
+    ] {
+        let [base, ours, theirs] = parser.inputs([base.as_str(), ours.as_str(), theirs.as_str()]);
+        let result =
+            typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
+                .unwrap();
+        assert_eq!(
+            result.evidence.result.outcome,
+            ThreeWayMergeOutcome::Clean,
+            "{name}: {:?} {:?}",
+            result.evidence.result.conflicts,
+            result.evidence.result.diagnostics
+        );
+        assert_eq!(result.evidence.result.output.as_deref(), Some(expected.as_str()), "{name}");
+    }
+}

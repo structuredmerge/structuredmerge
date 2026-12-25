@@ -61,6 +61,7 @@ pub fn owners(parsed: &ParsedResult) -> Result<SourcePreservingOwnerDocument, St
             !owner.id.starts_with("/package:")
                 && !owner.id.starts_with("/import:")
                 && !owner.id.starts_with("/import_group:")
+                && !owner.id.starts_with("/import_block:")
         });
         return Ok(document);
     }

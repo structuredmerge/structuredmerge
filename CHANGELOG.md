@@ -10,6 +10,8 @@
 
 ### Changed
 
+- **Go owner identities change for grouped imports** (`kernel.go.owners.v1`). Each spec in an `import ( … )` block is now its own owner, with the identity the same import has outside a block (`/import:None:"os"`), and the `import (` and `)` lines are the owners `/import_block:N:open` and `/import_block:N:close`. A three-way merge therefore unions the imports both sides added, and an import change no longer conflicts with an edit elsewhere in the file. In 677 real merge commits the committed import list was the union of both sides in 408 of 409 files; core conflicted on all of them before. A block written on shared lines (`import ("a"; "b")`) keeps the single `/import_group:[…]` owner.
+
 - Generate the bindings with alef 1.1.0 (was 1.0.3). **C and Go callers must rebuild against the new header:** the C types lose their doubled prefix (`SMCSmcParserHostPluginVTable` is now `SmcParserHostPluginVTable`, `SMCAlefHandle` is now `SmcHandle`), and each callback table starts with a `struct_size` field that the caller sets to the table's size. The Ruby and Python APIs are unchanged. The Node binding's async functions can take an `AbortSignal`.
 
 ### Deprecated

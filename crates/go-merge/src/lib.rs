@@ -423,6 +423,7 @@ pub(crate) fn project_go_owners(
     let mut owner_ids = HashSet::new();
     let mut pending_comments = Vec::new();
     let mut last_owner: Option<String> = None;
+    let mut grouped_imports = 0usize;
 
     for node in index.children(root) {
         if node.role == NodeRole::Comment || node.kind == "comment" {
@@ -445,6 +446,46 @@ pub(crate) fn project_go_owners(
                 }
             }
             pending_comments.push(node);
+            continue;
+        }
+        if node.kind == "import_declaration"
+            && let Some(group) = go_grouped_import(node, &index)
+        {
+            // Every spec of a grouped import is its own owner, with the identity the same
+            // import has outside a group. The `import (` and `)` lines are owners too, so an
+            // added spec is placed between the owners around it like any other addition.
+            let ordinal = grouped_imports;
+            grouped_imports += 1;
+            let mut members =
+                vec![(format!("/import_block:{ordinal}:open"), group.open, group.open)];
+            for spec in group.specs {
+                members.push((go_import_spec_owner_id(spec, &index)?, spec, spec));
+            }
+            members.push((format!("/import_block:{ordinal}:close"), group.close, group.close));
+            for (id, anchor, start) in members {
+                if !owner_ids.insert(id.clone()) {
+                    return Err(format!(
+                        "Go document has duplicate top-level owner identity {id:?}"
+                    ));
+                }
+                let start_byte = start.span.range.start_byte;
+                let end_byte = anchor.span.range.end_byte;
+                owner_node_ids.insert(id.clone(), vec![anchor.id.clone()]);
+                owners.push(ast_merge::SourcePreservingOwner {
+                    id: id.clone(),
+                    path: id,
+                    fingerprint: source
+                        .get(start_byte..end_byte)
+                        .ok_or("Go owner source range is invalid")?
+                        .to_string(),
+                    start_byte,
+                    end_byte,
+                    start_line: start.span.start_point.row + 1,
+                    end_line: anchor.span.end_point.row + 1,
+                });
+            }
+            last_owner = None;
+            pending_comments.clear();
             continue;
         }
         let id = match node.kind.as_str() {
@@ -620,6 +661,69 @@ pub(crate) fn project_go_owners(
     })
 }
 
+struct GoGroupedImport<'a> {
+    open: &'a NormalizedTreeNode,
+    specs: Vec<&'a NormalizedTreeNode>,
+    close: &'a NormalizedTreeNode,
+}
+
+/// A grouped import whose parts can each be an owner: the `(` and `)` tokens are in the tree,
+/// `import (` is on one line, and every spec sits on lines it shares with no other spec and with neither parenthesis.
+/// `None` for an ungrouped import, an empty group, and a group written on shared lines; those
+/// stay one whole-declaration owner.
+fn go_grouped_import<'a>(
+    node: &'a NormalizedTreeNode,
+    index: &NormalizedTreeIndex<'a>,
+) -> Option<GoGroupedImport<'a>> {
+    let list = index.children(node).into_iter().find(|child| child.kind == "import_spec_list")?;
+    let children = index.children(list);
+    let open = children.iter().copied().find(|child| child.kind == "(")?;
+    let close = children.iter().copied().rfind(|child| child.kind == ")")?;
+    let specs =
+        children.iter().copied().filter(|child| child.kind == "import_spec").collect::<Vec<_>>();
+    if specs.is_empty() || node.span.start_point.row != open.span.start_point.row {
+        return None;
+    }
+    let mut previous_end = open.span.end_point.row;
+    for spec in &specs {
+        if spec.span.start_point.row <= previous_end {
+            return None;
+        }
+        previous_end = spec.span.end_point.row;
+    }
+    (previous_end < close.span.start_point.row).then_some(GoGroupedImport { open, specs, close })
+}
+
+fn go_import_spec_member(
+    spec: &NormalizedTreeNode,
+    index: &NormalizedTreeIndex<'_>,
+) -> Result<(Option<String>, String), String> {
+    let path = index
+        .descendants(spec)
+        .iter()
+        .find(|child| {
+            matches!(child.kind.as_str(), "interpreted_string_literal" | "raw_string_literal")
+        })
+        .map(|child| unquote(child.source_fragment.trim()))
+        .ok_or("Go import spec has no stable path")?;
+    let alias = index
+        .children(spec)
+        .into_iter()
+        .find(|child| {
+            matches!(child.kind.as_str(), "package_identifier" | "dot" | "blank_identifier")
+        })
+        .map(|child| child.source_fragment.trim().to_string());
+    Ok((alias, path))
+}
+
+fn go_import_spec_owner_id(
+    spec: &NormalizedTreeNode,
+    index: &NormalizedTreeIndex<'_>,
+) -> Result<String, String> {
+    let (alias, path) = go_import_spec_member(spec, index)?;
+    Ok(format!("/import:{alias:?}:{path:?}"))
+}
+
 fn go_import_owner_id(
     node: &NormalizedTreeNode,
     index: &NormalizedTreeIndex<'_>,
@@ -634,28 +738,8 @@ fn go_import_owner_id(
     }
     let mut members = specs
         .iter()
-        .map(|spec| {
-            let descendants = index.descendants(spec);
-            let path = descendants
-                .iter()
-                .find(|child| {
-                    matches!(
-                        child.kind.as_str(),
-                        "interpreted_string_literal" | "raw_string_literal"
-                    )
-                })
-                .map(|child| unquote(child.source_fragment.trim()))
-                .ok_or("Go import spec has no stable path")?;
-            let alias = index
-                .children(spec)
-                .into_iter()
-                .find(|child| {
-                    matches!(child.kind.as_str(), "package_identifier" | "dot" | "blank_identifier")
-                })
-                .map(|child| child.source_fragment.trim().to_string());
-            Ok((alias, path))
-        })
-        .collect::<Result<Vec<_>, &str>>()?;
+        .map(|spec| go_import_spec_member(spec, index))
+        .collect::<Result<Vec<_>, String>>()?;
     let grouped = index.descendants(node).iter().any(|child| child.kind == "import_spec_list");
     if grouped {
         members.sort();

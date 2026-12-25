@@ -31,6 +31,10 @@ pub fn is_recoverable_owner_layout_error(evidence: &SourcePreservingMergeEvidenc
                 diagnostic.message.as_str(),
                 "source-preserving declaration merge cannot prove ownership of changed inter-owner layout"
                     | "source-preserving declaration merge cannot prove a combined owner membership layout"
+                    // The owner merge appends an added owner after the last one. An owner
+                    // added inside a delimited group (a Go import spec) does not belong there,
+                    // and only the line dispositions know its place.
+                    | "source-preserving declaration render changed the planned owner structure"
             )
         })
         && evidence.classification.as_ref().is_some_and(|classification| {

@@ -1070,11 +1070,24 @@ fn position_additions_in_their_source_gaps(
     let base = dispositions.get(&SourceRevision::Base).ok_or_else(|| {
         SourceRenderError::new("base dispositions are required to anchor additions")
     })?;
-    let base_owner_ids = base
-        .iter()
-        .filter(|record| record.kind == "structural_owner")
-        .filter_map(|record| record.owner_id.clone())
-        .collect::<HashSet<_>>();
+    let structural_owner_ids = |revision: SourceRevision| {
+        dispositions
+            .get(&revision)
+            .into_iter()
+            .flatten()
+            .filter(|record| record.kind == "structural_owner")
+            .filter_map(|record| record.owner_id.clone())
+            .collect::<HashSet<_>>()
+    };
+    // An owner both tips added is in each tip's source, so it anchors the gaps around it there
+    // exactly as a base owner does. Only an owner one tip alone has is an addition to place.
+    let mut base_owner_ids = structural_owner_ids(SourceRevision::Base);
+    let theirs_owner_ids = structural_owner_ids(SourceRevision::Theirs);
+    base_owner_ids.extend(
+        structural_owner_ids(SourceRevision::Ours)
+            .into_iter()
+            .filter(|owner_id| theirs_owner_ids.contains(owner_id)),
+    );
     let selected_base_owner_ids = base_owner_ids
         .iter()
         .filter(|owner_id| {
@@ -1542,7 +1555,19 @@ fn position_additions_in_their_source_gaps(
             positioned.push((String::new(), baseline_revision, true, chunk));
             continue;
         };
-        let Some(anchor) = base
+        let anchor_revision =
+            owner_revisions.get(anchor_owner).copied().unwrap_or(SourceRevision::Base);
+        // A base owner is read from base. An anchor both tips added is not in base, so it is
+        // read from the revision it was selected from.
+        let anchor_records =
+            if base.iter().any(|record| record.owner_id.as_deref() == Some(anchor_owner)) {
+                base
+            } else if let Some(records) = dispositions.get(&anchor_revision) {
+                records
+            } else {
+                continue;
+            };
+        let Some(anchor) = anchor_records
             .iter()
             .filter(|record| {
                 record.owner_id.as_deref() == Some(anchor_owner)
@@ -1552,13 +1577,12 @@ fn position_additions_in_their_source_gaps(
         else {
             continue;
         };
-        let anchor_revision =
-            owner_revisions.get(anchor_owner).copied().unwrap_or(SourceRevision::Base);
         let after_anchor = following.is_none();
         let insertion_key = if after_anchor {
             // Put a tail addition after the complete owner and before its
             // postlude gap, which may itself be replaced by the incoming gap.
-            base.iter()
+            anchor_records
+                .iter()
                 .filter(|record| {
                     record.owner_id.as_deref() == Some(anchor_owner)
                         && record.kind == "structural_owner"
