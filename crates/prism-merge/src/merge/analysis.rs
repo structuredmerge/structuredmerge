@@ -44,7 +44,7 @@ pub(super) struct Container {
     pub(super) refusal: Option<&'static str>,
     first: Option<(usize, usize)>,
     last: Option<(usize, usize)>,
-    body_start: usize,
+    header_end: usize,
     body_end: usize,
 }
 
@@ -67,6 +67,16 @@ pub(super) struct Statement {
     pub(super) container: Option<Container>,
     pub(super) leading: Vec<Comment>,
     pub(super) trailing: Vec<Comment>,
+}
+
+impl Statement {
+    /// Whether the gem merges the bodies of these two statement by statement.
+    pub(super) fn merges_with(&self, other: &Self) -> bool {
+        match (&self.container, &other.container) {
+            (Some(own), Some(other)) => own.kind == other.kind && own.mergeable && other.mergeable,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -182,7 +192,7 @@ impl Analysis {
                 gemspec_var: analysis.gemspec_var.as_deref(),
             };
             for node in &nodes {
-                statements.push(analysis.statement(node, &context)?);
+                statements.push(analysis.statement(node, &context));
             }
         }
         analysis.statements = statements;
@@ -198,28 +208,24 @@ impl Analysis {
         Ok(analysis)
     }
 
-    fn statement(
-        &self,
-        node: &Node<'_>,
-        context: &SignatureContext<'_>,
-    ) -> Result<Statement, MergeError> {
+    fn statement(&self, node: &Node<'_>, context: &SignatureContext<'_>) -> Statement {
         let location = node.location();
         let end_offset = location.end() as usize;
         let mut nested = vec![];
-        nested_signatures(node, context, &mut nested)?;
+        nested_signatures(node, context, &mut nested);
         let body = match node {
             Node::DefNode { .. } => node.as_def_node().unwrap().body(),
             Node::ClassNode { .. } => node.as_class_node().unwrap().body(),
             Node::ModuleNode { .. } => node.as_module_node().unwrap().body(),
             _ => None,
         };
-        Ok(Statement {
+        Statement {
             start: line(location.start_line()),
             end: line(location.end_line()),
             effective_end: effective_end(node),
             start_offset: location.start() as usize,
             end_offset,
-            signature: context.of(node)?,
+            signature: context.of(node),
             name: owner_name(node),
             nested,
             requires: node.as_call_node().is_some_and(|call| {
@@ -229,7 +235,7 @@ impl Analysis {
             container: self.container(node),
             leading: vec![],
             trailing: vec![],
-        })
+        }
     }
 
     fn container(&self, node: &Node<'_>) -> Option<Container> {
@@ -273,9 +279,11 @@ impl Analysis {
             Node::CallNode { .. } => {
                 let block = node.as_call_node().unwrap().block()?;
                 let block = block.as_block_node()?;
+                let parameters = block.parameters();
+                let parameters = parameters.map_or(0, |found| line(found.location().end_line()));
                 (
                     ContainerKind::Call,
-                    line(block.opening_loc().start_line()),
+                    line(block.opening_loc().start_line()).max(parameters),
                     block.body(),
                     block.closing_loc().start_line(),
                 )
@@ -287,13 +295,20 @@ impl Analysis {
                     refusal: Some("begin block"),
                     first: None,
                     last: None,
-                    body_start: 0,
+                    header_end: start,
                     body_end: 0,
                 });
             }
             _ => return None,
         };
         let body_close = line(body_close);
+        // Its text is where the body would start.
+        let heredoc_in_header = children(node)
+            .iter()
+            .take_while(|child| {
+                body.as_ref().is_none_or(|body| child.location().start() < body.location().start())
+            })
+            .any(|child| child.as_block_node().is_none() && effective_end(child) > header_end);
         let statements: Vec<Node<'_>> = body
             .as_ref()
             .and_then(|body| Some(body.as_statements_node()?.body().iter().collect()))
@@ -308,12 +323,7 @@ impl Analysis {
                 }
             })
         };
-        // In each of these the gem rebuilds the node without part of its source.
-        let refusal = if body.is_some() && statements.is_empty() {
-            Some("rescue in a class body")
-        } else if header_end != start {
-            Some("header spanning several lines")
-        } else if statements.is_empty()
+        let refusal = if statements.is_empty()
             && self.comments.iter().any(|comment| comment.line > start && comment.line < end)
         {
             Some("body with only comments")
@@ -322,11 +332,16 @@ impl Analysis {
         };
         Some(Container {
             kind,
-            mergeable: kind != ContainerKind::Call || statements.iter().any(is_mergeable),
+            mergeable: !heredoc_in_header
+                && match kind {
+                    ContainerKind::Call => statements.iter().any(is_mergeable),
+                    // With its own rescue the body is not a list of statements.
+                    _ => body.is_none() || !statements.is_empty(),
+                },
             refusal,
             first: edge(statements.first(), false),
             last: edge(statements.last(), true),
-            body_start: header_end + 1,
+            header_end,
             body_end: body_close.saturating_sub(1),
         })
     }
@@ -382,10 +397,6 @@ impl Analysis {
 
     pub(super) fn trailing_gap(&self, owner: usize) -> Option<Gap> {
         self.gaps.iter().rev().find(|gap| gap.before == Some(owner)).copied()
-    }
-
-    pub(super) fn postlude_gap(&self) -> Option<Gap> {
-        self.gaps.iter().rev().find(|gap| gap.is_postlude()).copied()
     }
 
     /// The line without its newline, or `None` past the end.
@@ -567,7 +578,7 @@ pub(super) struct Body<'a> {
 
 impl Body<'_> {
     pub(super) fn on_opening_line(&self) -> bool {
-        self.container.first.is_some_and(|(line, _)| line == self.statement.start)
+        self.container.first.is_some_and(|(line, _)| line == self.container.header_end)
     }
 
     pub(super) fn on_closing_line(&self) -> bool {
@@ -585,10 +596,9 @@ impl Body<'_> {
             return vec![];
         }
         let mut lines = vec![];
-        let (mut start, mut end) = (self.container.body_start, self.container.body_end);
+        let (start, mut end) = (self.container.header_end + 1, self.container.body_end);
         if self.on_opening_line() {
-            lines.push(self.statement.start);
-            start = self.statement.start + 1;
+            lines.push(self.container.header_end);
         }
         if self.on_closing_line() {
             end = self.statement.end - 1;
@@ -609,7 +619,7 @@ impl Body<'_> {
         for number in self.source_lines() {
             let (start, end) = self.line_span(number);
             let source = &self.analysis.source;
-            body.push_str(chomp(if number == self.statement.start {
+            body.push_str(chomp(if number == self.container.header_end {
                 &source[first..end]
             } else if number == self.statement.end {
                 &source[start..last]
@@ -621,8 +631,20 @@ impl Body<'_> {
         body
     }
 
+    /// Last line of the header: `class A <\n  B` and `foo(\n  1\n) do` take
+    /// several.
+    pub(super) fn header_end(&self) -> usize {
+        self.container.header_end
+    }
+
+    /// The lines of the header above its last one.
+    pub(super) fn header(&self) -> Vec<String> {
+        let lines = self.statement.start..self.container.header_end;
+        lines.map(|number| self.analysis.text(number)).collect()
+    }
+
     pub(super) fn opening(&self) -> String {
-        let (start, end) = self.line_span(self.statement.start);
+        let (start, end) = self.line_span(self.container.header_end);
         let end = if self.on_opening_line() { self.container.first.unwrap().1 } else { end };
         chomp(&self.analysis.source[start..end]).to_string()
     }
@@ -667,10 +689,8 @@ fn examples(comments: &[Comment]) -> Vec<(usize, &str)> {
 
 /// Refuses `@example` blocks that differ between the two sides.
 ///
-/// The gem merges those one by one, but finds their place by line offset and
-/// pairs doc comments by bare name (all `attr_reader` calls share one). When
-/// the sides differ that overwrites unrelated lines or raises, so there is no
-/// behavior worth copying. When they agree it changes nothing.
+/// The gem merges those one by one, by title, which this port does not do yet.
+/// When the sides agree that changes nothing.
 pub(super) fn check_examples(
     template: &Analysis,
     destination: &Analysis,
@@ -762,11 +782,7 @@ fn effective_end(node: &Node<'_>) -> usize {
 
 /// Collects what sits inside conditionals, `begin` and blocks, where a moved
 /// statement is plausible. Definitions are separate scopes and are skipped.
-fn nested_signatures(
-    node: &Node<'_>,
-    context: &SignatureContext<'_>,
-    found: &mut Vec<Signature>,
-) -> Result<(), MergeError> {
+fn nested_signatures(node: &Node<'_>, context: &SignatureContext<'_>, found: &mut Vec<Signature>) {
     let mut bodies = vec![];
     match node {
         Node::IfNode { .. } => {
@@ -776,7 +792,7 @@ fn nested_signatures(
                 if let Some(other) = subsequent.as_else_node() {
                     bodies.push(other.statements());
                 } else {
-                    nested_signatures(&subsequent, context, found)?;
+                    nested_signatures(&subsequent, context, found);
                 }
             }
         }
@@ -804,10 +820,9 @@ fn nested_signatures(
     for child in
         bodies.into_iter().flatten().flat_map(|body| body.body().iter().collect::<Vec<_>>())
     {
-        found.push(context.of(&child)?);
-        nested_signatures(&child, context, found)?;
+        found.push(context.of(&child));
+        nested_signatures(&child, context, found);
     }
-    Ok(())
 }
 
 fn gemspec_block_var(node: &Node<'_>) -> Option<String> {

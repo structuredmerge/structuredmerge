@@ -6,7 +6,7 @@
 
 use ruby_prism::{CallNode, DefNode, Location, Node};
 
-use super::{MergeError, Signatures};
+use super::Signatures;
 use crate::prism_tree::kind;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -14,7 +14,6 @@ pub(super) enum Part {
     Sym(String),
     Str(String),
     Nil,
-    Line(usize),
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -53,11 +52,11 @@ pub(super) fn is_block(node: Option<&Node<'_>>) -> bool {
 }
 
 impl SignatureContext<'_> {
-    pub(super) fn of(&self, node: &Node<'_>) -> Result<Signature, MergeError> {
+    pub(super) fn of(&self, node: &Node<'_>) -> Signature {
         if self.signatures == Signatures::RubyDsl
             && let Some(signature) = dsl_signature(node)
         {
-            return Ok(signature);
+            return signature;
         }
         self.structural(node)
     }
@@ -75,12 +74,12 @@ impl SignatureContext<'_> {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn structural(&self, node: &Node<'_>) -> Result<Signature, MergeError> {
-        Ok(match node {
+    fn structural(&self, node: &Node<'_>) -> Signature {
+        match node {
             Node::DefNode { .. } => {
                 let node = node.as_def_node().unwrap();
                 let mut parts = vec![sym(node.name().as_slice())];
-                parts.extend(parameters(&node)?);
+                parts.extend(parameters(&node));
                 Signature("def", parts)
             }
             Node::ClassNode { .. } => {
@@ -196,16 +195,100 @@ impl SignatureContext<'_> {
                 let first = body.and_then(|body| body.as_statements_node()?.body().iter().next());
                 Signature("parens", vec![preview(first)])
             }
-            Node::PreExecutionNode { .. } => positional("pre_execution", node),
-            Node::PostExecutionNode { .. } => positional("post_execution", node),
-            // Anything else only matches itself at the same line.
-            _ => positional(kind(node), node),
-        })
+            Node::PreExecutionNode { .. } => {
+                Signature("pre_execution", vec![slice(&node.location())])
+            }
+            Node::PostExecutionNode { .. } => {
+                Signature("post_execution", vec![slice(&node.location())])
+            }
+            _ => Signature(kind(node), assigned(node)),
+        }
     }
 }
 
-fn positional(label: &'static str, node: &Node<'_>) -> Signature {
-    Signature(label, vec![Part::Line(line(node.location().start_line()))])
+/// `@a ||= 1` and `h[:a] += 1` are identified by what they assign, anything
+/// else by its source.
+fn assigned(node: &Node<'_>) -> Vec<Part> {
+    match node {
+        Node::ClassVariableAndWriteNode { .. } => {
+            vec![sym(node.as_class_variable_and_write_node().unwrap().name().as_slice())]
+        }
+        Node::ClassVariableOperatorWriteNode { .. } => {
+            vec![sym(node.as_class_variable_operator_write_node().unwrap().name().as_slice())]
+        }
+        Node::ClassVariableOrWriteNode { .. } => {
+            vec![sym(node.as_class_variable_or_write_node().unwrap().name().as_slice())]
+        }
+        Node::ConstantAndWriteNode { .. } => {
+            vec![sym(node.as_constant_and_write_node().unwrap().name().as_slice())]
+        }
+        Node::ConstantOperatorWriteNode { .. } => {
+            vec![sym(node.as_constant_operator_write_node().unwrap().name().as_slice())]
+        }
+        Node::ConstantOrWriteNode { .. } => {
+            vec![sym(node.as_constant_or_write_node().unwrap().name().as_slice())]
+        }
+        Node::GlobalVariableAndWriteNode { .. } => {
+            vec![sym(node.as_global_variable_and_write_node().unwrap().name().as_slice())]
+        }
+        Node::GlobalVariableOperatorWriteNode { .. } => {
+            vec![sym(node.as_global_variable_operator_write_node().unwrap().name().as_slice())]
+        }
+        Node::GlobalVariableOrWriteNode { .. } => {
+            vec![sym(node.as_global_variable_or_write_node().unwrap().name().as_slice())]
+        }
+        Node::InstanceVariableAndWriteNode { .. } => {
+            vec![sym(node.as_instance_variable_and_write_node().unwrap().name().as_slice())]
+        }
+        Node::InstanceVariableOperatorWriteNode { .. } => {
+            vec![sym(node.as_instance_variable_operator_write_node().unwrap().name().as_slice())]
+        }
+        Node::InstanceVariableOrWriteNode { .. } => {
+            vec![sym(node.as_instance_variable_or_write_node().unwrap().name().as_slice())]
+        }
+        Node::LocalVariableAndWriteNode { .. } => {
+            vec![sym(node.as_local_variable_and_write_node().unwrap().name().as_slice())]
+        }
+        Node::LocalVariableOperatorWriteNode { .. } => {
+            vec![sym(node.as_local_variable_operator_write_node().unwrap().name().as_slice())]
+        }
+        Node::LocalVariableOrWriteNode { .. } => {
+            vec![sym(node.as_local_variable_or_write_node().unwrap().name().as_slice())]
+        }
+        Node::ConstantPathAndWriteNode { .. } => {
+            vec![slice(&node.as_constant_path_and_write_node().unwrap().target().location())]
+        }
+        Node::ConstantPathOperatorWriteNode { .. } => {
+            vec![slice(&node.as_constant_path_operator_write_node().unwrap().target().location())]
+        }
+        Node::ConstantPathOrWriteNode { .. } => {
+            vec![slice(&node.as_constant_path_or_write_node().unwrap().target().location())]
+        }
+        Node::CallAndWriteNode { .. } => {
+            let node = node.as_call_and_write_node().unwrap();
+            vec![subject(node.receiver()), sym(node.read_name().as_slice())]
+        }
+        Node::CallOrWriteNode { .. } => {
+            let node = node.as_call_or_write_node().unwrap();
+            vec![subject(node.receiver()), sym(node.read_name().as_slice())]
+        }
+        Node::IndexAndWriteNode { .. } => {
+            let node = node.as_index_and_write_node().unwrap();
+            let arguments = node.arguments().map(|arguments| slice(&arguments.location()));
+            vec![subject(node.receiver()), arguments.unwrap_or(Part::Nil)]
+        }
+        Node::IndexOperatorWriteNode { .. } => {
+            let node = node.as_index_operator_write_node().unwrap();
+            let arguments = node.arguments().map(|arguments| slice(&arguments.location()));
+            vec![subject(node.receiver()), arguments.unwrap_or(Part::Nil)]
+        }
+        Node::IndexOrWriteNode { .. } => {
+            let node = node.as_index_or_write_node().unwrap();
+            let arguments = node.arguments().map(|arguments| slice(&arguments.location()));
+            vec![subject(node.receiver()), arguments.unwrap_or(Part::Nil)]
+        }
+        _ => vec![slice(&node.location())],
+    }
 }
 
 fn subject(node: Option<Node<'_>>) -> Part {
@@ -225,22 +308,22 @@ fn first_argument(call: &CallNode<'_>) -> Part {
 }
 
 /// Parameter names in the gem's order. Names only: defaults do not count.
-fn parameters(node: &DefNode<'_>) -> Result<Vec<Part>, MergeError> {
+fn parameters(node: &DefNode<'_>) -> Vec<Part> {
     let Some(parameters) = node.parameters() else {
-        return Ok(vec![]);
+        return vec![];
     };
     let named = |name: Option<ruby_prism::ConstantId<'_>>| {
         name.map_or(Part::Nil, |name| sym(name.as_slice()))
     };
     let mut parts = vec![];
     for parameter in parameters.requireds().iter().chain(parameters.optionals().iter()) {
-        parts.push(positional_parameter(&parameter)?);
+        parts.push(positional_parameter(&parameter));
     }
     if let Some(rest) = parameters.rest().and_then(|rest| rest.as_rest_parameter_node()) {
         parts.push(named(rest.name()));
     }
     for parameter in parameters.posts().iter() {
-        parts.push(positional_parameter(&parameter)?);
+        parts.push(positional_parameter(&parameter));
     }
     for parameter in parameters.keywords().iter() {
         if let Some(keyword) = parameter.as_required_keyword_parameter_node() {
@@ -259,18 +342,18 @@ fn parameters(node: &DefNode<'_>) -> Result<Vec<Part>, MergeError> {
     if let Some(block) = parameters.block().and_then(|block| block.as_block_parameter_node()) {
         parts.push(named(block.name()));
     }
-    Ok(parts)
+    parts
 }
 
-fn positional_parameter(node: &Node<'_>) -> Result<Part, MergeError> {
+fn positional_parameter(node: &Node<'_>) -> Part {
     if let Some(node) = node.as_required_parameter_node() {
-        return Ok(sym(node.name().as_slice()));
+        return sym(node.name().as_slice());
     }
     if let Some(node) = node.as_optional_parameter_node() {
-        return Ok(sym(node.name().as_slice()));
+        return sym(node.name().as_slice());
     }
-    // The gem raises here: a destructured parameter has no name.
-    Err(MergeError::unsupported("destructured parameter", line(node.location().start_line())))
+    // A destructured parameter, `def a((b, c))`, has no name.
+    slice(&node.location())
 }
 
 fn dsl_signature(node: &Node<'_>) -> Option<Signature> {

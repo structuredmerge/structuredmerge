@@ -26,9 +26,9 @@ merge. The gem defines the behavior: every result is held to
 fails with `MergeError::Unsupported`; it never drops the construct and reports
 success. Not covered: freeze and `:nocov:` directives, `begin`/`rescue` merged
 clause by clause, files or bodies with only comments, `=begin` comments,
-`__END__` data, class and block headers that span several lines, most YARD
-`@example` blocks that differ between the sides, and three-way merge. Nothing
-else in the workspace calls it yet: `ast-template` and the `smorg` benchmark
+`__END__` data, block bodies that do not parse on their own (`next`, `yield`),
+most YARD `@example` blocks that differ between the sides, and three-way merge.
+Nothing else in the workspace calls it yet: `ast-template` and the `smorg` benchmark
 commands still merge Ruby through the tree-sitter-backed `ruby-merge`, which
 this port is meant to replace there.
 
