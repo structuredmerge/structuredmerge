@@ -1435,6 +1435,23 @@ fn position_additions_in_their_source_gaps(
                 valid = false;
                 break;
             }
+            // An interstitial gap is controlled by the owner that follows it. When the
+            // previous addition came from the other tip, no trailing-gap walk of this
+            // tip has run, so this owner's own leading gap is selected here.
+            if index > 0 && additions[index - 1].0 != *revision {
+                for record in records.iter().filter(|record| {
+                    record.kind == "layout_gap"
+                        && record.after_owner_id.as_deref() == Some(owner_id.as_str())
+                        && record.controller_owner_id.as_deref() == Some(owner_id.as_str())
+                }) {
+                    if chunk_keys.insert(record.selection_key.clone()) {
+                        chunk.push(SourceLineSelection {
+                            selection_key: record.selection_key.clone(),
+                            revision: *revision,
+                        });
+                    }
+                }
+            }
             for record in owner_records {
                 if chunk_keys.insert(record.selection_key.clone()) {
                     chunk.push(SourceLineSelection {

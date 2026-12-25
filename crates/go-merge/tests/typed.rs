@@ -345,3 +345,49 @@ fn output_verification_rejects_relabeling_wrong_bytes_backend_and_service_failur
     assert!(failed.evidence.source_segments.is_empty());
     assert!(failed.output_parse.is_none());
 }
+
+/// An interstitial blank-line gap is controlled by the owner that follows it, so an owner
+/// appended from theirs arrives with the gap that preceded it there.
+#[test]
+fn owners_added_on_both_sides_keep_the_blank_line_each_one_controls() {
+    let parser = Parser::new("go");
+    let base = "package main\n\nfunc main() {}\n";
+    let ours = "package main\n\nfunc main() {}\n\nfunc ours() string {\n\treturn \"ours\"\n}\n";
+    let merged = "package main\n\nfunc main() {}\n\nfunc ours() string {\n\treturn \"ours\"\n}\n";
+    for (name, theirs, expected) in [
+        (
+            "one blank line",
+            "package main\n\nfunc main() {}\n\nfunc theirs() string {\n\treturn \"theirs\"\n}\n",
+            format!("{merged}\nfunc theirs() string {{\n\treturn \"theirs\"\n}}\n"),
+        ),
+        (
+            "two blank lines",
+            "package main\n\nfunc main() {}\n\n\nfunc theirs() {}\n",
+            format!("{merged}\n\nfunc theirs() {{}}\n"),
+        ),
+        (
+            "no blank line",
+            "package main\n\nfunc main() {}\nfunc theirs() {}\n",
+            format!("{merged}func theirs() {{}}\n"),
+        ),
+        (
+            "two owners, each with its own gap",
+            "package main\n\nfunc main() {}\n\nfunc theirs() {}\n\n\nfunc more() {}\n",
+            format!("{merged}\nfunc theirs() {{}}\n\n\nfunc more() {{}}\n"),
+        ),
+        // A Go owner starts at its doc comment, so the gap before that comment is the gap
+        // before the owner.
+        (
+            "a gap before the appended owner's doc comment",
+            "package main\n\nfunc main() {}\n\n// theirs is documented.\nfunc theirs() {}\n",
+            format!("{merged}\n// theirs is documented.\nfunc theirs() {{}}\n"),
+        ),
+    ] {
+        let [base, ours, theirs] = parser.inputs([base, ours, theirs]);
+        let result =
+            typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
+                .unwrap();
+        assert_eq!(result.evidence.result.outcome, ThreeWayMergeOutcome::Clean, "{name}");
+        assert_eq!(result.evidence.result.output.as_deref(), Some(expected.as_str()), "{name}");
+    }
+}

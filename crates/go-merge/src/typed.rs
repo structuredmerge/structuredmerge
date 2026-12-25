@@ -236,7 +236,11 @@ pub fn line_selection_postprocessor(
             .conflicts
             .iter()
             .any(|conflict| conflict.conflict_id == super::GO_MEMBERSHIP_CONFLICT_ID);
-    if inputs.len() != 3 || !(guarded || is_recoverable_owner_layout_error(evidence)) {
+    // A clean owner merge is rendered from the line dispositions too: they are
+    // the comment-aware record of which owner controls each blank-line gap,
+    // which the owner merge alone does not know.
+    let clean = evidence.result.outcome == ast_merge::ThreeWayMergeOutcome::Clean;
+    if inputs.len() != 3 || !(guarded || clean || is_recoverable_owner_layout_error(evidence)) {
         return Ok(false);
     }
     let find = |role| inputs.iter().find(|parsed| parsed.source.descriptor().role == role);
@@ -251,6 +255,16 @@ pub fn line_selection_postprocessor(
         return Ok(false);
     };
     let analyses = [base_lines, ours_lines, theirs_lines];
+    if clean {
+        // Re-verify only when the dispositions place a line differently.
+        let rendered = ast_merge::line_selection::render_line_selected_output(&analyses, evidence);
+        let Ok(Some(rendered)) = rendered else {
+            return Ok(false);
+        };
+        if evidence.result.output.as_deref() == Some(rendered.content.as_str()) {
+            return Ok(false);
+        }
+    }
     let mut candidate = evidence.clone();
     if guarded {
         if !super::go_plain_membership_change(
