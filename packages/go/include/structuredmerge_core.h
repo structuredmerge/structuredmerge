@@ -185,6 +185,11 @@ typedef struct SMCPreparedWorkflowOperation SMCPreparedWorkflowOperation;
 typedef struct SMCPreservationProperty SMCPreservationProperty;
 typedef struct SMCProbeBatchRequest SMCProbeBatchRequest;
 typedef struct SMCProbeBatchResult SMCProbeBatchResult;
+typedef struct SMCProcessReport SMCProcessReport;
+typedef struct SMCProcessReportDiagnostic SMCProcessReportDiagnostic;
+typedef struct SMCProcessReportImport SMCProcessReportImport;
+typedef struct SMCProcessReportItem SMCProcessReportItem;
+typedef struct SMCProcessReportSpan SMCProcessReportSpan;
 typedef struct SMCResolutionStatus SMCResolutionStatus;
 typedef struct SMCResolutionStrategy SMCResolutionStrategy;
 /**
@@ -8472,6 +8477,377 @@ SMCAlefHandle smc_probe_batch_result_items_get(SMCAlefHandle handle,
                                                uintptr_t index);
 
 /**
+ * Create a `ProcessReport` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_process_report_free`.
+ */
+SMCAlefHandle smc_process_report_from_json(const char *json);
+
+/**
+ * Serialize a `ProcessReport` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_process_report_to_json(SMCAlefHandle handle);
+
+/**
+ * Free a `ProcessReport` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_process_report_free(SMCAlefHandle handle);
+
+/**
+ * Get the `ok` field from a `ProcessReport`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+int32_t smc_process_report_ok(SMCAlefHandle handle);
+
+/**
+ * Get the `language` field from a `ProcessReport`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_language(SMCAlefHandle handle);
+
+/**
+ * Get the `diagnostics` field from a `ProcessReport`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_diagnostics(SMCAlefHandle handle);
+
+/**
+ * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_process_report_diagnostics_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `diagnostics` list as an owned `ProcessReportDiagnostic` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_process_report_diagnostic_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_process_report_diagnostics_get(SMCAlefHandle handle,
+                                                 uintptr_t index);
+
+/**
+ * Get the `structure` field from a `ProcessReport`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_structure(SMCAlefHandle handle);
+
+/**
+ * Number of elements in the `structure` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_process_report_structure_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `structure` list as an owned `ProcessReportItem` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_process_report_item_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_process_report_structure_get(SMCAlefHandle handle,
+                                               uintptr_t index);
+
+/**
+ * Get the `imports` field from a `ProcessReport`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_imports(SMCAlefHandle handle);
+
+/**
+ * Number of elements in the `imports` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_process_report_imports_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `imports` list as an owned `ProcessReportImport` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_process_report_import_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_process_report_imports_get(SMCAlefHandle handle,
+                                             uintptr_t index);
+
+/**
+ * Get the `syntax_diagnostics` field from a `ProcessReport`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_syntax_diagnostics(SMCAlefHandle handle);
+
+/**
+ * Number of elements in the `syntax_diagnostics` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_process_report_syntax_diagnostics_len(SMCAlefHandle handle);
+
+/**
+ * Get one element of the `syntax_diagnostics` list as an owned `ProcessReportDiagnostic` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_process_report_diagnostic_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_process_report_syntax_diagnostics_get(SMCAlefHandle handle,
+                                                        uintptr_t index);
+
+/**
+ * Create a `ProcessReportDiagnostic` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_process_report_diagnostic_free`.
+ */
+SMCAlefHandle smc_process_report_diagnostic_from_json(const char *json);
+
+/**
+ * Serialize a `ProcessReportDiagnostic` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_process_report_diagnostic_to_json(SMCAlefHandle handle);
+
+/**
+ * Free a `ProcessReportDiagnostic` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_process_report_diagnostic_free(SMCAlefHandle handle);
+
+/**
+ * Get the `severity` field from a `ProcessReportDiagnostic`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_diagnostic_severity(SMCAlefHandle handle);
+
+/**
+ * Get the `category` field from a `ProcessReportDiagnostic`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_diagnostic_category(SMCAlefHandle handle);
+
+/**
+ * Get the `message` field from a `ProcessReportDiagnostic`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_diagnostic_message(SMCAlefHandle handle);
+
+/**
+ * Create a `ProcessReportImport` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_process_report_import_free`.
+ */
+SMCAlefHandle smc_process_report_import_from_json(const char *json);
+
+/**
+ * Serialize a `ProcessReportImport` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_process_report_import_to_json(SMCAlefHandle handle);
+
+/**
+ * Free a `ProcessReportImport` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_process_report_import_free(SMCAlefHandle handle);
+
+/**
+ * Get the `source` field from a `ProcessReportImport`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_import_source(SMCAlefHandle handle);
+
+/**
+ * Get the `source_kind` field from a `ProcessReportImport`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_import_source_kind(SMCAlefHandle handle);
+
+/**
+ * Get the `items` field from a `ProcessReportImport`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_import_items(SMCAlefHandle handle);
+
+/**
+ * Get the `span` field from a `ProcessReportImport`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_process_report_span_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_process_report_import_span(SMCAlefHandle handle);
+
+/**
+ * Create a `ProcessReportItem` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_process_report_item_free`.
+ */
+SMCAlefHandle smc_process_report_item_from_json(const char *json);
+
+/**
+ * Serialize a `ProcessReportItem` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_process_report_item_to_json(SMCAlefHandle handle);
+
+/**
+ * Free a `ProcessReportItem` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_process_report_item_free(SMCAlefHandle handle);
+
+/**
+ * Get the `kind` field from a `ProcessReportItem`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_item_kind(SMCAlefHandle handle);
+
+/**
+ * Get the `name` field from a `ProcessReportItem`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_process_report_item_name(SMCAlefHandle handle);
+
+/**
+ * Get the `span` field from a `ProcessReportItem`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_process_report_span_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SMCAlefHandle smc_process_report_item_span(SMCAlefHandle handle);
+
+/**
+ * Create a `ProcessReportSpan` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_process_report_span_free`.
+ */
+SMCAlefHandle smc_process_report_span_from_json(const char *json);
+
+/**
+ * Serialize a `ProcessReportSpan` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_process_report_span_to_json(SMCAlefHandle handle);
+
+/**
+ * Free a `ProcessReportSpan` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_process_report_span_free(SMCAlefHandle handle);
+
+/**
+ * Get the `start_byte` field from a `ProcessReportSpan`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uint64_t smc_process_report_span_start_byte(SMCAlefHandle handle);
+
+/**
+ * Get the `end_byte` field from a `ProcessReportSpan`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uint64_t smc_process_report_span_end_byte(SMCAlefHandle handle);
+
+/**
+ * Get the `start_row` field from a `ProcessReportSpan`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uint64_t smc_process_report_span_start_row(SMCAlefHandle handle);
+
+/**
+ * Get the `start_col` field from a `ProcessReportSpan`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uint64_t smc_process_report_span_start_col(SMCAlefHandle handle);
+
+/**
+ * Get the `end_row` field from a `ProcessReportSpan`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uint64_t smc_process_report_span_end_row(SMCAlefHandle handle);
+
+/**
+ * Get the `end_col` field from a `ProcessReportSpan`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uint64_t smc_process_report_span_end_col(SMCAlefHandle handle);
+
+/**
  * Create a `ResultAnalysis` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -13522,6 +13898,14 @@ SMCAlefHandle smc_parser_selection_report_controlled(SMCAlefHandle request,
  * freed with the appropriate free function.
  */
 SMCAlefHandle smc_plan_template_directory(SMCAlefHandle options);
+
+/**
+ * Extract structure and import records from source with tree-sitter-language-pack.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
+ * freed with the appropriate free function.
+ */
+SMCAlefHandle smc_process_source(const char *source,
+                                 const char *language);
 
 /**
  * Register a Rust-owned parser restricted to usable local or already-loaded
