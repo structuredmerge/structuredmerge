@@ -12,6 +12,7 @@ use std::fmt;
 
 mod analysis;
 mod emit;
+mod emitted;
 mod pragma;
 mod runner;
 mod signature;

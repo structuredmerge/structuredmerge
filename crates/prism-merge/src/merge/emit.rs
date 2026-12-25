@@ -5,10 +5,11 @@
 use std::collections::HashSet;
 
 use super::analysis::{Analysis, Comment, InlineComment, Orphans, is_blank};
+use super::emitted::{EmittedComments, texts};
 use super::pragma::prefix_lines;
 use super::{MergeOptions, Preference};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Side {
     Template,
     Destination,
@@ -70,31 +71,15 @@ pub(super) struct Merger<'a> {
     pub(super) output: Output,
     pub(super) template_orphans: Orphans,
     pub(super) destination_orphans: Orphans,
-    /// Destination comment lines already written or deliberately skipped.
+    /// Destination lines written as the prefix of the file.
     pub(super) written_comments: HashSet<usize>,
-    template_trailing: HashSet<String>,
-    template_leading: HashSet<String>,
-    destination_comments: HashSet<String>,
+    pub(super) emitted: EmittedComments,
+    /// Comment lines left out because they are written already.
+    left_out: HashSet<(Side, usize)>,
 }
 
 fn block(comments: &[Comment]) -> Vec<&str> {
     comments.iter().map(|comment| comment.text.trim_end()).collect()
-}
-
-fn without(comments: Vec<Comment>, drop: impl Fn(&str) -> bool) -> Filtered {
-    let mut last = None;
-    let kept = comments.into_iter().filter(|comment| {
-        let dropped = drop(comment.text.trim());
-        if dropped {
-            last = Some(comment.line);
-        }
-        !dropped
-    });
-    (kept.collect(), last)
-}
-
-fn remember(known: &mut HashSet<String>, comments: &[Comment]) {
-    known.extend(comments.iter().map(|comment| comment.text.trim().to_string()));
 }
 
 pub(super) fn append_inline(mut line: String, comments: &[InlineComment]) -> String {
@@ -123,9 +108,8 @@ impl<'a> Merger<'a> {
             template_orphans: Orphans::default(),
             destination_orphans: Orphans::default(),
             written_comments: HashSet::new(),
-            template_trailing: HashSet::new(),
-            template_leading: HashSet::new(),
-            destination_comments: HashSet::new(),
+            emitted: EmittedComments::default(),
+            left_out: HashSet::new(),
         }
     }
 
@@ -205,7 +189,7 @@ impl<'a> Merger<'a> {
         for comment in comments {
             if let Some(previous) = previous {
                 for number in previous + 1..comment.line {
-                    if !self.written_comments.contains(&number) {
+                    if !self.is_left_out(side, number) {
                         self.push_source(side, number);
                     }
                 }
@@ -218,17 +202,14 @@ impl<'a> Merger<'a> {
     pub(super) fn push_external_trailing(
         &mut self,
         side: Side,
-        index: usize,
+        mut previous: usize,
         comments: &[Comment],
     ) -> Option<usize> {
-        let mut previous = self.analysis(side).statements[index].end;
+        self.emitted.track(side, comments, true);
         for comment in comments {
             self.push_blanks_between(side, previous, comment.line);
             self.push_source(side, comment.line);
             previous = comment.line;
-        }
-        if side == Side::Destination {
-            remember(&mut self.destination_comments, comments);
         }
         comments.last().map(|comment| comment.line)
     }
@@ -255,41 +236,94 @@ impl<'a> Merger<'a> {
         groups.iter().flatten().last().copied()
     }
 
-    fn drop_template_trailing(&self, comments: Vec<Comment>) -> Filtered {
-        without(comments, |text| self.template_trailing.contains(text))
+    fn is_left_out(&self, side: Side, number: usize) -> bool {
+        self.written_comments.contains(&number) || self.left_out.contains(&(side, number))
     }
 
-    fn drop_template_leading(&mut self, comments: Vec<Comment>, last: Option<usize>) -> Filtered {
-        let (dropped, kept): (Vec<_>, Vec<_>) = comments
-            .into_iter()
-            .partition(|comment| self.template_leading.contains(comment.text.trim()));
-        self.written_comments.extend(dropped.iter().map(|comment| comment.line));
-        (kept, dropped.last().map(|comment| comment.line).or(last))
-    }
-
-    fn drop_known(&self, comments: Vec<Comment>) -> Filtered {
-        without(comments, |text| {
-            self.destination_comments.contains(text) || self.template_leading.contains(text)
-        })
-    }
-
-    /// Drops leading comments another statement already wrote. Both sides can
-    /// hang the same floating comment on different statements.
-    pub(super) fn claim_container_leading(
+    /// Drops the leading comments that are written already, returning the rest
+    /// and the line of the last one dropped.
+    pub(super) fn drop_written(
         &mut self,
         side: Side,
         comments: Vec<Comment>,
+        leading: &[Comment],
     ) -> Filtered {
-        let (comments, trailing) = self.drop_template_trailing(comments);
-        if side == Side::Template {
-            let (comments, known) = self.drop_known(comments);
-            remember(&mut self.template_leading, &comments);
-            return (comments, known.or(trailing));
+        let written = self.emitted.written(side, &comments, leading);
+        self.left_out.extend(written.iter().map(|&line| (side, line)));
+        let kept = comments.into_iter().filter(|comment| !written.contains(&comment.line));
+        (kept.collect(), written.iter().max().copied())
+    }
+
+    /// One side's comments were written for a matched pair. The same comments
+    /// on the other side are those, not another copy to look for later.
+    pub(super) fn claim_replaced(&mut self, side: Side, comments: &[Comment]) {
+        self.emitted.written(side, comments, comments);
+    }
+
+    /// A statement's comments can be out already, as the ones below the
+    /// statement above it. The blank lines after them are not.
+    pub(super) fn push_gap_after_written(&mut self, side: Side, last: usize, start: usize) {
+        if self.output.lines.last().is_some_and(|line| !is_blank(&line.text)) {
+            self.push_blanks_between(side, last, start);
         }
-        let (comments, leading) = self.drop_template_leading(comments, trailing);
-        let (comments, known) = self.drop_known(comments);
-        remember(&mut self.destination_comments, &comments);
-        (comments, known.or(leading))
+    }
+
+    /// Writes destination comments with a blank line between them and the ones
+    /// it shares with the template. They are not about the statement, so the
+    /// template's do not replace them. Without a blank line they are an older
+    /// version of the template's.
+    pub(super) fn push_floating_destination(&mut self, ours: &[Comment], theirs: &[Comment]) {
+        let count = theirs.len().saturating_sub(ours.len());
+        if self.options.remove_template_missing_nodes || ours.is_empty() || count == 0 {
+            return;
+        }
+        let (floating, shared) = theirs.split_at(count);
+        let block = block(ours);
+        // The same block again is a copy an earlier merge made.
+        let copies = self::block(floating).chunks(block.len()).all(|part| part == block);
+        if self::block(shared) != block || shared[0].line <= floating[count - 1].line + 1 || copies
+        {
+            return;
+        }
+        let side = Side::Destination;
+        let (floating, _) = self.drop_written(side, floating.to_vec(), floating);
+        if let Some(last) = floating.last() {
+            self.emitted.track(side, &floating, false);
+            self.push_leading(side, &floating, None);
+            self.push_blanks_between(side, last.line, shared[0].line);
+        }
+    }
+
+    /// Writes what the destination has after its copy of the template's
+    /// trailing comments. Above a later statement those are its leading
+    /// comments, and written with it.
+    pub(super) fn push_added_trailing(
+        &mut self,
+        destination: usize,
+        ours: &[Comment],
+    ) -> Option<usize> {
+        if destination + 1 != self.destination.statements.len() || ours.is_empty() {
+            return None;
+        }
+        let theirs = self.destination.external_trailing(destination);
+        if theirs.len() <= ours.len() || block(&theirs[..ours.len()]) != block(ours) {
+            return None;
+        }
+        let (shared, added) = theirs.split_at(ours.len());
+        self.push_external_trailing(Side::Destination, shared[shared.len() - 1].line, added)
+    }
+
+    /// The first comments with this text above a later destination statement.
+    fn later_destination_comments(&self, index: usize, comments: &[Comment]) -> Vec<Comment> {
+        if comments.is_empty() {
+            return vec![];
+        }
+        let own = texts(comments);
+        let mut later = self.destination.statements[index + 1..].iter();
+        let found = later.find_map(|statement| {
+            statement.leading.windows(own.len()).find(|window| texts(window) == own)
+        });
+        found.map(<[Comment]>::to_vec).unwrap_or_default()
     }
 
     /// Everything above the destination's first statement that comes before its
@@ -389,10 +423,13 @@ impl<'a> Merger<'a> {
         };
         let (template, _) = self.pending_leading(Side::Template, matched);
         let template = block(&template);
-        while !template.is_empty()
-            && comments.len() > template.len()
-            && block(&comments[..template.len()]) == template
-        {
+        // Only a repeat is a duplicate. A comment that starts with the template's
+        // text and goes on is the destination's own.
+        while !template.is_empty() && {
+            let own = block(&comments);
+            own.len() >= template.len() * 2
+                && own[..template.len() * 2].chunks(template.len()).all(|part| part == template)
+        } {
             comments.drain(..template.len());
         }
         comments
@@ -408,26 +445,34 @@ impl<'a> Merger<'a> {
     ) -> Emission {
         let mut last_destination = None;
         let (mut comments, skipped) = self.pending_leading(side, index);
-        let previous;
+        let leading = comments.clone();
         if side == Side::Destination {
             let written: HashSet<usize> =
                 self.output.lines.iter().filter_map(|line| line.destination).collect();
             comments.retain(|comment| !written.contains(&comment.line));
             comments = self.collapse_repeated_block(comments, matched);
-            let (kept, last) = self.drop_template_trailing(comments);
-            (comments, previous) = self.drop_template_leading(kept, last);
-            remember(&mut self.destination_comments, &comments);
+        }
+        let previous;
+        (comments, previous) = self.drop_written(side, comments, &leading);
+        self.emitted.track(side, &comments, false);
+        if side == Side::Destination {
+            if let Some(matched) = matched {
+                let (replaced, _) = self.pending_leading(Side::Template, matched);
+                self.claim_replaced(Side::Template, &replaced);
+            }
+        } else if comments.is_empty() {
+            if let Some(gap) = self.template.leading_gap(index) {
+                let start = gap.start.max(self.last_template_line().unwrap_or(0) + 1);
+                self.push_blanks(side, start..=gap.end);
+            }
         } else {
-            let (kept, trailing) = self.drop_template_trailing(comments);
-            let (kept, known) = self.drop_known(kept);
-            (comments, previous) = (kept, known.or(trailing));
-            remember(&mut self.template_leading, &comments);
-            if comments.is_empty() {
-                if let Some(gap) = self.template.leading_gap(index) {
-                    let start = gap.start.max(self.last_template_line().unwrap_or(0) + 1);
-                    self.push_blanks(side, start..=gap.end);
-                }
-            } else if skipped.is_none() {
+            // A comment the destination ends with is not about this statement.
+            if self.output.lines.last().is_some_and(|line| {
+                line.destination.is_some() && line.text.trim_start().starts_with('#')
+            }) {
+                self.output.push(side, None, String::new());
+            }
+            if skipped.is_none() {
                 self.push_blanks_before_template_leading(index, &comments);
             }
         }
@@ -437,9 +482,12 @@ impl<'a> Merger<'a> {
             let statement = &self.analysis(side).statements[index];
             (statement.start, statement.effective_end)
         };
+        if let (true, Some(previous)) = (comments.is_empty(), previous) {
+            self.push_gap_after_written(side, previous, start);
+        }
         if let Some(last) = comments.last() {
             for number in last.line + 1..start {
-                if !self.written_comments.contains(&number) {
+                if !self.is_left_out(side, number) {
                     self.push_source(side, number);
                     last_destination = Some(number);
                 }
@@ -460,9 +508,14 @@ impl<'a> Merger<'a> {
 
         let mut trailing = self.analysis(side).external_trailing(index);
         let (mut trailing_side, mut trailing_end) = (side, effective_end);
-        if let (Side::Destination, Some(matched)) = (side, matched) {
+        // The template's fill in only where the destination has none to lose, and
+        // not above a later statement either.
+        if let (Side::Destination, Some(matched), true) = (side, matched, trailing.is_empty()) {
             let theirs = self.template.external_trailing(matched);
-            if !theirs.is_empty() {
+            let later = self.later_destination_comments(index, &theirs);
+            if !later.is_empty() {
+                self.emitted.keep(Side::Destination, &later);
+            } else if !theirs.is_empty() {
                 (trailing, trailing_side) = (theirs, Side::Template);
                 trailing_end = self.template.statements[matched].effective_end;
             }
@@ -481,15 +534,10 @@ impl<'a> Merger<'a> {
                 last_destination = Some(effective_end + 1);
             }
         }
-        for comment in &trailing {
-            self.push_source(trailing_side, comment.line);
-            if trailing_side == Side::Destination {
-                last_destination = Some(comment.line);
-            }
-        }
-        match trailing_side {
-            Side::Template => remember(&mut self.template_trailing, &trailing),
-            Side::Destination => remember(&mut self.destination_comments, &trailing),
+        if let Some(written) = self.push_external_trailing(trailing_side, trailing_end, &trailing)
+            && trailing_side == Side::Destination
+        {
+            last_destination = Some(written);
         }
         let previous = trailing.last().map_or(trailing_end, |comment| comment.line);
         if let Some(written) = self.push_orphans(side, &orphans, previous) {
@@ -514,19 +562,20 @@ impl<'a> Merger<'a> {
         if theirs.is_empty() && self.previous_destination_owns(destination, &comments) {
             comments.clear();
         }
+        self.push_floating_destination(&comments, &theirs);
         let mut side = Side::Template;
         if comments.is_empty() && !theirs.is_empty() {
             (comments, side) = (theirs.clone(), Side::Destination);
         }
-        let mut previous = None;
-        if !comments.is_empty() {
-            (comments, previous) = self.drop_template_trailing(comments);
-            if side == Side::Destination {
-                (comments, _) = self.drop_template_leading(comments, previous);
-            }
-            (comments, previous) = self.drop_known(comments);
-        }
+        let template_start = self.template.statements[template].start;
         let destination_start = self.destination.statements[destination].start;
+        let leading = comments.clone();
+        let previous;
+        (comments, previous) = self.drop_written(side, comments, &leading);
+        if let (true, Some(previous)) = (comments.is_empty(), previous) {
+            let start = if side == Side::Template { template_start } else { destination_start };
+            self.push_gap_after_written(side, previous, start);
+        }
         if side == Side::Template && skipped.is_none() {
             let first = theirs.first().map_or(destination_start, |comment| comment.line);
             if !self.blank_gap_before(Side::Destination, destination, first) {
@@ -534,11 +583,10 @@ impl<'a> Merger<'a> {
             }
         }
         self.push_leading(side, &comments, previous);
-        match side {
-            Side::Template => remember(&mut self.template_leading, &comments),
-            Side::Destination => remember(&mut self.destination_comments, &comments),
+        self.emitted.track(side, &comments, false);
+        if side == Side::Template && !comments.is_empty() {
+            self.claim_replaced(Side::Destination, &theirs);
         }
-        let template_start = self.template.statements[template].start;
         if let Some(last) = comments.last() {
             let next = if side == Side::Template { template_start } else { destination_start };
             let written = self.push_blanks_between(side, last.line, next);
@@ -564,13 +612,12 @@ impl<'a> Merger<'a> {
             trailing = self.destination.external_trailing(destination);
             (side, index) = (Side::Destination, destination);
         }
-        if let Some(written) = self.push_external_trailing(side, index, &trailing) {
-            if side == Side::Template {
-                remember(&mut self.template_trailing, &trailing);
-            } else {
-                last_destination = Some(written);
-            }
+        let end = self.analysis(side).statements[index].end;
+        let mut written = self.push_external_trailing(side, end, &trailing);
+        if side == Side::Template {
+            written = self.push_added_trailing(destination, &trailing);
         }
+        last_destination = written.or(last_destination);
         let mut orphans = self.orphans(Side::Template, template);
         let (mut side, mut end) = (Side::Template, self.template.statements[template].end);
         if orphans.is_empty() {
@@ -640,7 +687,7 @@ impl<'a> Merger<'a> {
             last_destination = Some(comment.line);
         }
         let trailing = rehomed(self, self.destination.external_trailing(index));
-        last_destination = self.push_external_trailing(side, index, &trailing).or(last_destination);
+        last_destination = self.push_external_trailing(side, end, &trailing).or(last_destination);
         Emission { last_destination, keeps_blank_progress: false }
     }
 }

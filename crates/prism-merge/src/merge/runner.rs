@@ -8,7 +8,7 @@ use super::analysis::{Analysis, ContainerKind, check_examples, is_blank, rename_
 use super::emit::{Emission, Merger, Output, Side, append_inline};
 use super::pragma::{self, prefix_lines};
 use super::signature::Signature;
-use super::{MergeError, MergeOptions, TemplateOnlyPlacement};
+use super::{MergeError, MergeOptions, Preference, TemplateOnlyPlacement};
 
 /// Below this Jaccard score two definitions are not the same one renamed.
 const SIMILARITY_THRESHOLD: f64 = 0.6;
@@ -46,6 +46,8 @@ pub(super) fn merge(
             let (template, destination) = origins.next().unwrap_or_default();
             output.lines.push(super::emit::OutputLine { text, template, destination });
         }
+        // Taking a pragma out joins the gaps above and below it.
+        output.collapse_blank_runs();
     }
     Ok(output)
 }
@@ -84,8 +86,18 @@ impl Plan {
         let mut groups: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
         if options.add_template_only_nodes {
             let renamed = renamed(template, destination, &by_template, &by_destination);
-            let moved: HashSet<&Signature> =
-                destination.statements.iter().flat_map(|statement| &statement.nested).collect();
+            let moved: HashSet<&Signature> = destination
+                .statements
+                .iter()
+                .filter(|statement| {
+                    // Nothing nested in it is kept when the template's is written
+                    // instead.
+                    let ours = by_template.get(&statement.signature).map(|same| same[0]);
+                    options.preference == Preference::Destination
+                        || ours.is_none_or(|ours| template.statements[ours].merges_with(statement))
+                })
+                .flat_map(|statement| &statement.nested)
+                .collect();
             let mut anchor = None;
             for (index, statement) in template.statements.iter().enumerate() {
                 let signature = &statement.signature;
@@ -242,10 +254,10 @@ impl Merger<'_> {
         }
 
         let end = self.destination.lines.len();
-        let rest = match self.destination.postlude_gap() {
-            Some(gap) => gap.start.max(last + 1)..=gap.end,
-            None => last + 1..=end,
-        };
+        // Only what follows the last line with content. Blank lines above that one
+        // were written with their owner, or belong to replaced comments.
+        let content = self.destination.lines.iter().rposition(|line| !is_blank(line));
+        let rest = last.max(content.map_or(0, |index| index + 1)) + 1..=end;
         for number in rest {
             if self.destination.is_blank_line(number) {
                 self.output.push(Side::Destination, Some(number), self.destination.text(number));
@@ -333,12 +345,12 @@ impl Merger<'_> {
     fn merges_bodies(&self, template: usize, destination: usize) -> Result<bool, MergeError> {
         let ours = &self.template.statements[template];
         let theirs = &self.destination.statements[destination];
+        if !ours.merges_with(theirs) {
+            return Ok(false);
+        }
         let (Some(our_body), Some(their_body)) = (&ours.container, &theirs.container) else {
             return Ok(false);
         };
-        if our_body.kind != their_body.kind || !(our_body.mergeable && their_body.mergeable) {
-            return Ok(false);
-        }
         for (container, statement) in [(our_body, ours), (their_body, theirs)] {
             if let Some(construct) = container.refusal {
                 return Err(MergeError::unsupported(construct, statement.start));
@@ -416,18 +428,31 @@ impl Merger<'_> {
         let use_ours =
             preferred == Side::Template && (!our_comments.is_empty() || their_comments.is_empty());
         let (side, comments) = if use_ours {
-            (Side::Template, our_comments)
+            (Side::Template, our_comments.clone())
         } else {
-            (Side::Destination, their_comments)
+            (Side::Destination, their_comments.clone())
         };
-        let (comments, mut previous) = self.claim_container_leading(side, comments);
+        if side == Side::Template {
+            self.push_floating_destination(&comments, &their_comments);
+        }
+        let leading = comments.clone();
+        let (comments, mut previous) = self.drop_written(side, comments, &leading);
+        self.emitted.track(side, &comments, false);
+        match side {
+            Side::Template => self.claim_replaced(Side::Destination, &their_comments),
+            Side::Destination => self.claim_replaced(Side::Template, &our_comments),
+        }
+        let start = if side == Side::Template { our_start } else { their_start };
+        let dropped = previous;
         if side == Side::Template {
             previous = previous.max(skipped);
         }
         self.push_leading(side, &comments, previous);
+        if let (true, Some(dropped)) = (comments.is_empty(), dropped) {
+            self.push_gap_after_written(side, dropped, start);
+        }
         let mut last_destination = None;
         if let Some(last) = comments.last() {
-            let start = self.analysis(preferred).statements[source].start;
             let blank = self.push_blanks_between(side, last.line, start);
             if side == Side::Destination {
                 last_destination = blank.or(Some(last.line));
@@ -435,6 +460,7 @@ impl Merger<'_> {
         }
 
         let layout = self.analysis(preferred).body(source);
+        let (header, header_end) = (layout.header(), layout.header_end());
         let mut opening = layout.opening();
         let mut closing = layout.closing();
         if let (Side::Destination, Some((from, to))) = (preferred, &renamed) {
@@ -474,7 +500,10 @@ impl Merger<'_> {
             Side::Template => (our_start, our_end),
             Side::Destination => (their_start, their_end),
         };
-        self.output.push(preferred, Some(start), opening);
+        for (line, text) in (start..).zip(header) {
+            self.output.push(preferred, Some(line), text);
+        }
+        self.output.push(preferred, Some(header_end), opening);
         self.output.lines.append(&mut body.lines);
         self.output.push(preferred, Some(end), closing);
 
@@ -484,11 +513,13 @@ impl Merger<'_> {
             trailing_side = Side::Destination;
             trailing = self.destination.external_trailing(destination);
         }
-        let written = self.push_external_trailing(trailing_side, index(trailing_side), &trailing);
-        if written.is_some() {
-            if trailing_side == Side::Destination {
-                last_destination = written;
+        if !trailing.is_empty() {
+            let end = if trailing_side == Side::Template { our_end } else { their_end };
+            let mut written = self.push_external_trailing(trailing_side, end, &trailing);
+            if trailing_side == Side::Template {
+                written = self.push_added_trailing(destination, &trailing);
             }
+            last_destination = written.or(last_destination);
             return Ok(Emission { last_destination, keeps_blank_progress: true });
         }
         let gap =
