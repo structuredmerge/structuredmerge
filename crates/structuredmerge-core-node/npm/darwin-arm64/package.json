@@ -1,0 +1,27 @@
+{
+  "name": "@structuredmerge/core-darwin-arm64",
+  "version": "0.6.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/structuredmerge/structuredmerge.git"
+  },
+  "homepage": "https://structuredmerge.org",
+  "author": "Peter Boling",
+  "main": "structuredmerge-core-node.darwin-arm64.node",
+  "files": [
+    "structuredmerge-core-node.darwin-arm64.node"
+  ],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "engines": {
+    "node": ">= 22"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

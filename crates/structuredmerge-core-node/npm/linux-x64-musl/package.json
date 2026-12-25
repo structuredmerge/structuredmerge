@@ -1,0 +1,30 @@
+{
+  "name": "@structuredmerge/core-linux-x64-musl",
+  "version": "0.6.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/structuredmerge/structuredmerge.git"
+  },
+  "homepage": "https://structuredmerge.org",
+  "author": "Peter Boling",
+  "main": "structuredmerge-core-node.linux-x64-musl.node",
+  "files": [
+    "structuredmerge-core-node.linux-x64-musl.node"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "libc": [
+    "musl"
+  ],
+  "engines": {
+    "node": ">= 22"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

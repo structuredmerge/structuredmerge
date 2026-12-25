@@ -24,7 +24,11 @@ func smokeMerge2(t *testing.T, incoming, current string) *OperationResult {
 	if err != nil {
 		t.Fatalf("register parser: %v", err)
 	}
-	defer func() { _ = UnregisterParserProvider(parser.ID) }()
+	defer func() {
+		if err := UnregisterParserProvider(parser.ID); err != nil {
+			t.Errorf("unregister parser: %v", err)
+		}
+	}()
 	result, err := ExecuteOperation(OperationRequest{
 		Schema:    "structuredmerge.operation-request/v1",
 		RequestID: "go-binding-smoke",

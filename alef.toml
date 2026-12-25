@@ -1,6 +1,6 @@
 [workspace]
 alef_version = "1.0.3"
-languages = ["ruby", "python", "ffi", "go"]
+languages = ["ruby", "python", "ffi", "go", "node"]
 
 [workspace.ownership]
 user_owned = [
@@ -126,9 +126,27 @@ exclude_functions = [
   "register_workflow_host",
   "replace_workflow_host",
   "unregister_workflow_host",
+  # See exclude_types below: these take or return an OperationControl.
+  "create_operation_control",
+  "capability_manifest_controlled",
+  "diff_native_owners_controlled",
+  "execute_operation_controlled",
+  "execute_workflow_batch_at_registry_controlled",
+  "execute_workflow_batch_controlled",
+  "merge_python_declarations_controlled",
+  "merge_yaml_mapping_controlled",
+  "parse_sources_controlled",
+  "parser_selection_report_controlled",
+  "workflow_selection_reports_controlled",
 ]
+# alef 1.0.3's napi backend drops the `clippy::new_without_default` allow that
+# core puts on `OperationControl::new` (the pyo3 backend keeps it), so the
+# generated wrapper fails workspace clippy. Core intentionally gives the control
+# no `Default`. Leave cancellation out of the Node binding until alef keeps the
+# allow; `executeOperation` and its async form do not need it.
+exclude_types = ["OperationControl"]
 package_name = "@structuredmerge/core"
-scaffold_output = "packages/node"
+scaffold_output = "crates/structuredmerge-core-node"
 
 [crates.wasm]
 exclude_functions = [
