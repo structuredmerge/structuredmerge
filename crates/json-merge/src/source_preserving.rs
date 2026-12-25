@@ -1158,6 +1158,19 @@ fn trailing_inline_comment(source: &str, start: usize, end: usize) -> Option<Inl
 }
 
 fn compact_inline_object_edit(additions: ObjectAdditions) -> Result<SourceEdit, String> {
+    // Pure appends only touch the closing brace. Rewriting the whole object
+    // would overlap edits inside nested members of the same object.
+    if additions.additions.iter().all(|addition| addition.before_byte.is_none()) {
+        let joined = additions
+            .additions
+            .iter()
+            .map(|addition| addition.pair_source.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
+        let text =
+            if additions.existing_members.is_empty() { joined } else { format!(",{joined}") };
+        return Ok(SourceEdit::insert(additions.closing_byte, text));
+    }
     let mut additions_by_anchor = BTreeMap::<Option<usize>, Vec<String>>::new();
     for addition in additions.additions {
         additions_by_anchor.entry(addition.before_byte).or_default().push(addition.pair_source);
@@ -1500,6 +1513,21 @@ mod tests {
         assert_eq!(
             result.output.as_deref(),
             Some("{\n  \"shared\": true,\n  \"ours\": 1,\n  \"theirs\": 2\n}\n")
+        );
+    }
+
+    #[test]
+    fn appends_to_nested_and_root_compact_objects_in_one_merge() {
+        let result = merge_json_source_preserving(
+            "{\"alpha\":{\"beta\":1,\"gamma\":2},\"delta\":4}",
+            "{\"alpha\":{\"beta\":9},\"epsilon\":5}",
+            JsonDialect::Json,
+        );
+
+        assert!(result.ok, "{:?}", result.diagnostics);
+        assert_eq!(
+            result.output.as_deref(),
+            Some("{\"alpha\":{\"beta\":9,\"gamma\":2},\"epsilon\":5,\"delta\":4}")
         );
     }
 
