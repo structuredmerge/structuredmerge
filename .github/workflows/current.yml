@@ -309,7 +309,7 @@ jobs:
       - name: Remove disposable native build directory
         if: always()
         shell: bash
-        run: rm -rf "$CARGO_TARGET_DIR" packages/go/.lib
+        run: rm -rf "$CARGO_TARGET_DIR" packages/go/.lib/linux-x86_64/libstructuredmerge_core_ffi.so
 
   check:
     name: Check

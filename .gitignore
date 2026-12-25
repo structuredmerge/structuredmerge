@@ -21,4 +21,6 @@ node_modules/
 *.node
 *.h.bak
 *.test
-packages/go/.lib/
+packages/go/.lib/**/*.so
+packages/go/.lib/**/*.dylib
+packages/go/.lib/**/*.dll
