@@ -368,3 +368,75 @@ fn facade_calls_typed_host_batches_through_tree_haver_and_keeps_native_failure()
     assert_eq!(parse_sources(vec![request], limits).unwrap_err().code, "selection.no_parser");
     assert_eq!(host.calls.load(Ordering::SeqCst), 2);
 }
+
+struct PluginHost {
+    name: &'static str,
+    inner: Host,
+    initialized: AtomicUsize,
+    shut_down: Arc<AtomicUsize>,
+}
+
+impl HostPlugin for PluginHost {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn version(&self) -> String {
+        "1".into()
+    }
+    fn initialize(&self) -> Result<(), CoreError> {
+        self.initialized.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+    fn shutdown(&self) -> Result<(), CoreError> {
+        self.shut_down.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+impl ParserHostPlugin for PluginHost {
+    fn descriptor(&self) -> Result<ParserProviderDescriptor, CoreError> {
+        let mut descriptor = self.inner.descriptor()?;
+        descriptor.id = "core-test.plugin".into();
+        Ok(descriptor)
+    }
+    fn probe_batch(&self, request: ProbeBatchRequest) -> Result<ProbeBatchResult, CoreError> {
+        self.inner.probe_batch(request)
+    }
+    fn parse_batch(&self, request: ParseBatchRequest) -> Result<ParseBatchResult, CoreError> {
+        self.inner.parse_batch(request)
+    }
+}
+
+fn plugin(name: &'static str, shut_down: &Arc<AtomicUsize>) -> Arc<PluginHost> {
+    Arc::new(PluginHost {
+        name,
+        inner: Host { calls: AtomicUsize::new(0), descriptions: AtomicUsize::new(0) },
+        initialized: AtomicUsize::new(0),
+        shut_down: shut_down.clone(),
+    })
+}
+
+#[test]
+fn a_named_plugin_host_joins_the_shared_registry_and_is_shut_down_when_dropped() {
+    let _scenario = REGISTRY_TEST.lock().unwrap();
+    let shut_down = Arc::new(AtomicUsize::new(0));
+
+    let misnamed = plugin("some-other-name", &shut_down);
+    let error = get_parser_host_plugin_registry().write().register(misnamed.clone()).unwrap_err();
+    assert_eq!(error.code, "registration");
+    assert_eq!(misnamed.initialized.load(Ordering::SeqCst), 0);
+
+    let host = plugin("core-test.plugin", &shut_down);
+    get_parser_host_plugin_registry().write().register(host.clone()).unwrap();
+    assert_eq!(host.initialized.load(Ordering::SeqCst), 1);
+    let listed = |id: &str| {
+        parser_registry_inventory().unwrap().providers.iter().any(|provider| provider.id == id)
+    };
+    assert!(listed("core-test.plugin"));
+    assert_eq!(shut_down.load(Ordering::SeqCst), 0);
+
+    drop(host);
+    get_parser_host_plugin_registry().write().remove("core-test.plugin").unwrap();
+    assert!(!listed("core-test.plugin"));
+    assert_eq!(shut_down.load(Ordering::SeqCst), 1);
+}
