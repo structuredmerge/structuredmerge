@@ -39,7 +39,10 @@ promotion.
   dependency upgrades swept across three gems, where the tree-sitter
   extractor agreed on 79. The tree-sitter extractor stays in `ruby-merge` as a
   best-effort fallback, not held to the contract. Ruby merging still runs on tree-sitter in
-  `ruby-merge` until it is ported and passes the gates in the matrix.
+  `ruby-merge`. That is a known gap, not the design: the Ruby gem's merge is
+  being ported to `prism_merge::merge`, held to the shared `prism-merge-v1`
+  corpus, and takes over once it passes the gates in the matrix. `ruby-merge`
+  is not being brought to parity.
   `structuredmerge-core` does not depend on `ruby-prism` yet.
 
 ## Promotion guard

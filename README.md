@@ -67,7 +67,7 @@ The family is intentionally layered:
 | [`yaml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-merge#readme) | YAML | Key-aware YAML template merge. |
 | [`structuredmerge-toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/toml-merge#readme) | TOML | Table- and key-aware TOML template merge. |
 | [`markdown-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/markdown-merge#readme) | Markdown | Heading-section merge, with nested merges for fenced code. |
-| [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge#readme) | Ruby source | Declaration-aware merge, and the fallback Ruby extractor for impact analysis. |
+| [`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge#readme) | Ruby source | Tree-sitter-backed declaration merge, to be replaced by `prism-merge`, and the fallback Ruby extractor for impact analysis. |
 | [`rust-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/rust-merge#readme) | Rust source | Item-aware two-way and three-way merge; tree-sitter and `syn` backends. |
 | [`go-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/go-merge#readme) | Go source | Declaration-aware two-way and three-way merge. |
 | [`typescript-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/typescript-merge#readme) | TypeScript, TSX | Declaration-aware two-way and three-way merge; Oxc provider. |
@@ -79,7 +79,7 @@ The family is intentionally layered:
 | [`structuredmerge-zip-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/zip-merge#readme) | ZIP archives | Member inventory, merge planning, and raw-preserving rendering. |
 | [`yaml-serde-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/yaml-serde-merge#readme) | YAML provider | [`serde_yaml`][serde-yaml] as the YAML parser. |
 | [`pest-toml-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/pest-toml-merge#readme) | TOML provider | [Pest][pest] with [`pest_grammars`][pest-grammars] as the TOML parser. |
-| [`prism-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/prism-merge#readme) | Ruby provider | [Prism][prism] through [`ruby-prism`][ruby-prism]: the Ruby extractor for impact analysis. |
+| [`prism-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/prism-merge#readme) | Ruby provider | [Prism][prism] through [`ruby-prism`][ruby-prism]: the Ruby extractor for impact analysis, and the port in progress of the `prism-merge` gem's merge. |
 | [`pulldown-cmark-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/pulldown-cmark-merge#readme) | Markdown provider | [pulldown-cmark][pulldown-cmark] as the Markdown parser. |
 | [`smorg`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/smorg-rs#readme) | Command line | The `smorg` executable: Git merge and diff drivers, conflict inspection, impact analysis, Git setup. |
 | [`kettle-rusty`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/kettle-rusty#readme) | Project tooling | Keep a crate's README, changelog and project files in step with a shared template. |
