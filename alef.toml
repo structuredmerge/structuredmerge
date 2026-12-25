@@ -202,6 +202,16 @@ type_alias = "ParserHost"
 param_name = "host"
 exclude_languages = ["ffi", "go"]
 
+# C and Go have no object to pass as a `host` argument, so they register a
+# named callback table through core's registry adapter instead.
+[[crates.trait_bridges]]
+trait_name = "ParserHostPlugin"
+super_trait = "HostPlugin"
+registry_getter = "structuredmerge_core::get_parser_host_plugin_registry"
+register_fn = "register_parser_host_plugin"
+unregister_fn = "unregister_parser_host_plugin"
+exclude_languages = ["ruby", "python", "node"]
+
 [[crates.trait_bridges]]
 trait_name = "WorkflowHost"
 type_alias = "WorkflowHost"
@@ -358,6 +368,8 @@ types = [
   "CoreError",
   "ParserFailure",
   "ParserHost",
+  "ParserHostPlugin",
+  "HostPlugin",
   "CoreParseResult",
   "ParseLimits",
   "ParserRegistryInventory",

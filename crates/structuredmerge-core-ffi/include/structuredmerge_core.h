@@ -71,6 +71,11 @@ typedef struct SMCDirectorySessionMode SMCDirectorySessionMode;
 typedef struct SMCDirectorySessionProfile SMCDirectorySessionProfile;
 typedef struct SMCExactConflictRegion SMCExactConflictRegion;
 typedef struct SMCExplicitSourceEdit SMCExplicitSourceEdit;
+/**
+ * Identity and lifecycle of a host registered by name through a callback
+ * table (the C ABI, and Go on top of it).
+ */
+typedef uint64_t SMCHostPlugin;
 typedef struct SMCLineEndings SMCLineEndings;
 typedef struct SMCLocalizationStatus SMCLocalizationStatus;
 typedef struct SMCMergeConflict SMCMergeConflict;
@@ -160,6 +165,11 @@ typedef struct SMCParserCandidate SMCParserCandidate;
  */
 typedef struct SMCParserFailure SMCParserFailure;
 typedef uint64_t SMCParserHost;
+/**
+ * `ParserHost` for hosts that register a callback table by name. Hosts with
+ * an object model (Ruby, Python, Node) implement `ParserHost` directly.
+ */
+typedef uint64_t SMCParserHostPlugin;
 typedef struct SMCParserProbeRequest SMCParserProbeRequest;
 typedef struct SMCParserProbeResult SMCParserProbeResult;
 typedef struct SMCParserProviderDescriptor SMCParserProviderDescriptor;
@@ -291,6 +301,47 @@ typedef int32_t SMCAlefFfiErrorCode;
 #endif // __STDC_VERSION__ >= 202311L
 
 typedef uint64_t SMCAlefHandle;
+
+/**
+ * VTable for C plugin bridges implementing the `ParserHostPlugin` trait.
+ *
+ * # Safety
+ *
+ * All function pointers must be valid for the lifetime of any bridge created from
+ * this vtable.  `free_user_data`, when non-null, is called once with `user_data`
+ * when the bridge is dropped.
+ */
+typedef struct SMCSmcParserHostPluginVTable {
+    /**
+     * Return a null-terminated UTF-8 name string into `out_name`; return 0 on success.
+     */
+    int32_t (*name_fn)(const void *user_data, char **out_name, char **out_error);
+    /**
+     * Return a null-terminated UTF-8 version string into `out_version`; return 0 on success.
+     */
+    int32_t (*version_fn)(const void *user_data, char **out_version, char **out_error);
+    /**
+     * Initialise the plugin; return 0 on success, non-zero on failure (error text in `out_error`).
+     */
+    int32_t (*initialize_fn)(const void *user_data, char **out_error);
+    /**
+     * Shut down the plugin; return 0 on success, non-zero on failure (error text in `out_error`).
+     */
+    int32_t (*shutdown_fn)(const void *user_data, char **out_error);
+    int32_t (*descriptor)(const void *user_data, char **out_result, char **out_error);
+    int32_t (*probe_batch)(const void *user_data, const char *request, char **out_result,
+                           char **out_error);
+    int32_t (*parse_batch)(const void *user_data, const char *request, char **out_result,
+                           char **out_error);
+    /**
+     * Optional string destructor: called for strings returned by vtable callbacks.
+     */
+    void (*free_string)(char *);
+    /**
+     * Optional destructor: called once with `user_data` when the bridge is dropped.
+     */
+    void (*free_user_data)(void *);
+} SMCSmcParserHostPluginVTable;
 
 /**
  * Return the last error code (0 means no error).
@@ -13925,5 +13976,39 @@ char *smc_workflow_selection_reports_controlled(const char *queries, SMCAlefHand
  */
 uintptr_t smc_workflow_selection_reports_controlled_len(const char *_queries, SMCAlefHandle _limits,
                                                         SMCAlefHandle _control);
+
+/**
+ * Register a C plugin implementing `ParserHostPlugin` via a vtable.
+ *
+ * # Parameters
+ *
+ * - `name`: null-terminated UTF-8 plugin name. Must not be null.
+ * - `vtable`: vtable with function pointers implementing the trait.
+ * - `user_data`: opaque pointer forwarded to every vtable function.
+ * - `out_error`: receives a heap-allocated error string on failure.
+ *
+ * # Safety
+ *
+ * All function pointers in `vtable` must remain valid until the plugin is
+ * unregistered. `user_data` must be safe to use from any thread that calls
+ * into the plugin.
+ */
+int32_t smc_register_parser_host_plugin(const char *name,
+                                        const struct SMCSmcParserHostPluginVTable *vtable,
+                                        const void *user_data, char **out_error);
+
+/**
+ * Unregister a previously registered C plugin by name.
+ *
+ * # Parameters
+ *
+ * - `name`: null-terminated UTF-8 plugin name. Must not be null.
+ * - `out_error`: receives a heap-allocated error string on failure.
+ *
+ * # Safety
+ *
+ * `name` must point to a valid null-terminated C string.
+ */
+int32_t smc_unregister_parser_host_plugin(const char *name, char **out_error);
 
 #endif /* SMC_H */

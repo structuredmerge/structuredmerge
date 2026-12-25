@@ -6,6 +6,8 @@
 
 - Add `prism_merge::merge`, the start of a port of the Ruby `prism-merge` gem's structural merge. `merge_ruby` matches classes, modules, methods, blocks, calls and constants, merges their bodies recursively, and keeps comments, blank lines and magic comments where the gem does. Results are held to the shared `prism-merge-v1` cases recorded from the gem after 8.1.0, where a second merge changes nothing. A construct it does not cover returns `MergeError::Unsupported` instead of being dropped. No command uses it yet.
 
+- The C and Go bindings can register a parser written in the host language. `RegisterParserHostPlugin` (Go) and `smc_register_parser_host_plugin` (C) take a named callback table, and core selects, validates and retires that parser exactly like one registered by `register_parser_host` from Ruby or Python. The Rust side is the new `ParserHostPlugin` and `HostPlugin` traits and `register_parser_host_plugin`.
+
 ### Changed
 
 ### Deprecated

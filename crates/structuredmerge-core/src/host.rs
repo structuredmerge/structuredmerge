@@ -37,6 +37,14 @@ impl fmt::Display for CoreError {
 }
 impl Error for CoreError {}
 
+/// A failure a host callback reported as plain text, which is all a callback
+/// table can carry across the C ABI.
+impl From<String> for CoreError {
+    fn from(message: String) -> Self {
+        Self { code: "host.callback".into(), message }
+    }
+}
+
 impl From<ServiceError> for CoreError {
     fn from(error: ServiceError) -> Self {
         let (code, message) = match error {
@@ -242,6 +250,93 @@ pub fn replace_parser_host(
     registry()
         .replace(Arc::new(describe_host(host)?), expected_generation)
         .map_err(|error| CoreError { code: "registration".into(), message: format!("{error:?}") })
+}
+
+/// Identity and lifecycle of a host registered by name through a callback
+/// table (the C ABI, and Go on top of it).
+pub trait HostPlugin: Send + Sync {
+    /// The name the host is registered and removed under. For a parser host it
+    /// must equal the descriptor's provider ID.
+    fn name(&self) -> &str;
+    fn version(&self) -> String;
+    /// Called once, before the host is registered.
+    fn initialize(&self) -> Result<(), CoreError>;
+    /// Called once, when core drops the host: after it is removed and the last
+    /// operation that selected it has finished.
+    fn shutdown(&self) -> Result<(), CoreError>;
+}
+
+/// [`ParserHost`] for hosts that register a callback table by name. Hosts with
+/// an object model (Ruby, Python, Node) implement [`ParserHost`] directly.
+pub trait ParserHostPlugin: HostPlugin {
+    fn descriptor(&self) -> Result<ParserProviderDescriptor, CoreError>;
+    fn probe_batch(&self, request: ProbeBatchRequest) -> Result<ProbeBatchResult, CoreError>;
+    fn parse_batch(&self, request: ParseBatchRequest) -> Result<ParseBatchResult, CoreError>;
+}
+
+struct PluginParserHost(Arc<dyn ParserHostPlugin>);
+
+impl ParserHost for PluginParserHost {
+    fn descriptor(&self) -> Result<ParserProviderDescriptor, CoreError> {
+        self.0.descriptor()
+    }
+    fn probe_batch(&self, request: ProbeBatchRequest) -> Result<ProbeBatchResult, CoreError> {
+        self.0.probe_batch(request)
+    }
+    fn parse_batch(&self, request: ParseBatchRequest) -> Result<ParseBatchResult, CoreError> {
+        self.0.parse_batch(request)
+    }
+}
+
+impl Drop for PluginParserHost {
+    fn drop(&mut self) {
+        // Nothing can act on a shutdown failure here; the host is already gone.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.0.shutdown()));
+    }
+}
+
+/// Register a named parser host in the shared parser registry. It is selected,
+/// replaced and observed exactly like one registered by [`register_parser_host`].
+pub fn register_parser_host_plugin(plugin: Arc<dyn ParserHostPlugin>) -> Result<(), CoreError> {
+    let id = plugin.descriptor()?.id;
+    if id != plugin.name() {
+        return Err(CoreError {
+            code: "registration".into(),
+            message: format!(
+                "parser host is named {:?} but its descriptor ID is {id:?}; they must match",
+                plugin.name()
+            ),
+        });
+    }
+    plugin.initialize()?;
+    register_parser_host(Arc::new(PluginParserHost(plugin)))
+}
+
+/// The shape generated C and Go bindings register parser hosts through: a
+/// getter whose `write()` guard offers `register` and `remove`. It holds no
+/// state and no lock of its own; both calls go to the shared parser registry.
+pub struct ParserHostPluginRegistry;
+
+pub struct ParserHostPluginRegistryWriter;
+
+impl ParserHostPluginRegistry {
+    pub fn write(&self) -> ParserHostPluginRegistryWriter {
+        ParserHostPluginRegistryWriter
+    }
+}
+
+impl ParserHostPluginRegistryWriter {
+    pub fn register(&mut self, plugin: Arc<dyn ParserHostPlugin>) -> Result<(), CoreError> {
+        register_parser_host_plugin(plugin)
+    }
+
+    pub fn remove(&mut self, name: &str) -> Result<(), CoreError> {
+        unregister_parser_provider(name.into())
+    }
+}
+
+pub fn get_parser_host_plugin_registry() -> ParserHostPluginRegistry {
+    ParserHostPluginRegistry
 }
 
 /// Register the native Rust `syn` parser in the shared parser registry.
