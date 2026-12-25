@@ -1,0 +1,65 @@
+{
+  "name": "@structuredmerge/core",
+  "version": "0.6.0",
+  "description": "Typed polyglot StructuredMerge kernel",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/structuredmerge/structuredmerge.git"
+  },
+  "homepage": "https://structuredmerge.org",
+  "author": "Peter Boling",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "require": "./index.js",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "binding.cjs",
+    "index.mjs",
+    "index.d.ts",
+    "*.node"
+  ],
+  "optionalDependencies": {
+    "@structuredmerge/core-linux-x64-gnu": "0.6.0",
+    "@structuredmerge/core-linux-arm64-gnu": "0.6.0",
+    "@structuredmerge/core-linux-x64-musl": "0.6.0",
+    "@structuredmerge/core-linux-arm64-musl": "0.6.0",
+    "@structuredmerge/core-darwin-arm64": "0.6.0",
+    "@structuredmerge/core-win32-x64-msvc": "0.6.0",
+    "@structuredmerge/core-win32-arm64-msvc": "0.6.0"
+  },
+  "napi": {
+    "packageName": "@structuredmerge/core",
+    "binaryName": "structuredmerge-core-node",
+    "targets": [
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl",
+      "aarch64-unknown-linux-musl",
+      "aarch64-apple-darwin",
+      "x86_64-pc-windows-msvc",
+      "aarch64-pc-windows-msvc"
+    ]
+  },
+  "scripts": {
+    "build": "npx --yes -p @napi-rs/cli@^3.10.9 napi build --platform --no-js --dts index.native.d.ts --release",
+    "artifacts": "npx --yes -p @napi-rs/cli@^3.10.9 napi artifacts",
+    "prepublishOnly": "npx --yes -p @napi-rs/cli@^3.10.9 napi prepublish -t npm --skip-optional-publish"
+  },
+  "engines": {
+    "node": ">= 22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "^3.10.9"
+  }
+}

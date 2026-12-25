@@ -1,0 +1,27 @@
+{
+  "name": "@structuredmerge/core-win32-arm64-msvc",
+  "version": "0.6.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/structuredmerge/structuredmerge.git"
+  },
+  "homepage": "https://structuredmerge.org",
+  "author": "Peter Boling",
+  "main": "structuredmerge-core-node.win32-arm64-msvc.node",
+  "files": [
+    "structuredmerge-core-node.win32-arm64-msvc.node"
+  ],
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "engines": {
+    "node": ">= 22"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
