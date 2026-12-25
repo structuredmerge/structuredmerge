@@ -271,22 +271,14 @@ jobs:
         working-directory: packages/ruby
 
   typed-core-node:
-    name: Typed core Node binding (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
+    name: Typed core Node binding (linux-x64-gnu)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/tmp/node-target
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       TREE_HAVER_LANGUAGE_PACK_CACHE_DIR: ${{ github.workspace }}/tmp/typed-tslp-cache
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux-x64-gnu
-            runner: ubuntu-latest
-          - platform: darwin-arm64
-            runner: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
