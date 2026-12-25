@@ -1015,6 +1015,21 @@ class NativeMergeResult:
     @staticmethod
     def from_json(json_str: str) -> NativeMergeResult: ...
 
+class YamlTemplateMergeResult:
+    ok: bool
+    diagnostics: list[Diagnostic]
+    output: str | None
+    policies: list[PolicyReference]
+    def __init__(
+        self,
+        ok: bool,
+        diagnostics: list[Diagnostic],
+        policies: list[PolicyReference],
+        output: str | None = None,
+    ) -> None: ...
+    @staticmethod
+    def from_json(json_str: str) -> YamlTemplateMergeResult: ...
+
 class OperationParserSelection:
     backend: str | None
     preference: list[str]

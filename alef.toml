@@ -88,7 +88,11 @@ core_import = "structuredmerge_core"
 error_type = "CoreError"
 error_constructor = "structuredmerge_core::CoreError::new({msg})"
 
+# merge_yaml_template exists for hosts that cannot register a parser host
+# (Node, Go via FFI). Ruby and Python merge YAML through merge_yaml_mapping with Psych;
+# keep it out of their reviewed typed API until a host asks for it.
 [crates.ruby]
+exclude_functions = ["merge_yaml_template"]
 gem_name = "structuredmerge-core"
 scaffold_output = "packages/ruby"
 # EOL Ruby (3.2) is unsupported: rb-sys cannot bind its headers (bool without
@@ -99,6 +103,7 @@ required_ruby_version = ">= 3.3.0"
 output = "packages/ruby/sig"
 
 [crates.python]
+exclude_functions = ["merge_yaml_template"]
 send_sync_types = ["OperationControl"]
 # Input and result DTOs share these identities; do not shadow them with
 # facade dataclasses that native SourceInput constructors cannot accept.
@@ -326,6 +331,7 @@ types = [
   "CapabilityObservation",
   "CapabilityManifest",
   "NativeMergeResult",
+  "YamlTemplateMergeResult",
   "NativeAnalysisRejection",
   "RetainedSourceSegment",
   "ThreeWayMergeOutcome",
@@ -422,6 +428,7 @@ functions = [
   "register_language_pack_parser",
   "register_cached_language_pack_parser",
   "unregister_parser_provider",
+  "merge_yaml_template",
   "merge_yaml_mapping",
   "merge_yaml_mapping_controlled",
   "merge_python_declarations",

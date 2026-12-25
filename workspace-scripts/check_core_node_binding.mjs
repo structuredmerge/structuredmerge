@@ -13,7 +13,7 @@ const packageDir = path.join(root, "crates", "structuredmerge-core-node");
 const core = createRequire(import.meta.url)(packageDir);
 const esm = await import(pathToFileURL(path.join(packageDir, "index.mjs")).href);
 
-for (const name of ["executeOperation", "executeOperationAsync", "operationProfileCatalog", "registerLanguagePackParser"]) {
+for (const name of ["executeOperation", "executeOperationAsync", "operationProfileCatalog", "registerLanguagePackParser", "mergeYamlTemplate"]) {
   assert.equal(typeof core[name], "function", `CommonJS entry exports ${name}`);
   assert.equal(typeof esm[name], "function", `ESM entry exports ${name}`);
 }
@@ -104,6 +104,11 @@ const merge3 = core.executeOperation(
 assert.equal(merge3.ok, true);
 assert.equal(merge3.output, '{\r\n  "a": 2,\r\n  "b": 3\r\n}\r\n');
 assert.equal(merge3.verification.baseParticipated, true);
+
+// YAML needs no host parser: template-only keys are added, destination wins.
+const yaml = core.mergeYamlTemplate("title: Template\nadded: 1\n", "title: Current\n", limits);
+assert.equal(yaml.ok, true);
+assert.equal(yaml.output, "title: Current\nadded: 1\n");
 
 // Invalid requests surface as JavaScript errors, not process aborts.
 assert.throws(() => core.executeOperation({ schema: "structuredmerge.operation-request/v1" }, limits), /requestId/);

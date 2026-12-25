@@ -390,3 +390,40 @@ mod tests {
         assert!(result.output.is_none());
     }
 }
+
+/// Result of a template-into-destination YAML merge.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct YamlTemplateMergeResult {
+    pub ok: bool,
+    pub diagnostics: Vec<ast_merge::Diagnostic>,
+    pub output: Option<String>,
+    pub policies: Vec<ast_merge::PolicyReference>,
+}
+
+/// Directional YAML merge (template into destination) on yaml-merge's
+/// tree-sitter-language-pack backend. Unlike `merge_yaml_mapping`, it needs no
+/// host-registered parser, so hosts without one (Node) can merge YAML. Rust
+/// owns parsing, matching and rendering; the result is not recoded.
+pub fn merge_yaml_template(
+    template: String,
+    destination: String,
+    limits: ParseLimits,
+) -> Result<YamlTemplateMergeResult, CoreError> {
+    let input_bytes = (template.len() as u64).saturating_add(destination.len() as u64);
+    if input_bytes > limits.max_input_bytes {
+        return Err(CoreError {
+            code: "resource.limit".into(),
+            message: format!(
+                "YAML template merge input is {input_bytes} bytes; limit is {}",
+                limits.max_input_bytes
+            ),
+        });
+    }
+    let result = yaml_merge::merge_yaml(&template, &destination, yaml_merge::YamlDialect::Yaml);
+    Ok(YamlTemplateMergeResult {
+        ok: result.ok,
+        diagnostics: result.diagnostics,
+        output: result.output,
+        policies: result.policies,
+    })
+}
