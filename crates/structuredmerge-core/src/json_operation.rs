@@ -291,6 +291,28 @@ pub(crate) fn execute(
             );
         }
     }
+    // Comments are a syntax error in strict JSON. The grammar tolerates them,
+    // so reject them here as a parse error of the role that carries them.
+    if dialect == json_merge::JsonDialect::Json {
+        for parsed in &parses {
+            let output = parsed.document.output();
+            if output.ok && output.nodes.iter().any(|node| node.kind == "comment") {
+                diagnostic(
+                    &mut result,
+                    PortableCategory::ParseError,
+                    "json.strict_comment_rejected",
+                    "Comments are not supported in strict JSON.",
+                    DiagnosticLayer::Parser,
+                    vec![DiagnosticSourceRef {
+                        source_id: parsed.source.descriptor().source_id.clone(),
+                        role: parsed.source.descriptor().role,
+                        span: None,
+                        extra: Metadata::new(),
+                    }],
+                );
+            }
+        }
+    }
     if !result.diagnostics.is_empty() {
         return finish(result);
     }

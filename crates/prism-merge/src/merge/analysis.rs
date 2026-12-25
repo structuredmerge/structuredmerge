@@ -59,8 +59,8 @@ pub(super) struct Statement {
     pub(super) signature: Signature,
     /// What the gem calls the statement when it pairs doc comments.
     name: Option<String>,
-    /// Signatures of statements nested in conditionals, `begin` and blocks.
-    pub(super) nested: Vec<Signature>,
+    /// Statements nested in conditionals, `begin` and blocks.
+    pub(super) nested: Vec<Nested>,
     pub(super) requires: bool,
     /// Body source of definitions, for similarity matching.
     pub(super) body_text: Option<String>,
@@ -72,10 +72,29 @@ pub(super) struct Statement {
 impl Statement {
     /// Whether the gem merges the bodies of these two statement by statement.
     pub(super) fn merges_with(&self, other: &Self) -> bool {
-        match (&self.container, &other.container) {
-            (Some(own), Some(other)) => own.kind == other.kind && own.mergeable && other.mergeable,
-            _ => false,
-        }
+        merges(self.container.as_ref(), other.container.as_ref())
+    }
+}
+
+/// A statement inside a conditional, `begin` or block of a top level statement.
+#[derive(Debug)]
+pub(super) struct Nested {
+    pub(super) signature: Signature,
+    container: Option<Container>,
+    pub(super) nested: Vec<Nested>,
+}
+
+impl Nested {
+    /// Whether the gem merges the bodies of these two statement by statement.
+    pub(super) fn merges_with(&self, other: &Self) -> bool {
+        merges(self.container.as_ref(), other.container.as_ref())
+    }
+}
+
+fn merges(own: Option<&Container>, other: Option<&Container>) -> bool {
+    match (own, other) {
+        (Some(own), Some(other)) => own.kind == other.kind && own.mergeable && other.mergeable,
+        _ => false,
     }
 }
 
@@ -212,7 +231,7 @@ impl Analysis {
         let location = node.location();
         let end_offset = location.end() as usize;
         let mut nested = vec![];
-        nested_signatures(node, context, &mut nested);
+        self.nested(node, context, &mut nested);
         let body = match node {
             Node::DefNode { .. } => node.as_def_node().unwrap().body(),
             Node::ClassNode { .. } => node.as_class_node().unwrap().body(),
@@ -235,6 +254,56 @@ impl Analysis {
             container: self.container(node),
             leading: vec![],
             trailing: vec![],
+        }
+    }
+
+    /// Collects what sits inside conditionals, `begin` and blocks, where a moved
+    /// statement is plausible. Definitions are separate scopes and are skipped.
+    fn nested(&self, node: &Node<'_>, context: &SignatureContext<'_>, found: &mut Vec<Nested>) {
+        let mut bodies = vec![];
+        match node {
+            Node::IfNode { .. } => {
+                let node = node.as_if_node().unwrap();
+                bodies.push(node.statements());
+                if let Some(subsequent) = node.subsequent() {
+                    if let Some(other) = subsequent.as_else_node() {
+                        bodies.push(other.statements());
+                    } else {
+                        self.nested(&subsequent, context, found);
+                    }
+                }
+            }
+            Node::UnlessNode { .. } => {
+                let node = node.as_unless_node().unwrap();
+                bodies.push(node.statements());
+                bodies.push(node.else_clause().and_then(|clause| clause.statements()));
+            }
+            Node::BeginNode { .. } => {
+                let node = node.as_begin_node().unwrap();
+                bodies.push(node.statements());
+                bodies.push(node.rescue_clause().and_then(|clause| clause.statements()));
+                bodies.push(node.else_clause().and_then(|clause| clause.statements()));
+                bodies.push(node.ensure_clause().and_then(|clause| clause.statements()));
+            }
+            Node::CallNode { .. } => {
+                let block = node.as_call_node().unwrap().block();
+                if is_block(block.as_ref()) {
+                    let body = block.and_then(|block| block.as_block_node()?.body());
+                    bodies.push(body.and_then(|body| body.as_statements_node()));
+                }
+            }
+            _ => {}
+        }
+        for child in
+            bodies.into_iter().flatten().flat_map(|body| body.body().iter().collect::<Vec<_>>())
+        {
+            let mut nested = vec![];
+            self.nested(&child, context, &mut nested);
+            found.push(Nested {
+                signature: context.of(&child),
+                container: self.container(&child),
+                nested,
+            });
         }
     }
 
@@ -778,51 +847,6 @@ fn effective_end(node: &Node<'_>) -> usize {
         end = end.max(effective_end(&child));
     }
     end
-}
-
-/// Collects what sits inside conditionals, `begin` and blocks, where a moved
-/// statement is plausible. Definitions are separate scopes and are skipped.
-fn nested_signatures(node: &Node<'_>, context: &SignatureContext<'_>, found: &mut Vec<Signature>) {
-    let mut bodies = vec![];
-    match node {
-        Node::IfNode { .. } => {
-            let node = node.as_if_node().unwrap();
-            bodies.push(node.statements());
-            if let Some(subsequent) = node.subsequent() {
-                if let Some(other) = subsequent.as_else_node() {
-                    bodies.push(other.statements());
-                } else {
-                    nested_signatures(&subsequent, context, found);
-                }
-            }
-        }
-        Node::UnlessNode { .. } => {
-            let node = node.as_unless_node().unwrap();
-            bodies.push(node.statements());
-            bodies.push(node.else_clause().and_then(|clause| clause.statements()));
-        }
-        Node::BeginNode { .. } => {
-            let node = node.as_begin_node().unwrap();
-            bodies.push(node.statements());
-            bodies.push(node.rescue_clause().and_then(|clause| clause.statements()));
-            bodies.push(node.else_clause().and_then(|clause| clause.statements()));
-            bodies.push(node.ensure_clause().and_then(|clause| clause.statements()));
-        }
-        Node::CallNode { .. } => {
-            let block = node.as_call_node().unwrap().block();
-            if is_block(block.as_ref()) {
-                let body = block.and_then(|block| block.as_block_node()?.body());
-                bodies.push(body.and_then(|body| body.as_statements_node()));
-            }
-        }
-        _ => {}
-    }
-    for child in
-        bodies.into_iter().flatten().flat_map(|body| body.body().iter().collect::<Vec<_>>())
-    {
-        found.push(context.of(&child));
-        nested_signatures(&child, context, found);
-    }
 }
 
 fn gemspec_block_var(node: &Node<'_>) -> Option<String> {
