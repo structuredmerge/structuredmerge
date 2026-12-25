@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::analysis::{Analysis, ContainerKind, check_examples, is_blank, rename_receiver};
+use super::analysis::{Analysis, ContainerKind, Nested, check_examples, is_blank, rename_receiver};
 use super::emit::{Emission, Merger, Output, Side, append_inline};
 use super::pragma::{self, prefix_lines};
 use super::signature::Signature;
@@ -86,18 +86,21 @@ impl Plan {
         let mut groups: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
         if options.add_template_only_nodes {
             let renamed = renamed(template, destination, &by_template, &by_destination);
-            let moved: HashSet<&Signature> = destination
-                .statements
-                .iter()
-                .filter(|statement| {
+            let mut moved = HashSet::new();
+            for (statement, pair) in destination.statements.iter().zip(&pairs) {
+                let ours = pair.map(|ours| &template.statements[ours]);
+                if ours.is_none() && options.remove_template_missing_nodes {
+                    continue;
+                }
+                let merges = ours.is_some_and(|ours| ours.merges_with(statement));
+                if ours.is_some() && !merges && options.preference == Preference::Template {
                     // Nothing nested in it is kept when the template's is written
                     // instead.
-                    let ours = by_template.get(&statement.signature).map(|same| same[0]);
-                    options.preference == Preference::Destination
-                        || ours.is_none_or(|ours| template.statements[ours].merges_with(statement))
-                })
-                .flat_map(|statement| &statement.nested)
-                .collect();
+                    continue;
+                }
+                let ours = ours.map_or(&[][..], |ours| &ours.nested);
+                kept_nested(&mut moved, &statement.nested, ours, !merges, options);
+            }
             let mut anchor = None;
             for (index, statement) in template.statements.iter().enumerate() {
                 let signature = &statement.signature;
@@ -122,6 +125,35 @@ impl Plan {
             && later
                 .filter_map(|other| self.pairs[other])
                 .any(|other| other < pair && !consumed.contains(&other))
+    }
+}
+
+/// Collects the nested destination statements that stay in the result. Only a
+/// body merged statement by statement can lose one of its statements.
+fn kept_nested<'a>(
+    found: &mut HashSet<&'a Signature>,
+    theirs: &'a [Nested],
+    ours: &[Nested],
+    kept_whole: bool,
+    options: &MergeOptions,
+) {
+    let mut used = vec![false; ours.len()];
+    for child in theirs {
+        let pair = (0..ours.len()).find(|&at| !used[at] && ours[at].signature == child.signature);
+        if let Some(at) = pair {
+            used[at] = true;
+        }
+        let pair = pair.map(|at| &ours[at]);
+        if !kept_whole && pair.is_none() && options.remove_template_missing_nodes {
+            continue;
+        }
+        found.insert(&child.signature);
+        let merges = pair.is_some_and(|ours| ours.merges_with(child));
+        if !kept_whole && pair.is_some() && !merges && options.preference == Preference::Template {
+            continue;
+        }
+        let ours = pair.map_or(&[][..], |ours| &ours.nested);
+        kept_nested(found, &child.nested, ours, kept_whole || !merges, options);
     }
 }
 
