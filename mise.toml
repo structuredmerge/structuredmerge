@@ -8,6 +8,8 @@ uv = "0.14.0"
 "pipx:pyrefly" = "1.5.3"
 "aqua:golangci/golangci-lint" = "2.16.0"
 "cargo:cargo-sort" = "2.1.4"
+# Formats the generated C headers; without it `alef all` leaves them unformatted.
+"pipx:clang-format" = "23.1.8"
 
 [tasks.format]
 run = "cargo fmt --all"

@@ -272,18 +272,17 @@ typedef struct SMCWorkflowRegistryExpectation SMCWorkflowRegistryExpectation;
  */
 typedef struct SMCYamlTemplateMergeResult SMCYamlTemplateMergeResult;
 
-
 enum SMCAlefFfiErrorCode
 #if __STDC_VERSION__ >= 202311L
-  : int32_t
+    : int32_t
 #endif // __STDC_VERSION__ >= 202311L
- {
-  SmcAlefNone = 0,
-  SmcAlefConversion = 1,
-  SmcAlefUnknown = 2,
-  SmcAlefPanic = 3,
-  SmcAlefInvalidHandle = 4,
-  SmcAlefCancelled = 5,
+{
+    SmcAlefNone = 0,
+    SmcAlefConversion = 1,
+    SmcAlefUnknown = 2,
+    SmcAlefPanic = 3,
+    SmcAlefInvalidHandle = 4,
+    SmcAlefCancelled = 5,
 };
 #if __STDC_VERSION__ >= 202311L
 typedef enum SMCAlefFfiErrorCode SMCAlefFfiErrorCode;
@@ -302,10 +301,9 @@ typedef uint64_t SMCAlefHandle;
 int32_t smc_last_error_code(void);
 
 /**
- * Return the last error message. The pointer is borrowed and valid until the next FFI call on this thread.
- * # Safety
- * Caller must ensure all pointer arguments are valid or null.
- * The returned pointer is borrowed from thread-local storage and must NOT be freed.
+ * Return the last error message. The pointer is borrowed and valid until the next FFI call on this
+ * thread. # Safety Caller must ensure all pointer arguments are valid or null. The returned pointer
+ * is borrowed from thread-local storage and must NOT be freed.
  */
 const char *smc_last_error_context(void);
 
@@ -493,29 +491,28 @@ uintptr_t smc_byte_range_start_byte(SMCAlefHandle handle);
 uintptr_t smc_byte_range_end_byte(SMCAlefHandle handle);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 int32_t smc_byte_range_is_valid(SMCAlefHandle this_);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 uintptr_t smc_byte_range_len(SMCAlefHandle this_);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 int32_t smc_byte_range_is_empty(SMCAlefHandle this_);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-int32_t smc_byte_range_contains_byte(SMCAlefHandle this_,
-                                     uintptr_t offset);
+int32_t smc_byte_range_contains_byte(SMCAlefHandle this_, uintptr_t offset);
 
 /**
  * Create a `CapabilityManifest` from a JSON string. Returns null on failure.
@@ -600,8 +597,7 @@ uintptr_t smc_capability_manifest_observations_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_manifest_observations_get(SMCAlefHandle handle,
-                                                       uintptr_t index);
+SMCAlefHandle smc_capability_manifest_observations_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `CapabilityObservation` from a JSON string. Returns null on failure.
@@ -875,8 +871,7 @@ uintptr_t smc_conflict_alternative_regions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_alternative_regions_get(SMCAlefHandle handle,
-                                                   uintptr_t index);
+SMCAlefHandle smc_conflict_alternative_regions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ConflictClassification` from a JSON string. Returns null on failure.
@@ -1011,8 +1006,7 @@ uintptr_t smc_conflict_localization_output_regions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_localization_output_regions_get(SMCAlefHandle handle,
-                                                           uintptr_t index);
+SMCAlefHandle smc_conflict_localization_output_regions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `extra` field from a `ConflictLocalization`.
@@ -1183,8 +1177,7 @@ uintptr_t smc_conflict_source_alternative_regions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_source_alternative_regions_get(SMCAlefHandle handle,
-                                                          uintptr_t index);
+SMCAlefHandle smc_conflict_source_alternative_regions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `change_ids` field from a `ConflictSourceAlternative`.
@@ -1727,8 +1720,7 @@ uintptr_t smc_crispr_boundary_report_implementations_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_crispr_boundary_report_implementations_get(SMCAlefHandle handle,
-                                                             uintptr_t index);
+SMCAlefHandle smc_crispr_boundary_report_implementations_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `initial_exports` field from a `CrisprBoundaryReport`.
@@ -2069,8 +2061,7 @@ uintptr_t smc_crispr_limit_request_constraints_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_crispr_limit_request_constraints_get(SMCAlefHandle handle,
-                                                       uintptr_t index);
+SMCAlefHandle smc_crispr_limit_request_constraints_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `counts` field from a `CrisprLimitRequest`.
@@ -3214,8 +3205,7 @@ uintptr_t smc_directory_session_profile_overrides_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_directory_session_profile_overrides_get(SMCAlefHandle handle,
-                                                          uintptr_t index);
+SMCAlefHandle smc_directory_session_profile_overrides_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `replacements` field from a `DirectorySessionProfile`.
@@ -3483,8 +3473,7 @@ uintptr_t smc_merge_conflict_alternatives_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_conflict_alternatives_get(SMCAlefHandle handle,
-                                                  uintptr_t index);
+SMCAlefHandle smc_merge_conflict_alternatives_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `MergeParserRequirements` from a JSON string. Returns null on failure.
@@ -3770,8 +3759,7 @@ uintptr_t smc_merge_provider_descriptor_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_provider_descriptor_extensions_get(SMCAlefHandle handle,
-                                                           uintptr_t index);
+SMCAlefHandle smc_merge_provider_descriptor_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `MergeProviderInventory` from a JSON string. Returns null on failure.
@@ -3845,8 +3833,7 @@ uintptr_t smc_merge_provider_inventory_providers_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_provider_inventory_providers_get(SMCAlefHandle handle,
-                                                         uintptr_t index);
+SMCAlefHandle smc_merge_provider_inventory_providers_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `MergeProviderSelection` from a JSON string. Returns null on failure.
@@ -4093,8 +4080,7 @@ uintptr_t smc_merge_selection_report_candidates_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_selection_report_candidates_get(SMCAlefHandle handle,
-                                                        uintptr_t index);
+SMCAlefHandle smc_merge_selection_report_candidates_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `selected_provider` field from a `MergeSelectionReport`.
@@ -4333,8 +4319,7 @@ uintptr_t smc_native_diff_request_parses_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_request_parses_get(SMCAlefHandle handle,
-                                                 uintptr_t index);
+SMCAlefHandle smc_native_diff_request_parses_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `NativeDiffResult` from a JSON string. Returns null on failure.
@@ -4408,8 +4393,7 @@ uintptr_t smc_native_diff_result_sources_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_sources_get(SMCAlefHandle handle,
-                                                 uintptr_t index);
+SMCAlefHandle smc_native_diff_result_sources_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `diff` field from a `NativeDiffResult`.
@@ -4444,8 +4428,7 @@ uintptr_t smc_native_diff_result_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_diagnostics_get(SMCAlefHandle handle,
-                                                     uintptr_t index);
+SMCAlefHandle smc_native_diff_result_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `input_parses` field from a `NativeDiffResult`.
@@ -4471,8 +4454,7 @@ uintptr_t smc_native_diff_result_input_parses_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_input_parses_get(SMCAlefHandle handle,
-                                                      uintptr_t index);
+SMCAlefHandle smc_native_diff_result_input_parses_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `input_failure` field from a `NativeDiffResult`.
@@ -4507,8 +4489,7 @@ uintptr_t smc_native_diff_result_analysis_rejections_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_analysis_rejections_get(SMCAlefHandle handle,
-                                                             uintptr_t index);
+SMCAlefHandle smc_native_diff_result_analysis_rejections_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `NativeExtension` from a JSON string. Returns null on failure.
@@ -4779,8 +4760,7 @@ uintptr_t smc_native_merge_result_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_diagnostics_get(SMCAlefHandle handle,
-                                                      uintptr_t index);
+SMCAlefHandle smc_native_merge_result_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `conflicts` field from a `NativeMergeResult`.
@@ -4806,8 +4786,7 @@ uintptr_t smc_native_merge_result_conflicts_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_conflicts_get(SMCAlefHandle handle,
-                                                    uintptr_t index);
+SMCAlefHandle smc_native_merge_result_conflicts_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `output` field from a `NativeMergeResult`.
@@ -4842,8 +4821,7 @@ uintptr_t smc_native_merge_result_policies_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_policies_get(SMCAlefHandle handle,
-                                                   uintptr_t index);
+SMCAlefHandle smc_native_merge_result_policies_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `rejected_parse` field from a `NativeMergeResult`.
@@ -4878,8 +4856,7 @@ uintptr_t smc_native_merge_result_input_parses_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_input_parses_get(SMCAlefHandle handle,
-                                                       uintptr_t index);
+SMCAlefHandle smc_native_merge_result_input_parses_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `output_parse` field from a `NativeMergeResult`.
@@ -4959,8 +4936,7 @@ uintptr_t smc_native_merge_result_sources_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_sources_get(SMCAlefHandle handle,
-                                                  uintptr_t index);
+SMCAlefHandle smc_native_merge_result_sources_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `output_source` field from a `NativeMergeResult`.
@@ -4995,8 +4971,7 @@ uintptr_t smc_native_merge_result_source_segments_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_source_segments_get(SMCAlefHandle handle,
-                                                          uintptr_t index);
+SMCAlefHandle smc_native_merge_result_source_segments_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Free a `OperationControl` handle.
@@ -5008,14 +4983,14 @@ void smc_operation_control_free(SMCAlefHandle handle);
 SMCAlefHandle smc_operation_control_new(void);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 void smc_operation_control_cancel(SMCAlefHandle this_);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 int32_t smc_operation_control_is_cancelled(SMCAlefHandle this_);
 
@@ -5152,8 +5127,7 @@ uintptr_t smc_operation_profile_catalog_profiles_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_profile_catalog_profiles_get(SMCAlefHandle handle,
-                                                         uintptr_t index);
+SMCAlefHandle smc_operation_profile_catalog_profiles_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `OperationProfileDeclaration` from a JSON string. Returns null on failure.
@@ -5412,8 +5386,7 @@ uintptr_t smc_operation_request_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_request_extensions_get(SMCAlefHandle handle,
-                                                   uintptr_t index);
+SMCAlefHandle smc_operation_request_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `OperationRequest`.
@@ -5541,8 +5514,7 @@ uintptr_t smc_operation_result_changes_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_changes_get(SMCAlefHandle handle,
-                                               uintptr_t index);
+SMCAlefHandle smc_operation_result_changes_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `conflicts` field from a `OperationResult`.
@@ -5640,8 +5612,7 @@ uintptr_t smc_operation_result_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_extensions_get(SMCAlefHandle handle,
-                                                  uintptr_t index);
+SMCAlefHandle smc_operation_result_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `OperationResult`.
@@ -5743,8 +5714,7 @@ char *smc_operation_source_content(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint8_t *smc_operation_source_bytes(SMCAlefHandle handle,
-                                    uintptr_t *out_len);
+uint8_t *smc_operation_source_bytes(SMCAlefHandle handle, uintptr_t *out_len);
 
 /**
  * Get the `reference` field from a `OperationSource`.
@@ -6015,8 +5985,7 @@ uintptr_t smc_owner_diff_sources_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_diff_sources_get(SMCAlefHandle handle,
-                                         uintptr_t index);
+SMCAlefHandle smc_owner_diff_sources_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `changes` field from a `OwnerDiff`.
@@ -6042,8 +6011,7 @@ uintptr_t smc_owner_diff_changes_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_diff_changes_get(SMCAlefHandle handle,
-                                         uintptr_t index);
+SMCAlefHandle smc_owner_diff_changes_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `before_owner_order` field from a `OwnerDiff`.
@@ -6087,8 +6055,7 @@ uintptr_t smc_owner_diff_before_layout_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_diff_before_layout_get(SMCAlefHandle handle,
-                                               uintptr_t index);
+SMCAlefHandle smc_owner_diff_before_layout_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `after_layout` field from a `OwnerDiff`.
@@ -6114,8 +6081,7 @@ uintptr_t smc_owner_diff_after_layout_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_diff_after_layout_get(SMCAlefHandle handle,
-                                              uintptr_t index);
+SMCAlefHandle smc_owner_diff_after_layout_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ParseBatchRequest` from a JSON string. Returns null on failure.
@@ -6164,8 +6130,7 @@ uintptr_t smc_parse_batch_request_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_batch_request_items_get(SMCAlefHandle handle,
-                                                uintptr_t index);
+SMCAlefHandle smc_parse_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ParseBatchResult` from a JSON string. Returns null on failure.
@@ -6214,8 +6179,7 @@ uintptr_t smc_parse_batch_result_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_batch_result_items_get(SMCAlefHandle handle,
-                                               uintptr_t index);
+SMCAlefHandle smc_parse_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ParseComment` from a JSON string. Returns null on failure.
@@ -6598,8 +6562,7 @@ uintptr_t smc_parse_node_children_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_node_children_get(SMCAlefHandle handle,
-                                          uintptr_t index);
+SMCAlefHandle smc_parse_node_children_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `semantic_roles` field from a `ParseNode`.
@@ -6643,8 +6606,7 @@ uintptr_t smc_parse_node_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_node_extensions_get(SMCAlefHandle handle,
-                                            uintptr_t index);
+SMCAlefHandle smc_parse_node_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `ParseNode`.
@@ -6796,8 +6758,7 @@ uintptr_t smc_parse_output_nodes_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_nodes_get(SMCAlefHandle handle,
-                                         uintptr_t index);
+SMCAlefHandle smc_parse_output_nodes_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `comments` field from a `ParseOutput`.
@@ -6823,8 +6784,7 @@ uintptr_t smc_parse_output_comments_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_comments_get(SMCAlefHandle handle,
-                                            uintptr_t index);
+SMCAlefHandle smc_parse_output_comments_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `diagnostics` field from a `ParseOutput`.
@@ -6850,8 +6810,7 @@ uintptr_t smc_parse_output_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_diagnostics_get(SMCAlefHandle handle,
-                                               uintptr_t index);
+SMCAlefHandle smc_parse_output_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `extensions` field from a `ParseOutput`.
@@ -6877,8 +6836,7 @@ uintptr_t smc_parse_output_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_extensions_get(SMCAlefHandle handle,
-                                              uintptr_t index);
+SMCAlefHandle smc_parse_output_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `ParseOutput`.
@@ -7499,8 +7457,7 @@ uintptr_t smc_parser_provider_descriptor_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parser_provider_descriptor_extensions_get(SMCAlefHandle handle,
-                                                            uintptr_t index);
+SMCAlefHandle smc_parser_provider_descriptor_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ParserRegistryInventory` from a JSON string. Returns null on failure.
@@ -7574,8 +7531,7 @@ uintptr_t smc_parser_registry_inventory_providers_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parser_registry_inventory_providers_get(SMCAlefHandle handle,
-                                                          uintptr_t index);
+SMCAlefHandle smc_parser_registry_inventory_providers_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ParserSelection` from a JSON string. Returns null on failure.
@@ -7846,8 +7802,7 @@ uintptr_t smc_portable_conflict_alternatives_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_alternatives_get(SMCAlefHandle handle,
-                                                     uintptr_t index);
+SMCAlefHandle smc_portable_conflict_alternatives_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `classification` field from a `PortableConflict`.
@@ -7936,8 +7891,7 @@ uintptr_t smc_portable_conflict_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_extensions_get(SMCAlefHandle handle,
-                                                   uintptr_t index);
+SMCAlefHandle smc_portable_conflict_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `PortableConflict`.
@@ -8090,8 +8044,7 @@ uintptr_t smc_portable_diagnostic_source_refs_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_source_refs_get(SMCAlefHandle handle,
-                                                      uintptr_t index);
+SMCAlefHandle smc_portable_diagnostic_source_refs_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `subject_refs` field from a `PortableDiagnostic`.
@@ -8117,8 +8070,7 @@ uintptr_t smc_portable_diagnostic_subject_refs_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_subject_refs_get(SMCAlefHandle handle,
-                                                       uintptr_t index);
+SMCAlefHandle smc_portable_diagnostic_subject_refs_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `cause_ids` field from a `PortableDiagnostic`.
@@ -8180,8 +8132,7 @@ uintptr_t smc_portable_diagnostic_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_extensions_get(SMCAlefHandle handle,
-                                                     uintptr_t index);
+SMCAlefHandle smc_portable_diagnostic_extensions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `PortableDiagnostic`.
@@ -8248,8 +8199,7 @@ uintptr_t smc_prepared_workflow_batch_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_prepared_workflow_batch_items_get(SMCAlefHandle handle,
-                                                    uintptr_t index);
+SMCAlefHandle smc_prepared_workflow_batch_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `PreparedWorkflowOperation` from a JSON string. Returns null on failure.
@@ -8307,8 +8257,7 @@ uintptr_t smc_prepared_workflow_operation_parses_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_prepared_workflow_operation_parses_get(SMCAlefHandle handle,
-                                                         uintptr_t index);
+SMCAlefHandle smc_prepared_workflow_operation_parses_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `selection` field from a `PreparedWorkflowOperation`.
@@ -8423,8 +8372,7 @@ uintptr_t smc_probe_batch_request_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_probe_batch_request_items_get(SMCAlefHandle handle,
-                                                uintptr_t index);
+SMCAlefHandle smc_probe_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ProbeBatchResult` from a JSON string. Returns null on failure.
@@ -8473,8 +8421,7 @@ uintptr_t smc_probe_batch_result_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_probe_batch_result_items_get(SMCAlefHandle handle,
-                                               uintptr_t index);
+SMCAlefHandle smc_probe_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ProcessReport` from a JSON string. Returns null on failure.
@@ -8539,8 +8486,7 @@ uintptr_t smc_process_report_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_diagnostics_get(SMCAlefHandle handle,
-                                                 uintptr_t index);
+SMCAlefHandle smc_process_report_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `structure` field from a `ProcessReport`.
@@ -8566,8 +8512,7 @@ uintptr_t smc_process_report_structure_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_structure_get(SMCAlefHandle handle,
-                                               uintptr_t index);
+SMCAlefHandle smc_process_report_structure_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `imports` field from a `ProcessReport`.
@@ -8593,8 +8538,7 @@ uintptr_t smc_process_report_imports_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_imports_get(SMCAlefHandle handle,
-                                             uintptr_t index);
+SMCAlefHandle smc_process_report_imports_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `syntax_diagnostics` field from a `ProcessReport`.
@@ -8620,8 +8564,7 @@ uintptr_t smc_process_report_syntax_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_syntax_diagnostics_get(SMCAlefHandle handle,
-                                                        uintptr_t index);
+SMCAlefHandle smc_process_report_syntax_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `ProcessReportDiagnostic` from a JSON string. Returns null on failure.
@@ -9075,8 +9018,7 @@ uintptr_t smc_result_conflict_source_regions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_conflict_source_regions_get(SMCAlefHandle handle,
-                                                     uintptr_t index);
+SMCAlefHandle smc_result_conflict_source_regions_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `localized` field from a `ResultConflict`.
@@ -9484,8 +9426,7 @@ uintptr_t smc_result_provider_delegation_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_provider_delegation_get(SMCAlefHandle handle,
-                                                 uintptr_t index);
+SMCAlefHandle smc_result_provider_delegation_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `extra` field from a `ResultProvider`.
@@ -9825,8 +9766,7 @@ uintptr_t smc_result_verification_preservation_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_verification_preservation_get(SMCAlefHandle handle,
-                                                       uintptr_t index);
+SMCAlefHandle smc_result_verification_preservation_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `retained_source_regions` field from a `ResultVerification`.
@@ -9838,9 +9778,8 @@ SMCAlefHandle smc_result_verification_preservation_get(SMCAlefHandle handle,
 char *smc_result_verification_retained_source_regions(SMCAlefHandle handle);
 
 /**
- * Number of elements in the `retained_source_regions` list. Returns 0 for `None` or an invalid handle.
- * # Safety
- * `handle` must be a valid handle returned by this library.
+ * Number of elements in the `retained_source_regions` list. Returns 0 for `None` or an invalid
+ * handle. # Safety `handle` must be a valid handle returned by this library.
  */
 uintptr_t smc_result_verification_retained_source_regions_len(SMCAlefHandle handle);
 
@@ -10099,8 +10038,7 @@ uintptr_t smc_selection_report_candidates_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_selection_report_candidates_get(SMCAlefHandle handle,
-                                                  uintptr_t index);
+SMCAlefHandle smc_selection_report_candidates_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `selected_backend` field from a `SelectionReport`.
@@ -10386,8 +10324,7 @@ uintptr_t smc_source_edit_request_edits_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_edit_request_edits_get(SMCAlefHandle handle,
-                                                uintptr_t index);
+SMCAlefHandle smc_source_edit_request_edits_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `SourceEditResult` from a JSON string. Returns null on failure.
@@ -10485,8 +10422,7 @@ SMCAlefHandle smc_source_input_descriptor(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint8_t *smc_source_input_bytes(SMCAlefHandle handle,
-                                uintptr_t *out_len);
+uint8_t *smc_source_input_bytes(SMCAlefHandle handle, uintptr_t *out_len);
 
 /**
  * Create a `SourcePoint` from a JSON string. Returns null on failure.
@@ -10579,8 +10515,8 @@ SMCAlefHandle smc_source_span_end_point(SMCAlefHandle handle);
  * One-based last source line the span occupies. Grammars whose nodes include
  * their terminating newline (tree-sitter-rust doc comments, TOML) end such a
  * node at column 0 of the following row, which holds none of the node's text.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 uintptr_t smc_source_span_last_line(SMCAlefHandle this_);
 
@@ -10862,8 +10798,7 @@ uintptr_t smc_template_directory_plan_report_entries_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_plan_report_entries_get(SMCAlefHandle handle,
-                                                             uintptr_t index);
+SMCAlefHandle smc_template_directory_plan_report_entries_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `summary` field from a `TemplateDirectoryPlanReport`.
@@ -11294,8 +11229,7 @@ uintptr_t smc_template_session_options_overrides_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_options_overrides_get(SMCAlefHandle handle,
-                                                         uintptr_t index);
+SMCAlefHandle smc_template_session_options_overrides_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `replacements` field from a `TemplateSessionOptions`.
@@ -11691,8 +11625,7 @@ uintptr_t smc_template_tree_run_report_entries_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_tree_run_report_entries_get(SMCAlefHandle handle,
-                                                       uintptr_t index);
+SMCAlefHandle smc_template_tree_run_report_entries_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `summary` field from a `TemplateTreeRunReport`.
@@ -11955,8 +11888,7 @@ uintptr_t smc_workflow_batch_request_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_batch_request_items_get(SMCAlefHandle handle,
-                                                   uintptr_t index);
+SMCAlefHandle smc_workflow_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `WorkflowBatchResult` from a JSON string. Returns null on failure.
@@ -12005,8 +11937,7 @@ uintptr_t smc_workflow_batch_result_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_batch_result_items_get(SMCAlefHandle handle,
-                                                  uintptr_t index);
+SMCAlefHandle smc_workflow_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `WorkflowExecution` from a JSON string. Returns null on failure.
@@ -12080,8 +12011,7 @@ uintptr_t smc_workflow_execution_selections_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_execution_selections_get(SMCAlefHandle handle,
-                                                    uintptr_t index);
+SMCAlefHandle smc_workflow_execution_selections_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `results` field from a `WorkflowExecution`.
@@ -12107,8 +12037,7 @@ uintptr_t smc_workflow_execution_results_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_execution_results_get(SMCAlefHandle handle,
-                                                 uintptr_t index);
+SMCAlefHandle smc_workflow_execution_results_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Create a `WorkflowLimits` from a JSON string. Returns null on failure.
@@ -12331,8 +12260,7 @@ uintptr_t smc_yaml_template_merge_result_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_yaml_template_merge_result_diagnostics_get(SMCAlefHandle handle,
-                                                             uintptr_t index);
+SMCAlefHandle smc_yaml_template_merge_result_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Get the `output` field from a `YamlTemplateMergeResult`.
@@ -12367,8 +12295,7 @@ uintptr_t smc_yaml_template_merge_result_policies_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_yaml_template_merge_result_policies_get(SMCAlefHandle handle,
-                                                          uintptr_t index);
+SMCAlefHandle smc_yaml_template_merge_result_policies_get(SMCAlefHandle handle, uintptr_t index);
 
 /**
  * Convert an integer to a `AlternativeState` variant. Returns -1 on invalid input.
@@ -12379,9 +12306,8 @@ SMCAlefHandle smc_yaml_template_merge_result_policies_get(SMCAlefHandle handle,
 int32_t smc_alternative_state_from_i32(int32_t value);
 
 /**
- * Convert a `AlternativeState` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `AlternativeState` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_alternative_state_from_str(const char *name);
 
@@ -12394,9 +12320,8 @@ int32_t smc_alternative_state_from_str(const char *name);
 int32_t smc_attachment_hint_from_i32(int32_t value);
 
 /**
- * Convert a `AttachmentHint` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `AttachmentHint` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_attachment_hint_from_str(const char *name);
 
@@ -12409,9 +12334,9 @@ int32_t smc_attachment_hint_from_str(const char *name);
 int32_t smc_conflict_alternative_state_from_i32(int32_t value);
 
 /**
- * Convert a `ConflictAlternativeState` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ConflictAlternativeState` serde wire value (C string) to its integer discriminant.
+ * Returns -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char`
+ * or null.
  */
 int32_t smc_conflict_alternative_state_from_str(const char *name);
 
@@ -12424,9 +12349,8 @@ int32_t smc_conflict_alternative_state_from_str(const char *name);
 int32_t smc_conflict_category_from_i32(int32_t value);
 
 /**
- * Convert a `ConflictCategory` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ConflictCategory` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_conflict_category_from_str(const char *name);
 
@@ -12439,9 +12363,8 @@ int32_t smc_conflict_category_from_str(const char *name);
 int32_t smc_conflict_record_from_i32(int32_t value);
 
 /**
- * Convert a `ConflictRecord` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ConflictRecord` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_conflict_record_from_str(const char *name);
 
@@ -12454,9 +12377,8 @@ int32_t smc_conflict_record_from_str(const char *name);
 int32_t smc_crispr_limit_operator_from_i32(int32_t value);
 
 /**
- * Convert a `CrisprLimitOperator` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `CrisprLimitOperator` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_crispr_limit_operator_from_str(const char *name);
 
@@ -12469,9 +12391,8 @@ int32_t smc_crispr_limit_operator_from_str(const char *name);
 int32_t smc_diagnostic_category_from_i32(int32_t value);
 
 /**
- * Convert a `DiagnosticCategory` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `DiagnosticCategory` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_diagnostic_category_from_str(const char *name);
 
@@ -12484,9 +12405,8 @@ int32_t smc_diagnostic_category_from_str(const char *name);
 int32_t smc_diagnostic_layer_from_i32(int32_t value);
 
 /**
- * Convert a `DiagnosticLayer` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `DiagnosticLayer` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_diagnostic_layer_from_str(const char *name);
 
@@ -12499,9 +12419,8 @@ int32_t smc_diagnostic_layer_from_str(const char *name);
 int32_t smc_diagnostic_record_from_i32(int32_t value);
 
 /**
- * Convert a `DiagnosticRecord` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `DiagnosticRecord` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_diagnostic_record_from_str(const char *name);
 
@@ -12514,9 +12433,8 @@ int32_t smc_diagnostic_record_from_str(const char *name);
 int32_t smc_diagnostic_severity_from_i32(int32_t value);
 
 /**
- * Convert a `DiagnosticSeverity` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `DiagnosticSeverity` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_diagnostic_severity_from_str(const char *name);
 
@@ -12529,9 +12447,8 @@ int32_t smc_diagnostic_severity_from_str(const char *name);
 int32_t smc_directory_session_mode_from_i32(int32_t value);
 
 /**
- * Convert a `DirectorySessionMode` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `DirectorySessionMode` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_directory_session_mode_from_str(const char *name);
 
@@ -12544,9 +12461,8 @@ int32_t smc_directory_session_mode_from_str(const char *name);
 int32_t smc_localization_status_from_i32(int32_t value);
 
 /**
- * Convert a `LocalizationStatus` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `LocalizationStatus` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_localization_status_from_str(const char *name);
 
@@ -12559,9 +12475,8 @@ int32_t smc_localization_status_from_str(const char *name);
 int32_t smc_merge_provider_role_from_i32(int32_t value);
 
 /**
- * Convert a `MergeProviderRole` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `MergeProviderRole` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_merge_provider_role_from_str(const char *name);
 
@@ -12574,9 +12489,8 @@ int32_t smc_merge_provider_role_from_str(const char *name);
 int32_t smc_node_role_from_i32(int32_t value);
 
 /**
- * Convert a `NodeRole` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `NodeRole` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_node_role_from_str(const char *name);
 
@@ -12589,9 +12503,8 @@ int32_t smc_node_role_from_str(const char *name);
 int32_t smc_operation_kind_from_i32(int32_t value);
 
 /**
- * Convert a `OperationKind` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `OperationKind` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_operation_kind_from_str(const char *name);
 
@@ -12604,9 +12517,8 @@ int32_t smc_operation_kind_from_str(const char *name);
 int32_t smc_operation_policy_from_i32(int32_t value);
 
 /**
- * Convert a `OperationPolicy` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `OperationPolicy` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_operation_policy_from_str(const char *name);
 
@@ -12619,9 +12531,8 @@ int32_t smc_operation_policy_from_str(const char *name);
 int32_t smc_owner_change_kind_from_i32(int32_t value);
 
 /**
- * Convert a `OwnerChangeKind` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `OwnerChangeKind` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_owner_change_kind_from_str(const char *name);
 
@@ -12634,9 +12545,8 @@ int32_t smc_owner_change_kind_from_str(const char *name);
 int32_t smc_parse_severity_from_i32(int32_t value);
 
 /**
- * Convert a `ParseSeverity` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ParseSeverity` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_parse_severity_from_str(const char *name);
 
@@ -12649,9 +12559,8 @@ int32_t smc_parse_severity_from_str(const char *name);
 int32_t smc_policy_surface_from_i32(int32_t value);
 
 /**
- * Convert a `PolicySurface` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `PolicySurface` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_policy_surface_from_str(const char *name);
 
@@ -12664,9 +12573,8 @@ int32_t smc_policy_surface_from_str(const char *name);
 int32_t smc_portable_category_from_i32(int32_t value);
 
 /**
- * Convert a `PortableCategory` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `PortableCategory` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_portable_category_from_str(const char *name);
 
@@ -12679,9 +12587,8 @@ int32_t smc_portable_category_from_str(const char *name);
 int32_t smc_resolution_status_from_i32(int32_t value);
 
 /**
- * Convert a `ResolutionStatus` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ResolutionStatus` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_resolution_status_from_str(const char *name);
 
@@ -12694,9 +12601,8 @@ int32_t smc_resolution_status_from_str(const char *name);
 int32_t smc_resolution_strategy_from_i32(int32_t value);
 
 /**
- * Convert a `ResolutionStrategy` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ResolutionStrategy` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_resolution_strategy_from_str(const char *name);
 
@@ -12709,9 +12615,8 @@ int32_t smc_resolution_strategy_from_str(const char *name);
 int32_t smc_review_decision_action_from_i32(int32_t value);
 
 /**
- * Convert a `ReviewDecisionAction` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ReviewDecisionAction` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_review_decision_action_from_str(const char *name);
 
@@ -12724,9 +12629,9 @@ int32_t smc_review_decision_action_from_str(const char *name);
 int32_t smc_review_diagnostic_reason_from_i32(int32_t value);
 
 /**
- * Convert a `ReviewDiagnosticReason` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ReviewDiagnosticReason` serde wire value (C string) to its integer discriminant.
+ * Returns -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char`
+ * or null.
  */
 int32_t smc_review_diagnostic_reason_from_str(const char *name);
 
@@ -12739,9 +12644,8 @@ int32_t smc_review_diagnostic_reason_from_str(const char *name);
 int32_t smc_source_encoding_from_i32(int32_t value);
 
 /**
- * Convert a `SourceEncoding` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `SourceEncoding` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_source_encoding_from_str(const char *name);
 
@@ -12754,9 +12658,8 @@ int32_t smc_source_encoding_from_str(const char *name);
 int32_t smc_source_revision_from_i32(int32_t value);
 
 /**
- * Convert a `SourceRevision` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `SourceRevision` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_source_revision_from_str(const char *name);
 
@@ -12769,9 +12672,8 @@ int32_t smc_source_revision_from_str(const char *name);
 int32_t smc_source_role_from_i32(int32_t value);
 
 /**
- * Convert a `SourceRole` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `SourceRole` serde wire value (C string) to its integer discriminant. Returns -1 on
+ * invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_source_role_from_str(const char *name);
 
@@ -12784,9 +12686,9 @@ int32_t smc_source_role_from_str(const char *name);
 int32_t smc_template_directory_plan_status_from_i32(int32_t value);
 
 /**
- * Convert a `TemplateDirectoryPlanStatus` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `TemplateDirectoryPlanStatus` serde wire value (C string) to its integer discriminant.
+ * Returns -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char`
+ * or null.
  */
 int32_t smc_template_directory_plan_status_from_str(const char *name);
 
@@ -12799,9 +12701,9 @@ int32_t smc_template_directory_plan_status_from_str(const char *name);
 int32_t smc_template_execution_action_from_i32(int32_t value);
 
 /**
- * Convert a `TemplateExecutionAction` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `TemplateExecutionAction` serde wire value (C string) to its integer discriminant.
+ * Returns -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char`
+ * or null.
  */
 int32_t smc_template_execution_action_from_str(const char *name);
 
@@ -12814,9 +12716,8 @@ int32_t smc_template_execution_action_from_str(const char *name);
 int32_t smc_template_strategy_from_i32(int32_t value);
 
 /**
- * Convert a `TemplateStrategy` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `TemplateStrategy` serde wire value (C string) to its integer discriminant. Returns -1
+ * on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_template_strategy_from_str(const char *name);
 
@@ -12829,9 +12730,9 @@ int32_t smc_template_strategy_from_str(const char *name);
 int32_t smc_template_tree_run_status_from_i32(int32_t value);
 
 /**
- * Convert a `TemplateTreeRunStatus` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `TemplateTreeRunStatus` serde wire value (C string) to its integer discriminant.
+ * Returns -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char`
+ * or null.
  */
 int32_t smc_template_tree_run_status_from_str(const char *name);
 
@@ -12844,9 +12745,8 @@ int32_t smc_template_tree_run_status_from_str(const char *name);
 int32_t smc_three_way_merge_outcome_from_i32(int32_t value);
 
 /**
- * Convert a `ThreeWayMergeOutcome` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `ThreeWayMergeOutcome` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
  */
 int32_t smc_three_way_merge_outcome_from_str(const char *name);
 
@@ -12859,9 +12759,9 @@ int32_t smc_three_way_merge_outcome_from_str(const char *name);
 int32_t smc_workflow_execution_owner_from_i32(int32_t value);
 
 /**
- * Convert a `WorkflowExecutionOwner` serde wire value (C string) to its integer discriminant. Returns -1 on invalid input.
- * # Safety
- * Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ * Convert a `WorkflowExecutionOwner` serde wire value (C string) to its integer discriminant.
+ * Returns -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char`
+ * or null.
  */
 int32_t smc_workflow_execution_owner_from_str(const char *name);
 
@@ -13644,101 +13544,91 @@ char *smc_workflow_execution_owner_to_string(SMCAlefHandle handle);
  * Apply caller-selected UTF-8 byte edits atomically using the shared renderer.
  * Invalid, overlapping, ambiguous or non-character-boundary edits fail without
  * output. A successful result does not claim a syntax check or AST selection.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_apply_explicit_source_edits(SMCAlefHandle request,
-                                              SMCAlefHandle limits);
+SMCAlefHandle smc_apply_explicit_source_edits(SMCAlefHandle request, SMCAlefHandle limits);
 
 /**
  * An empty query list only inventories declarations. Explicit queries may load
  * parsers/grammars while probing, but never parse source or execute a merge.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_capability_manifest(const char *queries,
-                                      SMCAlefHandle limits);
+SMCAlefHandle smc_capability_manifest(const char *queries, SMCAlefHandle limits);
 
 /**
  * All observations and declarations use one immutable registry snapshot even
  * if a callback mutates registration. Results are observations, not leases.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_capability_manifest_controlled(const char *queries,
-                                                 SMCAlefHandle limits,
+SMCAlefHandle smc_capability_manifest_controlled(const char *queries, SMCAlefHandle limits,
                                                  SMCAlefHandle control);
 
 /**
  * Classify a destination path by file type, family and dialect.
  *
  * Pure path inspection: no file is read.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_classify_template_target(const char *path);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_create_operation_control(void);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_diff_native_owners(SMCAlefHandle request,
-                                     SMCAlefHandle limits);
+SMCAlefHandle smc_diff_native_owners(SMCAlefHandle request, SMCAlefHandle limits);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_diff_native_owners_controlled(SMCAlefHandle request,
-                                                SMCAlefHandle limits,
+SMCAlefHandle smc_diff_native_owners_controlled(SMCAlefHandle request, SMCAlefHandle limits,
                                                 SMCAlefHandle control);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_operation(SMCAlefHandle request,
-                                    SMCAlefHandle limits);
+SMCAlefHandle smc_execute_operation(SMCAlefHandle request, SMCAlefHandle limits);
 
 /**
  * The deadline covers normalization, registry selection, parsing, Rust
  * analysis/merge and verification. Source references must be resolved by the
  * caller into checked inline content; this API never opens a named path.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_operation_controlled(SMCAlefHandle request,
-                                               SMCAlefHandle limits,
+SMCAlefHandle smc_execute_operation_controlled(SMCAlefHandle request, SMCAlefHandle limits,
                                                SMCAlefHandle control);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_workflow_batch(const char *provider_id,
-                                         SMCAlefHandle request,
+SMCAlefHandle smc_execute_workflow_batch(const char *provider_id, SMCAlefHandle request,
                                          SMCAlefHandle limits);
 
 /**
  * Reject changed registry state before probes or execution; not full preflight.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_workflow_batch_at_registry(const char *provider_id,
-                                                     SMCAlefHandle request,
-                                                     SMCAlefHandle expected,
-                                                     SMCAlefHandle limits);
+SMCAlefHandle smc_execute_workflow_batch_at_registry(const char *provider_id, SMCAlefHandle request,
+                                                     SMCAlefHandle expected, SMCAlefHandle limits);
 
 /**
  * Controlled registry-state guard, not authentication or loaded-asset validation.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_execute_workflow_batch_at_registry_controlled(const char *provider_id,
                                                                 SMCAlefHandle request,
@@ -13747,47 +13637,41 @@ SMCAlefHandle smc_execute_workflow_batch_at_registry_controlled(const char *prov
                                                                 SMCAlefHandle control);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_workflow_batch_controlled(const char *provider_id,
-                                                    SMCAlefHandle request,
-                                                    SMCAlefHandle limits,
-                                                    SMCAlefHandle control);
+SMCAlefHandle smc_execute_workflow_batch_controlled(const char *provider_id, SMCAlefHandle request,
+                                                    SMCAlefHandle limits, SMCAlefHandle control);
 
 /**
  * Rust derives Python owners from LibCST facts and uses the same shared merge
  * engine as YAML. This initial profile supports whole top-level declarations.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_python_declarations(const char *requests,
-                                            SMCAlefHandle limits);
+SMCAlefHandle smc_merge_python_declarations(const char *requests, SMCAlefHandle limits);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_python_declarations_controlled(const char *requests,
-                                                       SMCAlefHandle limits,
+SMCAlefHandle smc_merge_python_declarations_controlled(const char *requests, SMCAlefHandle limits,
                                                        SMCAlefHandle control);
 
 /**
  * Experimental block-mapping profile. Native hosts provide syntax only;
  * YAML analysis and shared matching/conflict/render execution remain Rust-owned.
  * No implicit base, parser substitution, textual fallback, or host merge exists.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_yaml_mapping(const char *requests,
-                                     SMCAlefHandle limits);
+SMCAlefHandle smc_merge_yaml_mapping(const char *requests, SMCAlefHandle limits);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_yaml_mapping_controlled(const char *requests,
-                                                SMCAlefHandle limits,
+SMCAlefHandle smc_merge_yaml_mapping_controlled(const char *requests, SMCAlefHandle limits,
                                                 SMCAlefHandle control);
 
 /**
@@ -13795,79 +13679,74 @@ SMCAlefHandle smc_merge_yaml_mapping_controlled(const char *requests,
  * tree-sitter-language-pack backend. Unlike `merge_yaml_mapping`, it needs no
  * host-registered parser, so hosts without one (Node) can merge YAML. Rust
  * owns parsing, matching and rendering; the result is not recoded.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_yaml_template(const char *template_,
-                                      const char *destination,
+SMCAlefHandle smc_merge_yaml_template(const char *template_, const char *destination,
                                       SMCAlefHandle limits);
 
 /**
  * Does not load or probe parsers. A declared profile may be unavailable in a
  * host until a compatible parser is registered and successfully negotiated.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 char *smc_native_merge_profiles(void);
 
 /**
- * Return the byte length of the C string most recently returned by `smc_native_merge_profiles` on this
- * thread. Returns 0 when the primary call returned null or failed before producing a string. Enables
- * safe slice construction in Zig and Java FFM Panama without a NUL-scan.
- * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI aligned
- * with `smc_native_merge_profiles`.
+ * Return the byte length of the C string most recently returned by `smc_native_merge_profiles` on
+ * this thread. Returns 0 when the primary call returned null or failed before producing a string.
+ * Enables safe slice construction in Zig and Java FFM Panama without a NUL-scan.
+ * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
+ * aligned with `smc_native_merge_profiles`.
  */
 uintptr_t smc_native_merge_profiles_len(void);
 
 /**
  * Declarations for execute_operation, distinct from the two existing explicit
  * native entry points. All requests still undergo syntax/policy/parse checks.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_operation_profile_catalog(void);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-char *smc_parse_sources(const char *requests,
-                        SMCAlefHandle limits);
+char *smc_parse_sources(const char *requests, SMCAlefHandle limits);
 
 /**
- * Return the byte length of the C string most recently returned by `smc_parse_sources` on this thread.
- * Returns 0 when the primary call returned null or failed before producing a string. Enables safe
- * slice construction in Zig and Java FFM Panama without a NUL-scan.
- * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI aligned
- * with `smc_parse_sources`.
+ * Return the byte length of the C string most recently returned by `smc_parse_sources` on this
+ * thread. Returns 0 when the primary call returned null or failed before producing a string.
+ * Enables safe slice construction in Zig and Java FFM Panama without a NUL-scan.
+ * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
+ * aligned with `smc_parse_sources`.
  */
-uintptr_t smc_parse_sources_len(const char *_requests,
-                                SMCAlefHandle _limits);
+uintptr_t smc_parse_sources_len(const char *_requests, SMCAlefHandle _limits);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-char *smc_parse_sources_controlled(const char *requests,
-                                   SMCAlefHandle limits,
+char *smc_parse_sources_controlled(const char *requests, SMCAlefHandle limits,
                                    SMCAlefHandle control);
 
 /**
- * Return the byte length of the C string most recently returned by `smc_parse_sources_controlled` on
- * this thread. Returns 0 when the primary call returned null or failed before producing a string.
- * Enables safe slice construction in Zig and Java FFM Panama without a NUL-scan.
- * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI aligned
- * with `smc_parse_sources_controlled`.
+ * Return the byte length of the C string most recently returned by `smc_parse_sources_controlled`
+ * on this thread. Returns 0 when the primary call returned null or failed before producing a
+ * string. Enables safe slice construction in Zig and Java FFM Panama without a NUL-scan.
+ * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
+ * aligned with `smc_parse_sources_controlled`.
  */
-uintptr_t smc_parse_sources_controlled_len(const char *_requests,
-                                           SMCAlefHandle _limits,
+uintptr_t smc_parse_sources_controlled_len(const char *_requests, SMCAlefHandle _limits,
                                            SMCAlefHandle _control);
 
 /**
  * Observe registered parser declarations without loading or probing providers.
  * This is not an availability report, merge capability manifest or authority grant.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_parser_registry_inventory(void);
 
@@ -13876,98 +13755,93 @@ SMCAlefHandle smc_parser_registry_inventory(void);
  * parse dispatch. No eligible parser is a report, not an exception or fallback.
  * Parse byte/node limits do not apply because no document is submitted; timeout
  * and cancellation still apply around callbacks, which are not forcibly stopped.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_parser_selection_report(SMCAlefHandle request,
-                                          SMCAlefHandle limits);
+SMCAlefHandle smc_parser_selection_report(SMCAlefHandle request, SMCAlefHandle limits);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_parser_selection_report_controlled(SMCAlefHandle request,
-                                                     SMCAlefHandle limits,
+SMCAlefHandle smc_parser_selection_report_controlled(SMCAlefHandle request, SMCAlefHandle limits,
                                                      SMCAlefHandle control);
 
 /**
  * Read local template/destination directories and return a plan. No apply API
  * is exposed here. allowed_families retains its historical report-only meaning
  * and is not an access-control boundary. Callers must authorize both roots.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_plan_template_directory(SMCAlefHandle options);
 
 /**
  * Extract structure and import records from source with tree-sitter-language-pack.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_process_source(const char *source,
-                                 const char *language);
+SMCAlefHandle smc_process_source(const char *source, const char *language);
 
 /**
  * Register a Rust-owned parser restricted to usable local or already-loaded
  * grammars. Missing or unusable grammars fail closed without acquisition during
  * probe/parse. Registration itself does not load grammars or replace providers.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_register_cached_language_pack_parser(const char *id,
-                                                       const char *language);
+SMCAlefHandle smc_register_cached_language_pack_parser(const char *id, const char *language);
 
 /**
  * Opt into a Rust-owned language-pack parser in TreeHaver's shared registry.
  * Registration does not load a grammar or replace an existing provider. Probe
  * and parse may load/download grammars under the configured language-pack policy.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_register_language_pack_parser(const char *id,
-                                                const char *language);
+SMCAlefHandle smc_register_language_pack_parser(const char *id, const char *language);
 
 /**
  * Register the native Rust `syn` parser in the shared parser registry.
  * Registration is explicit and idempotent for this provider ID.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_register_rust_syn_parser(const char *id);
 
 /**
  * Register the native TypeScript/TSX `oxc_parser` provider in the shared parser registry.
  * Registration is explicit and idempotent for this provider ID.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_register_typescript_oxc_parser(const char *id);
 
 /**
  * Historical package responsibilities and coordinates, not supported-runtime
  * declarations or a capability/default-authority manifest.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_report_structural_boundary(void);
 
 /**
  * Describe destination policy without resolving or mutating a destination.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_report_structural_destination(SMCAlefHandle request);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_report_structural_limit(SMCAlefHandle request);
 
 /**
  * Describe match vocabulary without matching or selecting any source.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_report_structural_match(SMCAlefHandle request);
 
@@ -13975,27 +13849,27 @@ SMCAlefHandle smc_report_structural_match(SMCAlefHandle request);
  * Describe structural operation profiles in input order using ast-crispr's
  * shared classification. Unknown strings remain observable as unknown; reports
  * are not validation that an operation can execute against a document.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_report_structural_operations(const char *requests);
 
 /**
  * Describe selection vocabulary without executing a structural selector.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_report_structural_selection(SMCAlefHandle request);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_report_template_options(SMCAlefHandle options);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_report_template_profile(SMCAlefHandle request);
 
@@ -14003,14 +13877,14 @@ SMCAlefHandle smc_report_template_profile(SMCAlefHandle request);
  * Remove a native or host parser for future operations. Existing snapshots
  * remain valid. Concurrent registry mutations can cause StaleGeneration;
  * unknown IDs fail rather than silently succeeding.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 int32_t smc_unregister_parser_provider(const char *id);
 
 /**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
 SMCAlefHandle smc_workflow_registry_inventory(void);
 
@@ -14019,41 +13893,37 @@ SMCAlefHandle smc_workflow_registry_inventory(void);
  * Probes follow registered parser policy and may load/acquire grammars: callers
  * requiring offline behavior must register cached-only providers. This is not
  * host health, authenticated availability, execution approval or a preflight lease.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-char *smc_workflow_selection_reports(const char *queries,
-                                     SMCAlefHandle limits);
+char *smc_workflow_selection_reports(const char *queries, SMCAlefHandle limits);
 
 /**
- * Return the byte length of the C string most recently returned by `smc_workflow_selection_reports` on
- * this thread. Returns 0 when the primary call returned null or failed before producing a string.
- * Enables safe slice construction in Zig and Java FFM Panama without a NUL-scan.
- * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI aligned
- * with `smc_workflow_selection_reports`.
+ * Return the byte length of the C string most recently returned by `smc_workflow_selection_reports`
+ * on this thread. Returns 0 when the primary call returned null or failed before producing a
+ * string. Enables safe slice construction in Zig and Java FFM Panama without a NUL-scan.
+ * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
+ * aligned with `smc_workflow_selection_reports`.
  */
-uintptr_t smc_workflow_selection_reports_len(const char *_queries,
-                                             SMCAlefHandle _limits);
+uintptr_t smc_workflow_selection_reports_len(const char *_queries, SMCAlefHandle _limits);
 
 /**
  * Controlled source-free selection observations, not preflight approval.
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
- * freed with the appropriate free function.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
  */
-char *smc_workflow_selection_reports_controlled(const char *queries,
-                                                SMCAlefHandle limits,
+char *smc_workflow_selection_reports_controlled(const char *queries, SMCAlefHandle limits,
                                                 SMCAlefHandle control);
 
 /**
  * Return the byte length of the C string most recently returned by
- * `smc_workflow_selection_reports_controlled` on this thread. Returns 0 when the primary call returned
- * null or failed before producing a string. Enables safe slice construction in Zig and Java FFM Panama
- * without a NUL-scan.
- * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI aligned
- * with `smc_workflow_selection_reports_controlled`.
+ * `smc_workflow_selection_reports_controlled` on this thread. Returns 0 when the primary call
+ * returned null or failed before producing a string. Enables safe slice construction in Zig and
+ * Java FFM Panama without a NUL-scan.
+ * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
+ * aligned with `smc_workflow_selection_reports_controlled`.
  */
-uintptr_t smc_workflow_selection_reports_controlled_len(const char *_queries,
-                                                        SMCAlefHandle _limits,
+uintptr_t smc_workflow_selection_reports_controlled_len(const char *_queries, SMCAlefHandle _limits,
                                                         SMCAlefHandle _control);
 
-#endif  /* SMC_H */
+#endif /* SMC_H */
