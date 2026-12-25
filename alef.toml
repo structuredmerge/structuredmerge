@@ -151,7 +151,7 @@ exclude_functions = [
 # allow; `executeOperation` and its async form do not need it.
 exclude_types = ["OperationControl"]
 package_name = "@structuredmerge/core"
-scaffold_output = "packages/node"
+scaffold_output = "crates/structuredmerge-core-node"
 
 [crates.wasm]
 exclude_functions = [

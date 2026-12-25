@@ -18,6 +18,8 @@ owned_paths = [
   "crates/structuredmerge-core-ffi/README.md",
   "crates/structuredmerge-core-ffi/cmake/structuredmerge-core-ffi-config.cmake",
   "crates/structuredmerge-core-node/.gitignore",
+  "crates/structuredmerge-core-node/LICENSE",
+  "crates/structuredmerge-core-node/README.md",
   "crates/structuredmerge-core-node/binding.cjs",
   "crates/structuredmerge-core-node/index.mjs",
   "crates/structuredmerge-core-node/npm/darwin-arm64/package.json",
