@@ -18,6 +18,8 @@
 
 - CI downloads the tree-sitter grammar bundle once per job before the suites that need it, retries failed downloads and prints the loader's own error. Failed downloads used to surface as unrelated `selection.no_parser` test failures.
 
+- Go three-way merges keep the blank lines before a declaration added on one side when the other side added a declaration at the same place. The blank lines before a declaration belong to it, and the merge now follows that in this case too; it used to join the two additions with no blank line between them.
+
 ### Security
 
 ## [0.6.0] - 2026-12-24
