@@ -18,9 +18,32 @@ that Ruby parses is a file this crate parses, and formatting-only differences
 unchanged without per-pattern normalization.
 
 `smorg impact` prefers this backend and falls back to the tree-sitter extractor
-in `ruby-merge` only when this crate is not built in. Ruby merging stays in
-[`ruby-merge`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ruby-merge),
-the tree-sitter-backed family crate.
+in `ruby-merge` only when this crate is not built in.
+
+`prism_merge::merge` is a port, in progress, of the gem's two-way structural
+merge. The gem defines the behavior: every result is held to
+[merges recorded from it][prism-merge-corpus]. What the port does not cover yet
+fails with `MergeError::Unsupported`; it never drops the construct and reports
+success. Not covered: freeze and `:nocov:` directives, `begin`/`rescue` merged
+clause by clause, files or bodies with only comments, `=begin` comments,
+`__END__` data, class and block headers that span several lines, most YARD
+`@example` blocks that differ between the sides, and three-way merge. Nothing
+else in the workspace calls it yet: `ast-template` and the `smorg` benchmark
+commands still merge Ruby through the tree-sitter-backed `ruby-merge`, which
+this port is meant to replace there.
+
+```rust
+use prism_merge::merge::{MergeOptions, merge_ruby};
+
+let template = "class A\n  attr_reader :a\n\n  def run = 1\nend\n";
+let destination = "class A\n  def run = 2\nend\n";
+let options = MergeOptions { add_template_only_nodes: true, ..MergeOptions::default() };
+
+let merged = merge_ruby(template, destination, &options)?;
+assert!(merged.contains("attr_reader :a"));
+assert!(merged.contains("def run = 2"));
+# Ok::<(), prism_merge::merge::MergeError>(())
+```
 
 `PrismProvider` is this crate's
 [`tree-haver`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/tree-haver)
@@ -31,6 +54,7 @@ it, as with any other backend. Node kinds are Prism's in snake case
 
 [prism]: https://github.com/ruby/prism
 [ruby-prism]: https://crates.io/crates/ruby-prism
+[prism-merge-corpus]: https://github.com/structuredmerge/structuredmerge-fixtures/tree/main/conformance/prism-merge-v1
 [prism-merge-gem]: https://github.com/structuredmerge/structuredmerge-ruby/tree/main/gems/prism-merge#readme
 
 ## 💡 Info you can shake a stick at

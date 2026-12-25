@@ -4,6 +4,7 @@ use std::sync::Once;
 use tree_haver::{BackendReference, register_backend};
 
 pub mod impact;
+pub mod merge;
 mod prism_tree;
 mod provider;
 

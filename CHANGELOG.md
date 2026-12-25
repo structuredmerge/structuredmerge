@@ -4,6 +4,8 @@
 
 ### Added
 
+- Add `prism_merge::merge`, the start of a port of the Ruby `prism-merge` gem's structural merge. `merge_ruby` matches classes, modules, methods, blocks, calls and constants, merges their bodies recursively, and keeps comments, blank lines and magic comments where the gem does. Results are held to the shared `prism-merge-v1` cases recorded from gem 8.1.0. A construct it does not cover returns `MergeError::Unsupported` instead of being dropped. No command uses it yet.
+
 ### Changed
 
 ### Deprecated
