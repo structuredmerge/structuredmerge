@@ -456,21 +456,22 @@ pub(crate) fn project_go_owners(
             // added spec is placed between the owners around it like any other addition.
             let ordinal = grouped_imports;
             grouped_imports += 1;
-            let mut members =
-                vec![(format!("/import_block:{ordinal}:open"), group.open, group.open)];
-            for spec in group.specs {
-                members.push((go_import_spec_owner_id(spec, &index)?, spec, spec));
+            let mut members = vec![(format!("/import_block:{ordinal}:open"), vec![group.open])];
+            for (spec, nodes) in group.specs {
+                members.push((go_import_spec_owner_id(spec, &index)?, nodes));
             }
-            members.push((format!("/import_block:{ordinal}:close"), group.close, group.close));
-            for (id, anchor, start) in members {
+            members.push((format!("/import_block:{ordinal}:close"), vec![group.close]));
+            for (id, nodes) in members {
                 if !owner_ids.insert(id.clone()) {
                     return Err(format!(
                         "Go document has duplicate top-level owner identity {id:?}"
                     ));
                 }
-                let start_byte = start.span.range.start_byte;
-                let end_byte = anchor.span.range.end_byte;
-                owner_node_ids.insert(id.clone(), vec![anchor.id.clone()]);
+                let (first, last) = (nodes[0], nodes[nodes.len() - 1]);
+                let start_byte = first.span.range.start_byte;
+                let end_byte = last.span.range.end_byte;
+                owner_node_ids
+                    .insert(id.clone(), nodes.iter().map(|part| part.id.clone()).collect());
                 owners.push(ast_merge::SourcePreservingOwner {
                     id: id.clone(),
                     path: id,
@@ -480,8 +481,8 @@ pub(crate) fn project_go_owners(
                         .to_string(),
                     start_byte,
                     end_byte,
-                    start_line: start.span.start_point.row + 1,
-                    end_line: anchor.span.end_point.row + 1,
+                    start_line: first.span.start_point.row + 1,
+                    end_line: last.span.end_point.row + 1,
                 });
             }
             last_owner = None;
@@ -663,14 +664,16 @@ pub(crate) fn project_go_owners(
 
 struct GoGroupedImport<'a> {
     open: &'a NormalizedTreeNode,
-    specs: Vec<&'a NormalizedTreeNode>,
+    /// Each spec with the nodes its owner spans in source order: the comments on the lines
+    /// directly above it, the spec, and a comment after it on its last line.
+    specs: Vec<(&'a NormalizedTreeNode, Vec<&'a NormalizedTreeNode>)>,
     close: &'a NormalizedTreeNode,
 }
 
 /// A grouped import whose parts can each be an owner: the `(` and `)` tokens are in the tree,
-/// `import (` is on one line, and every spec sits on lines it shares with no other spec and with neither parenthesis.
-/// `None` for an ungrouped import, an empty group, and a group written on shared lines; those
-/// stay one whole-declaration owner.
+/// `import (` is on one line, and every spec (with its comments) sits on lines it shares with
+/// no other spec and with neither parenthesis. `None` for an ungrouped import, an empty group,
+/// and a group written on shared lines; those stay one whole-declaration owner.
 fn go_grouped_import<'a>(
     node: &'a NormalizedTreeNode,
     index: &NormalizedTreeIndex<'a>,
@@ -679,19 +682,43 @@ fn go_grouped_import<'a>(
     let children = index.children(list);
     let open = children.iter().copied().find(|child| child.kind == "(")?;
     let close = children.iter().copied().rfind(|child| child.kind == ")")?;
-    let specs =
-        children.iter().copied().filter(|child| child.kind == "import_spec").collect::<Vec<_>>();
-    if specs.is_empty() || node.span.start_point.row != open.span.start_point.row {
+    if node.span.start_point.row != open.span.start_point.row {
         return None;
     }
+    let mut specs = Vec::<(&NormalizedTreeNode, Vec<&NormalizedTreeNode>)>::new();
+    let mut pending = Vec::<&NormalizedTreeNode>::new();
     let mut previous_end = open.span.end_point.row;
-    for spec in &specs {
-        if spec.span.start_point.row <= previous_end {
-            return None;
+    for child in children {
+        if child.role == tree_haver::NodeRole::Comment || child.kind == "comment" {
+            match specs.last_mut() {
+                Some((_, nodes)) if child.span.start_point.row == previous_end => nodes.push(child),
+                _ => pending.push(child),
+            }
+        } else if child.kind == "import_spec" {
+            // Keep the comments that end on the line above the spec, or above one that does.
+            let mut cursor = child.span.start_point.row;
+            let mut leading = Vec::new();
+            for comment in pending.drain(..).rev() {
+                if comment.span.end_point.row + 1 != cursor {
+                    break;
+                }
+                cursor = comment.span.start_point.row;
+                leading.push(comment);
+            }
+            if cursor <= previous_end {
+                return None;
+            }
+            leading.reverse();
+            leading.push(child);
+            previous_end = child.span.end_point.row;
+            specs.push((child, leading));
         }
-        previous_end = spec.span.end_point.row;
     }
-    (previous_end < close.span.start_point.row).then_some(GoGroupedImport { open, specs, close })
+    (!specs.is_empty() && previous_end < close.span.start_point.row).then_some(GoGroupedImport {
+        open,
+        specs,
+        close,
+    })
 }
 
 fn go_import_spec_member(

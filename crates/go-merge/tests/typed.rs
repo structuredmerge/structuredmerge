@@ -425,6 +425,13 @@ fn grouped_import_specs_merge_as_individual_owners() {
             group(&["\"fmt\"", "\"os\""]).replace("demo", "edited"),
         ),
         (
+            "one side edits the comment above a spec, the other adds an import",
+            group(&["\"fmt\"", "// used by main\n\t\"os\""]),
+            group(&["\"fmt\"", "// used by main\n\t\"os\"", "\"strings\""]),
+            group(&["\"fmt\"", "// shared by main\n\t\"os\""]),
+            group(&["\"fmt\"", "// shared by main\n\t\"os\"", "\"strings\""]),
+        ),
+        (
             "one side removes an import, the other adds one",
             group(&["\"fmt\"", "\"os\""]),
             group(&["\"fmt\""]),
