@@ -55,12 +55,30 @@ const tryLoadBinding = () => {
   // which inherits any scope prefix from the parent package.
   const targets = [
     ["linux", "x64", "gnu", "./structuredmerge-core-node.linux-x64-gnu.node", "@structuredmerge/core-linux-x64-gnu"],
-    ["linux", "arm64", "gnu", "./structuredmerge-core-node.linux-arm64-gnu.node", "@structuredmerge/core-linux-arm64-gnu"],
+    [
+      "linux",
+      "arm64",
+      "gnu",
+      "./structuredmerge-core-node.linux-arm64-gnu.node",
+      "@structuredmerge/core-linux-arm64-gnu",
+    ],
     ["linux", "x64", "musl", "./structuredmerge-core-node.linux-x64-musl.node", "@structuredmerge/core-linux-x64-musl"],
-    ["linux", "arm64", "musl", "./structuredmerge-core-node.linux-arm64-musl.node", "@structuredmerge/core-linux-arm64-musl"],
+    [
+      "linux",
+      "arm64",
+      "musl",
+      "./structuredmerge-core-node.linux-arm64-musl.node",
+      "@structuredmerge/core-linux-arm64-musl",
+    ],
     ["darwin", "arm64", null, "./structuredmerge-core-node.darwin-arm64.node", "@structuredmerge/core-darwin-arm64"],
     ["win32", "x64", null, "./structuredmerge-core-node.win32-x64-msvc.node", "@structuredmerge/core-win32-x64-msvc"],
-    ["win32", "arm64", null, "./structuredmerge-core-node.win32-arm64-msvc.node", "@structuredmerge/core-win32-arm64-msvc"],
+    [
+      "win32",
+      "arm64",
+      null,
+      "./structuredmerge-core-node.win32-arm64-msvc.node",
+      "@structuredmerge/core-win32-arm64-msvc",
+    ],
   ];
 
   for (const [plat, a, abi, localPath, optionalDep] of targets) {
