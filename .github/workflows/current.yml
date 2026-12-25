@@ -39,7 +39,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: 606bda071dc81cd7b94fa204a60be577795569f1
+          ref: 9f335f8b4bc626632681a1fd616892b55bf0d62a
           path: shared-fixtures
       - name: Place tooling fixtures beside kernel
         shell: bash
@@ -306,6 +306,47 @@ jobs:
       - name: Load both entry points and run kernel merges
         run: node workspace-scripts/check_core_node_binding.mjs
 
+  go-binding:
+    name: Generated Go binding over the C FFI (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TREE_HAVER_LANGUAGE_PACK_CACHE_DIR: ${{ github.workspace }}/tmp/typed-tslp-cache
+      CARGO_TARGET_DIR: ${{ github.workspace }}/tmp/go-ffi-target
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: packages/go/go.mod
+          cache: false
+      - name: Build the C FFI library the Go binding links
+        run: cargo build --locked -p structuredmerge-core-ffi
+      - name: Place the FFI library where the cgo preamble looks
+        shell: bash
+        run: |
+          mkdir -p packages/go/.lib/linux-x86_64
+          cp "$CARGO_TARGET_DIR/debug/libstructuredmerge_core_ffi.so" packages/go/.lib/linux-x86_64/
+      - name: Prepare grammars with retries
+        run: cargo run --locked -p tree-haver --example prepare_grammar -- json
+      - name: Vet and test the Go binding
+        working-directory: packages/go
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+      - name: Remove disposable native build directory
+        if: always()
+        shell: bash
+        run: rm -rf "$CARGO_TARGET_DIR" packages/go/.lib/linux-x86_64/libstructuredmerge_core_ffi.so
+
   check:
     name: Check
     runs-on: ubuntu-latest
@@ -322,7 +363,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: 606bda071dc81cd7b94fa204a60be577795569f1
+          ref: 9f335f8b4bc626632681a1fd616892b55bf0d62a
           path: shared-fixtures
       - name: Place fixtures beside kernel
         shell: bash
@@ -414,7 +455,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: 606bda071dc81cd7b94fa204a60be577795569f1
+          ref: 9f335f8b4bc626632681a1fd616892b55bf0d62a
           path: shared-fixtures
       - name: Place fixtures beside kernel
         shell: bash
