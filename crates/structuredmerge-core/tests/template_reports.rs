@@ -101,3 +101,18 @@ fn directory_plan_matches_shared_golden_without_applying() {
     invalid.mode = DirectorySessionMode::Apply;
     assert_eq!(plan_template_directory(invalid).unwrap_err().code, "template.request.invalid");
 }
+
+#[test]
+fn template_target_classification_replays_the_shared_fixture() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../fixtures/diagnostics/slice-330-template-target-classification/template-target-classification.json"
+    ))
+    .unwrap();
+    let cases = fixture["cases"].as_array().unwrap();
+    assert!(cases.iter().any(|case| case["destination_path"] == "biome.json5"));
+    for case in cases {
+        let path = case["destination_path"].as_str().unwrap().to_string();
+        let actual = serde_json::to_value(classify_template_target(path.clone())).unwrap();
+        assert_eq!(actual, case["expected"], "{path}");
+    }
+}

@@ -2296,6 +2296,15 @@ class TemplateStrategyOverride:
     @staticmethod
     def from_json(json_str: str) -> TemplateStrategyOverride: ...
 
+class TemplateTargetClassification:
+    destination_path: str
+    file_type: str
+    family: str
+    dialect: str
+    def __init__(self, destination_path: str, file_type: str, family: str, dialect: str) -> None: ...
+    @staticmethod
+    def from_json(json_str: str) -> TemplateTargetClassification: ...
+
 class TemplateTokenConfig:
     pre: str
     post: str
@@ -2805,6 +2814,7 @@ def capability_manifest_controlled(
     limits: ParseLimits,
     control: OperationControl,
 ) -> CapabilityManifest: ...
+def classify_template_target(path: str) -> TemplateTargetClassification: ...
 def create_operation_control() -> OperationControl: ...
 def diff_native_owners(request: NativeDiffRequest, limits: ParseLimits) -> NativeDiffResult: ...
 def diff_native_owners_controlled(

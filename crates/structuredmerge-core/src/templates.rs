@@ -8,9 +8,9 @@ pub use ast_merge::{
     TemplateDirectoryApplyReportSummary, TemplateDirectoryPlanReport,
     TemplateDirectoryPlanReportEntry, TemplateDirectoryPlanReportSummary,
     TemplateDirectoryPlanStatus, TemplateDirectoryRunnerReport, TemplateExecutionAction,
-    TemplatePreviewResult, TemplateStrategy, TemplateStrategyOverride, TemplateTokenConfig,
-    TemplateTreeRunReport, TemplateTreeRunReportEntry, TemplateTreeRunReportSummary,
-    TemplateTreeRunStatus,
+    TemplatePreviewResult, TemplateStrategy, TemplateStrategyOverride,
+    TemplateTargetClassification, TemplateTokenConfig, TemplateTreeRunReport,
+    TemplateTreeRunReportEntry, TemplateTreeRunReportSummary, TemplateTreeRunStatus,
 };
 pub use ast_template::{DirectorySessionMode, DirectorySessionProfile, SessionDiagnostic};
 
@@ -104,6 +104,13 @@ pub struct TemplateProfileRequest {
     pub profile_name: String,
     pub profiles: HashMap<String, DirectorySessionProfile>,
     pub options: TemplateSessionOptions,
+}
+
+/// Classify a destination path by file type, family and dialect.
+///
+/// Pure path inspection: no file is read.
+pub fn classify_template_target(path: String) -> TemplateTargetClassification {
+    ast_merge::classify_template_target_path(&path)
 }
 
 pub fn report_template_profile(request: TemplateProfileRequest) -> TemplateSessionRequestReport {

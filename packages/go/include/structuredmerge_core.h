@@ -243,6 +243,7 @@ typedef struct SMCTemplateSessionPlanReport SMCTemplateSessionPlanReport;
 typedef struct SMCTemplateSessionRequestReport SMCTemplateSessionRequestReport;
 typedef struct SMCTemplateStrategy SMCTemplateStrategy;
 typedef struct SMCTemplateStrategyOverride SMCTemplateStrategyOverride;
+typedef struct SMCTemplateTargetClassification SMCTemplateTargetClassification;
 typedef struct SMCTemplateTokenConfig SMCTemplateTokenConfig;
 typedef struct SMCTemplateTreeRunReport SMCTemplateTreeRunReport;
 typedef struct SMCTemplateTreeRunReportEntry SMCTemplateTreeRunReportEntry;
@@ -11123,6 +11124,65 @@ char *smc_template_strategy_override_path(SMCAlefHandle handle);
 SMCAlefHandle smc_template_strategy_override_strategy(SMCAlefHandle handle);
 
 /**
+ * Create a `TemplateTargetClassification` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_template_target_classification_free`.
+ */
+SMCAlefHandle smc_template_target_classification_from_json(const char *json);
+
+/**
+ * Serialize a `TemplateTargetClassification` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_template_target_classification_to_json(SMCAlefHandle handle);
+
+/**
+ * Free a `TemplateTargetClassification` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_template_target_classification_free(SMCAlefHandle handle);
+
+/**
+ * Get the `destination_path` field from a `TemplateTargetClassification`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_template_target_classification_destination_path(SMCAlefHandle handle);
+
+/**
+ * Get the `file_type` field from a `TemplateTargetClassification`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_template_target_classification_file_type(SMCAlefHandle handle);
+
+/**
+ * Get the `family` field from a `TemplateTargetClassification`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_template_target_classification_family(SMCAlefHandle handle);
+
+/**
+ * Get the `dialect` field from a `TemplateTargetClassification`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_template_target_classification_dialect(SMCAlefHandle handle);
+
+/**
  * Create a `TemplateTokenConfig` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -13232,6 +13292,15 @@ SMCAlefHandle smc_capability_manifest(const char *queries,
 SMCAlefHandle smc_capability_manifest_controlled(const char *queries,
                                                  SMCAlefHandle limits,
                                                  SMCAlefHandle control);
+
+/**
+ * Classify a destination path by file type, family and dialect.
+ *
+ * Pure path inspection: no file is read.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be
+ * freed with the appropriate free function.
+ */
+SMCAlefHandle smc_classify_template_target(const char *path);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must be

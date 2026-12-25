@@ -1,11 +1,11 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "python",
-  "review_reason": "alef restamps the freshness hash in _native.pyi after the YamlTemplateMergeResult stub addition; header-only change.",
+  "review_reason": "Additive: classify_template_target and TemplateTargetClassification exported; no existing signature changed",
   "files": {
-    "structuredmerge_core/__init__.py": "6729d853d57131c89a612d1f18c0d86b034216ed699f99d33d571db58bcaeff7",
-    "structuredmerge_core/_native.pyi": "70eeaaf68b10d08d3fa425055cd5278eaccc15fb2edf2388b9ddee266d1cdaa6",
-    "structuredmerge_core/api.py": "37f638bebb95ea39db7950b92cf8ae74d561bb1e78e91cda73d21b07ef95fdef",
+    "structuredmerge_core/__init__.py": "c8677bec5edf883117ba9675a0bb9cd67c8577f1ed52f688b07d13a51e8b5c4b",
+    "structuredmerge_core/_native.pyi": "90900c3de1b82342101c7d4bef3783b0410ef3ec90577ea889fcb27e09617d22",
+    "structuredmerge_core/api.py": "e94279523dbf8b0d957e1419c2c18c917042a5fcf40273ef385258dca13c7c19",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
     "structuredmerge_core/options.py": "bd4cf941ccbd622f743a2364253365206b922ee2f48597fe2bfd62a9fd115640",
     "structuredmerge_core/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
