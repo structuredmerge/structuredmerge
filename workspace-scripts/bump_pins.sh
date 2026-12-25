@@ -53,6 +53,9 @@ if grep -q alef "$out/changes.txt" || grep -q tree-sitter "$out/changes.txt"; th
   # Exactly what CI's "Alef generation" job runs and requires to be a fixed point; plain
   # `alef generate` emits a different (unformatted) Ruby extension that job rejects.
   gate "alef all --clean" alef all --clean --strict --skip-compile --skip-snippet-validation
+  # `alef all` does not write the C headers; the FFI build script does, on request. The Go
+  # binding compiles against them, so a bump that renames a C type needs them refreshed.
+  gate "C headers" env ALEF_EXPORT_GENERATED_HEADERS=1 cargo build -p structuredmerge-core-ffi
 fi
 gate "alef verify" alef verify
 gate "typed release inventory" "$py" workspace-scripts/check_typed_release_inventory.py

@@ -247,6 +247,11 @@ snapshot_include = ["rust-toolchain.toml"]
 
 [hooks.builtin]
 lint = { exclude = [
+  # TODO: temporary. Remove these two entries once alef stops generating `eq(nil)` in
+  # Ruby e2e specs, which rbcop's RSpec/BeEq rejects and which cannot be fixed by hand
+  # in hash-stamped files: https://github.com/xberg-io/alef/issues/1250
+  "e2e/ruby/spec/**",
+  "test_apps/ruby/spec/**",
   "**/*.freezed.dart",
   "**/*.g.dart",
   "**/*.jinja",
