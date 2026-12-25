@@ -14,6 +14,8 @@
 
 ### Fixed
 
+- CI downloads the tree-sitter grammar bundle once per job before the suites that need it, retries failed downloads and prints the loader's own error. Failed downloads used to surface as unrelated `selection.no_parser` test failures.
+
 ### Security
 
 ## [0.6.0] - 2026-12-24

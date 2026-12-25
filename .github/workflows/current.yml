@@ -204,6 +204,10 @@ jobs:
           echo "SOURCE_DATE_EPOCH=$source_date_epoch" >> "$GITHUB_ENV"
           python -m maturin build --locked --out ../../tmp/core-wheels --profile dev
         working-directory: packages/python
+      - name: Prepare grammars with retries
+        env:
+          TREE_HAVER_LANGUAGE_PACK_CACHE_DIR: ${{ github.workspace }}/tmp/typed-tslp-cache
+        run: cargo run --locked -p tree-haver --example prepare_grammar -- json
       - name: Verify wheel contents and isolated installed native merges
         run: python workspace-scripts/check_core_python_artifact.py tmp/core-wheels
       - name: Remove disposable native build directory
@@ -258,6 +262,10 @@ jobs:
       - name: Compile checked-in generated core binding
         run: bundle exec rake compile
         working-directory: packages/ruby
+      - name: Prepare grammars with retries
+        env:
+          TREE_HAVER_LANGUAGE_PACK_CACHE_DIR: ${{ github.workspace }}/tmp/typed-tslp-cache
+        run: cargo run --locked -p tree-haver --example prepare_grammar -- json
       - name: Build isolated core artifact and test installed native merges
         run: bundle exec ruby ../../workspace-scripts/check_core_ruby_artifact.rb
         working-directory: packages/ruby
