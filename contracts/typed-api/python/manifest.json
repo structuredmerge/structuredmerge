@@ -1,10 +1,10 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "python",
-  "review_reason": "Additive record YamlTemplateMergeResult (result type of merge_yaml_template), defined by the native module. The function itself is excluded from the Python binding; no existing signature changes.",
+  "review_reason": "Hand-maintained _native.pyi gains the additive YamlTemplateMergeResult record that the native module already defines (pyrefly flagged the missing stub). No function or existing signature changes.",
   "files": {
     "structuredmerge_core/__init__.py": "6729d853d57131c89a612d1f18c0d86b034216ed699f99d33d571db58bcaeff7",
-    "structuredmerge_core/_native.pyi": "cec34fe0544946e2b4abd2255028fb3cf5e567e5b59dfa7ca986fe90cb0e5612",
+    "structuredmerge_core/_native.pyi": "420202c7f2ebf4102cb914cac15deea2aba558acc541288059878740582351fc",
     "structuredmerge_core/api.py": "37f638bebb95ea39db7950b92cf8ae74d561bb1e78e91cda73d21b07ef95fdef",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
     "structuredmerge_core/options.py": "bd4cf941ccbd622f743a2364253365206b922ee2f48597fe2bfd62a9fd115640",
