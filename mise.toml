@@ -2,6 +2,12 @@
 rust = "stable"
 "github:xberg-io/alef" = "latest"
 ruby = "4.0.10"
+# Commit hooks (poly.toml) and their linters. uv backs the pipx: tools.
+uv = "0.14.0"
+"pipx:polylint" = "0.39.0"
+"pipx:pyrefly" = "1.5.3"
+"aqua:golangci/golangci-lint" = "2.16.0"
+"cargo:cargo-sort" = "2.1.4"
 
 [tasks.format]
 run = "cargo fmt --all"
