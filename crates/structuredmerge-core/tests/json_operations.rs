@@ -805,3 +805,25 @@ fn output_parser_failure_never_exposes_success_or_a_render() {
         result.validate_against(&request).unwrap();
     }
 }
+
+#[test]
+fn common_strict_json_comments_are_parse_errors_of_their_role() {
+    for (operation, texts, role) in [
+        ("analyze", ["{\n  // note\n  \"a\": 1\n}\n", ""], "source"),
+        ("merge2", ["{\"a\": 1}\n", "{\n  // note\n  \"b\": 2\n}\n"], "current"),
+        ("merge2", ["/* note */ {\"a\": 1}\n", "{\"b\": 2}\n"], "incoming"),
+    ] {
+        let (result, _) = run(request(operation, "json", &texts));
+        assert!(!result.ok, "{operation} {role}");
+        assert!(result.output.is_none());
+        let diagnostic = serde_json::to_value(&result.diagnostics[0]).unwrap();
+        let diagnostic = diagnostic.get("canonical").unwrap_or(&diagnostic);
+        assert_eq!(diagnostic["category"], "parse_error", "{diagnostic}");
+        assert_eq!(diagnostic["code"], "json.strict_comment_rejected");
+        assert_eq!(diagnostic["source_refs"][0]["role"], role);
+    }
+    // JSONC keeps accepting the same comment.
+    let (result, _) =
+        run(request("merge2", "jsonc", &["{\"a\": 1}\n", "{\n  // note\n  \"b\": 2\n}\n"]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+}
