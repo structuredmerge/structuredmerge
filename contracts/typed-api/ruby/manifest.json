@@ -1,9 +1,9 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "ruby",
-  "review_reason": "Additive: process_source and ProcessReport records exported; no existing signature changed",
+  "review_reason": "alef 1.1.0 regeneration: native.rb differs only in formatting (single-line when/then branches, a trailing comma) and the alef hash; no API change",
   "files": {
-    "lib/structuredmerge_core/native.rb": "8d373c4dc7c519371d97ed9a31d602b6403511ddaed8ed7a4876af0e912589e2",
+    "lib/structuredmerge_core/native.rb": "88f183b7a14d14522bcf2c03134e91860c766fdb87efe21fab92412784dad602",
     "lib/structuredmerge_core/version.rb": "91a1c101d6f4968dcc993c42784ff919ceb688d5cd70a98946d40c7d3365dbe3",
     "lib/structuredmerge_core/version_gem.rb": "9f4a21d54af3169ef318fdb5d3a2996b6a7d6a455d156101cbae107234b3e51d",
     "lib/structuredmerge_core.rb": "8be8a9d1f63cc0f764e4c30ce6c1b38da874e87f1926b4fbf57f6efda769f7f6",

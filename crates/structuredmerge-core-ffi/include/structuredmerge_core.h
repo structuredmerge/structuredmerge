@@ -282,25 +282,27 @@ typedef struct SMCWorkflowRegistryExpectation SMCWorkflowRegistryExpectation;
  */
 typedef struct SMCYamlTemplateMergeResult SMCYamlTemplateMergeResult;
 
-enum SMCAlefFfiErrorCode
+enum SmcErrorCode
 #if __STDC_VERSION__ >= 202311L
     : int32_t
 #endif // __STDC_VERSION__ >= 202311L
 {
-    SmcAlefNone = 0,
-    SmcAlefConversion = 1,
-    SmcAlefUnknown = 2,
-    SmcAlefPanic = 3,
-    SmcAlefInvalidHandle = 4,
-    SmcAlefCancelled = 5,
+    SmcErrorCodeNone = 0,
+    SmcErrorCodeConversion = 1,
+    SmcErrorCodeUnknown = 2,
+    SmcErrorCodePanic = 3,
+    SmcErrorCodeInvalidHandle = 4,
+    SmcErrorCodeCancelled = 5,
+    SmcErrorCodeInvalidArgument = 6,
+    SmcErrorCodeInvalidJson = 7,
 };
 #if __STDC_VERSION__ >= 202311L
-typedef enum SMCAlefFfiErrorCode SMCAlefFfiErrorCode;
+typedef enum SmcErrorCode SmcErrorCode;
 #else
-typedef int32_t SMCAlefFfiErrorCode;
+typedef int32_t SmcErrorCode;
 #endif // __STDC_VERSION__ >= 202311L
 
-typedef uint64_t SMCAlefHandle;
+typedef uint64_t SmcHandle;
 
 /**
  * VTable for C plugin bridges implementing the `ParserHostPlugin` trait.
@@ -309,9 +311,25 @@ typedef uint64_t SMCAlefHandle;
  *
  * All function pointers must be valid for the lifetime of any bridge created from
  * this vtable.  `free_user_data`, when non-null, is called once with `user_data`
- * when the bridge is dropped.
+ * when a successfully registered bridge is dropped.
+ *
+ * Set `struct_size` to `sizeof` this struct. New callbacks are added at the end, so a
+ * caller built against an older layout keeps working: the callbacks it does not know
+ * about are treated as null.
  */
-typedef struct SMCSmcParserHostPluginVTable {
+typedef struct SmcParserHostPluginVTable {
+    /**
+     * Size in bytes of the struct the caller filled in.
+     */
+    uintptr_t struct_size;
+    /**
+     * Optional string destructor: called for strings returned by vtable callbacks.
+     */
+    void (*free_string)(char *);
+    /**
+     * Optional destructor: called once with `user_data` when the bridge is dropped.
+     */
+    void (*free_user_data)(void *);
     /**
      * Return a null-terminated UTF-8 name string into `out_name`; return 0 on success.
      */
@@ -333,15 +351,7 @@ typedef struct SMCSmcParserHostPluginVTable {
                            char **out_error);
     int32_t (*parse_batch)(const void *user_data, const char *request, char **out_result,
                            char **out_error);
-    /**
-     * Optional string destructor: called for strings returned by vtable callbacks.
-     */
-    void (*free_string)(char *);
-    /**
-     * Optional destructor: called once with `user_data` when the bridge is dropped.
-     */
-    void (*free_user_data)(void *);
-} SMCSmcParserHostPluginVTable;
+} SmcParserHostPluginVTable;
 
 /**
  * Return the last error code (0 means no error).
@@ -389,7 +399,7 @@ const char *smc_version(void);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_analyze_policy_free`.
  */
-SMCAlefHandle smc_analyze_policy_from_json(const char *json);
+SmcHandle smc_analyze_policy_from_json(const char *json);
 
 /**
  * Serialize a `AnalyzePolicy` to a JSON string. Returns null on failure.
@@ -397,14 +407,14 @@ SMCAlefHandle smc_analyze_policy_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_analyze_policy_to_json(SMCAlefHandle handle);
+char *smc_analyze_policy_to_json(SmcHandle handle);
 
 /**
  * Free a `AnalyzePolicy` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_analyze_policy_free(SMCAlefHandle handle);
+void smc_analyze_policy_free(SmcHandle handle);
 
 /**
  * Get the `analysis_depth` field from a `AnalyzePolicy`.
@@ -413,14 +423,14 @@ void smc_analyze_policy_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_analyze_policy_analysis_depth(SMCAlefHandle handle);
+char *smc_analyze_policy_analysis_depth(SmcHandle handle);
 
 /**
  * Get the `comments` field from a `AnalyzePolicy`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_analyze_policy_comments(SMCAlefHandle handle);
+int32_t smc_analyze_policy_comments(SmcHandle handle);
 
 /**
  * Report whether the `comments` field on a `AnalyzePolicy` is `Some`.
@@ -433,14 +443,14 @@ int32_t smc_analyze_policy_comments(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_analyze_policy_has_comments(SMCAlefHandle handle);
+int32_t smc_analyze_policy_has_comments(SmcHandle handle);
 
 /**
  * Get the `tokens` field from a `AnalyzePolicy`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_analyze_policy_tokens(SMCAlefHandle handle);
+int32_t smc_analyze_policy_tokens(SmcHandle handle);
 
 /**
  * Report whether the `tokens` field on a `AnalyzePolicy` is `Some`.
@@ -453,14 +463,14 @@ int32_t smc_analyze_policy_tokens(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_analyze_policy_has_tokens(SMCAlefHandle handle);
+int32_t smc_analyze_policy_has_tokens(SmcHandle handle);
 
 /**
  * Get the `ownership` field from a `AnalyzePolicy`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_analyze_policy_ownership(SMCAlefHandle handle);
+int32_t smc_analyze_policy_ownership(SmcHandle handle);
 
 /**
  * Report whether the `ownership` field on a `AnalyzePolicy` is `Some`.
@@ -473,14 +483,14 @@ int32_t smc_analyze_policy_ownership(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_analyze_policy_has_ownership(SMCAlefHandle handle);
+int32_t smc_analyze_policy_has_ownership(SmcHandle handle);
 
 /**
  * Get the `native_extensions` field from a `AnalyzePolicy`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_analyze_policy_native_extensions(SMCAlefHandle handle);
+int32_t smc_analyze_policy_native_extensions(SmcHandle handle);
 
 /**
  * Report whether the `native_extensions` field on a `AnalyzePolicy` is `Some`.
@@ -493,7 +503,7 @@ int32_t smc_analyze_policy_native_extensions(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_analyze_policy_has_native_extensions(SMCAlefHandle handle);
+int32_t smc_analyze_policy_has_native_extensions(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `AnalyzePolicy`.
@@ -502,7 +512,7 @@ int32_t smc_analyze_policy_has_native_extensions(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_analyze_policy_extra(SMCAlefHandle handle);
+char *smc_analyze_policy_extra(SmcHandle handle);
 
 /**
  * Create a `ByteRange` from a JSON string. Returns null on failure.
@@ -510,7 +520,7 @@ char *smc_analyze_policy_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_byte_range_free`.
  */
-SMCAlefHandle smc_byte_range_from_json(const char *json);
+SmcHandle smc_byte_range_from_json(const char *json);
 
 /**
  * Serialize a `ByteRange` to a JSON string. Returns null on failure.
@@ -518,52 +528,52 @@ SMCAlefHandle smc_byte_range_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_byte_range_to_json(SMCAlefHandle handle);
+char *smc_byte_range_to_json(SmcHandle handle);
 
 /**
  * Free a `ByteRange` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_byte_range_free(SMCAlefHandle handle);
+void smc_byte_range_free(SmcHandle handle);
 
 /**
  * Get the `start_byte` field from a `ByteRange`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_byte_range_start_byte(SMCAlefHandle handle);
+uintptr_t smc_byte_range_start_byte(SmcHandle handle);
 
 /**
  * Get the `end_byte` field from a `ByteRange`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_byte_range_end_byte(SMCAlefHandle handle);
+uintptr_t smc_byte_range_end_byte(SmcHandle handle);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-int32_t smc_byte_range_is_valid(SMCAlefHandle this_);
+int32_t smc_byte_range_is_valid(SmcHandle this_);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-uintptr_t smc_byte_range_len(SMCAlefHandle this_);
+uintptr_t smc_byte_range_len(SmcHandle this_);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-int32_t smc_byte_range_is_empty(SMCAlefHandle this_);
+int32_t smc_byte_range_is_empty(SmcHandle this_);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-int32_t smc_byte_range_contains_byte(SMCAlefHandle this_, uintptr_t offset);
+int32_t smc_byte_range_contains_byte(SmcHandle this_, uintptr_t offset);
 
 /**
  * Create a `CapabilityManifest` from a JSON string. Returns null on failure.
@@ -571,7 +581,7 @@ int32_t smc_byte_range_contains_byte(SMCAlefHandle this_, uintptr_t offset);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_capability_manifest_free`.
  */
-SMCAlefHandle smc_capability_manifest_from_json(const char *json);
+SmcHandle smc_capability_manifest_from_json(const char *json);
 
 /**
  * Serialize a `CapabilityManifest` to a JSON string. Returns null on failure.
@@ -579,14 +589,14 @@ SMCAlefHandle smc_capability_manifest_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_capability_manifest_to_json(SMCAlefHandle handle);
+char *smc_capability_manifest_to_json(SmcHandle handle);
 
 /**
  * Free a `CapabilityManifest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_capability_manifest_free(SMCAlefHandle handle);
+void smc_capability_manifest_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `CapabilityManifest`.
@@ -595,7 +605,7 @@ void smc_capability_manifest_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_capability_manifest_schema(SMCAlefHandle handle);
+char *smc_capability_manifest_schema(SmcHandle handle);
 
 /**
  * Get the `kernel_version` field from a `CapabilityManifest`.
@@ -604,7 +614,7 @@ char *smc_capability_manifest_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_capability_manifest_kernel_version(SMCAlefHandle handle);
+char *smc_capability_manifest_kernel_version(SmcHandle handle);
 
 /**
  * Get the `profiles` field from a `CapabilityManifest`.
@@ -613,7 +623,7 @@ char *smc_capability_manifest_kernel_version(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_manifest_profiles(SMCAlefHandle handle);
+SmcHandle smc_capability_manifest_profiles(SmcHandle handle);
 
 /**
  * Get the `parsers` field from a `CapabilityManifest`.
@@ -622,7 +632,7 @@ SMCAlefHandle smc_capability_manifest_profiles(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_manifest_parsers(SMCAlefHandle handle);
+SmcHandle smc_capability_manifest_parsers(SmcHandle handle);
 
 /**
  * Get the `observations` field from a `CapabilityManifest`.
@@ -631,14 +641,14 @@ SMCAlefHandle smc_capability_manifest_parsers(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_capability_manifest_observations(SMCAlefHandle handle);
+char *smc_capability_manifest_observations(SmcHandle handle);
 
 /**
  * Number of elements in the `observations` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_capability_manifest_observations_len(SMCAlefHandle handle);
+uintptr_t smc_capability_manifest_observations_len(SmcHandle handle);
 
 /**
  * Get one element of the `observations` list as an owned `CapabilityObservation` handle.
@@ -648,7 +658,7 @@ uintptr_t smc_capability_manifest_observations_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_manifest_observations_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_capability_manifest_observations_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `CapabilityObservation` from a JSON string. Returns null on failure.
@@ -656,7 +666,7 @@ SMCAlefHandle smc_capability_manifest_observations_get(SMCAlefHandle handle, uin
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_capability_observation_free`.
  */
-SMCAlefHandle smc_capability_observation_from_json(const char *json);
+SmcHandle smc_capability_observation_from_json(const char *json);
 
 /**
  * Serialize a `CapabilityObservation` to a JSON string. Returns null on failure.
@@ -664,14 +674,14 @@ SMCAlefHandle smc_capability_observation_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_capability_observation_to_json(SMCAlefHandle handle);
+char *smc_capability_observation_to_json(SmcHandle handle);
 
 /**
  * Free a `CapabilityObservation` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_capability_observation_free(SMCAlefHandle handle);
+void smc_capability_observation_free(SmcHandle handle);
 
 /**
  * Get the `query` field from a `CapabilityObservation`.
@@ -680,21 +690,21 @@ void smc_capability_observation_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_observation_query(SMCAlefHandle handle);
+SmcHandle smc_capability_observation_query(SmcHandle handle);
 
 /**
  * Get the `operation_declared` field from a `CapabilityObservation`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_capability_observation_operation_declared(SMCAlefHandle handle);
+int32_t smc_capability_observation_operation_declared(SmcHandle handle);
 
 /**
  * Get the `dialect_declared` field from a `CapabilityObservation`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_capability_observation_dialect_declared(SMCAlefHandle handle);
+int32_t smc_capability_observation_dialect_declared(SmcHandle handle);
 
 /**
  * Get the `parser_request` field from a `CapabilityObservation`.
@@ -703,7 +713,7 @@ int32_t smc_capability_observation_dialect_declared(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_observation_parser_request(SMCAlefHandle handle);
+SmcHandle smc_capability_observation_parser_request(SmcHandle handle);
 
 /**
  * Get the `parser_report` field from a `CapabilityObservation`.
@@ -712,14 +722,14 @@ SMCAlefHandle smc_capability_observation_parser_request(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_observation_parser_report(SMCAlefHandle handle);
+SmcHandle smc_capability_observation_parser_report(SmcHandle handle);
 
 /**
  * Get the `parser_eligible` field from a `CapabilityObservation`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_capability_observation_parser_eligible(SMCAlefHandle handle);
+int32_t smc_capability_observation_parser_eligible(SmcHandle handle);
 
 /**
  * Report whether the `parser_eligible` field on a `CapabilityObservation` is `Some`.
@@ -732,14 +742,14 @@ int32_t smc_capability_observation_parser_eligible(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_capability_observation_has_parser_eligible(SMCAlefHandle handle);
+int32_t smc_capability_observation_has_parser_eligible(SmcHandle handle);
 
 /**
  * Get the `approved_as_default` field from a `CapabilityObservation`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_capability_observation_approved_as_default(SMCAlefHandle handle);
+int32_t smc_capability_observation_approved_as_default(SmcHandle handle);
 
 /**
  * Create a `CapabilityQuery` from a JSON string. Returns null on failure.
@@ -747,7 +757,7 @@ int32_t smc_capability_observation_approved_as_default(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_capability_query_free`.
  */
-SMCAlefHandle smc_capability_query_from_json(const char *json);
+SmcHandle smc_capability_query_from_json(const char *json);
 
 /**
  * Serialize a `CapabilityQuery` to a JSON string. Returns null on failure.
@@ -755,14 +765,14 @@ SMCAlefHandle smc_capability_query_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_capability_query_to_json(SMCAlefHandle handle);
+char *smc_capability_query_to_json(SmcHandle handle);
 
 /**
  * Free a `CapabilityQuery` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_capability_query_free(SMCAlefHandle handle);
+void smc_capability_query_free(SmcHandle handle);
 
 /**
  * Get the `profile_id` field from a `CapabilityQuery`.
@@ -771,7 +781,7 @@ void smc_capability_query_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_capability_query_profile_id(SMCAlefHandle handle);
+char *smc_capability_query_profile_id(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `CapabilityQuery`.
@@ -780,7 +790,7 @@ char *smc_capability_query_profile_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_query_operation(SMCAlefHandle handle);
+SmcHandle smc_capability_query_operation(SmcHandle handle);
 
 /**
  * Get the `dialect` field from a `CapabilityQuery`.
@@ -789,7 +799,7 @@ SMCAlefHandle smc_capability_query_operation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_capability_query_dialect(SMCAlefHandle handle);
+char *smc_capability_query_dialect(SmcHandle handle);
 
 /**
  * Get the `parser_selection` field from a `CapabilityQuery`.
@@ -798,7 +808,7 @@ char *smc_capability_query_dialect(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_capability_query_parser_selection(SMCAlefHandle handle);
+SmcHandle smc_capability_query_parser_selection(SmcHandle handle);
 
 /**
  * Create a `ChildEdge` from a JSON string. Returns null on failure.
@@ -806,7 +816,7 @@ SMCAlefHandle smc_capability_query_parser_selection(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_child_edge_free`.
  */
-SMCAlefHandle smc_child_edge_from_json(const char *json);
+SmcHandle smc_child_edge_from_json(const char *json);
 
 /**
  * Serialize a `ChildEdge` to a JSON string. Returns null on failure.
@@ -814,14 +824,14 @@ SMCAlefHandle smc_child_edge_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_child_edge_to_json(SMCAlefHandle handle);
+char *smc_child_edge_to_json(SmcHandle handle);
 
 /**
  * Free a `ChildEdge` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_child_edge_free(SMCAlefHandle handle);
+void smc_child_edge_free(SmcHandle handle);
 
 /**
  * Get the `node_id` field from a `ChildEdge`.
@@ -830,14 +840,14 @@ void smc_child_edge_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_child_edge_node_id(SMCAlefHandle handle);
+char *smc_child_edge_node_id(SmcHandle handle);
 
 /**
  * Get the `index` field from a `ChildEdge`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_child_edge_index(SMCAlefHandle handle);
+uint64_t smc_child_edge_index(SmcHandle handle);
 
 /**
  * Get the `field_name` field from a `ChildEdge`.
@@ -846,7 +856,7 @@ uint64_t smc_child_edge_index(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_child_edge_field_name(SMCAlefHandle handle);
+char *smc_child_edge_field_name(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ChildEdge`.
@@ -855,7 +865,7 @@ char *smc_child_edge_field_name(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_child_edge_extra(SMCAlefHandle handle);
+char *smc_child_edge_extra(SmcHandle handle);
 
 /**
  * Create a `ConflictAlternative` from a JSON string. Returns null on failure.
@@ -863,7 +873,7 @@ char *smc_child_edge_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_conflict_alternative_free`.
  */
-SMCAlefHandle smc_conflict_alternative_from_json(const char *json);
+SmcHandle smc_conflict_alternative_from_json(const char *json);
 
 /**
  * Serialize a `ConflictAlternative` to a JSON string. Returns null on failure.
@@ -871,14 +881,14 @@ SMCAlefHandle smc_conflict_alternative_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_alternative_to_json(SMCAlefHandle handle);
+char *smc_conflict_alternative_to_json(SmcHandle handle);
 
 /**
  * Free a `ConflictAlternative` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_conflict_alternative_free(SMCAlefHandle handle);
+void smc_conflict_alternative_free(SmcHandle handle);
 
 /**
  * Get the `revision` field from a `ConflictAlternative`.
@@ -887,7 +897,7 @@ void smc_conflict_alternative_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_alternative_revision(SMCAlefHandle handle);
+SmcHandle smc_conflict_alternative_revision(SmcHandle handle);
 
 /**
  * Get the `state` field from a `ConflictAlternative`.
@@ -896,7 +906,7 @@ SMCAlefHandle smc_conflict_alternative_revision(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_alternative_state(SMCAlefHandle handle);
+SmcHandle smc_conflict_alternative_state(SmcHandle handle);
 
 /**
  * Get the `regions` field from a `ConflictAlternative`.
@@ -905,14 +915,14 @@ SMCAlefHandle smc_conflict_alternative_state(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_alternative_regions(SMCAlefHandle handle);
+char *smc_conflict_alternative_regions(SmcHandle handle);
 
 /**
  * Number of elements in the `regions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_conflict_alternative_regions_len(SMCAlefHandle handle);
+uintptr_t smc_conflict_alternative_regions_len(SmcHandle handle);
 
 /**
  * Get one element of the `regions` list as an owned `OwnedSourceRegion` handle.
@@ -922,7 +932,7 @@ uintptr_t smc_conflict_alternative_regions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_alternative_regions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_conflict_alternative_regions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ConflictClassification` from a JSON string. Returns null on failure.
@@ -930,7 +940,7 @@ SMCAlefHandle smc_conflict_alternative_regions_get(SMCAlefHandle handle, uintptr
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_conflict_classification_free`.
  */
-SMCAlefHandle smc_conflict_classification_from_json(const char *json);
+SmcHandle smc_conflict_classification_from_json(const char *json);
 
 /**
  * Serialize a `ConflictClassification` to a JSON string. Returns null on failure.
@@ -938,21 +948,21 @@ SMCAlefHandle smc_conflict_classification_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_classification_to_json(SMCAlefHandle handle);
+char *smc_conflict_classification_to_json(SmcHandle handle);
 
 /**
  * Free a `ConflictClassification` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_conflict_classification_free(SMCAlefHandle handle);
+void smc_conflict_classification_free(SmcHandle handle);
 
 /**
  * Get the `base_participated` field from a `ConflictClassification`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_conflict_classification_base_participated(SMCAlefHandle handle);
+int32_t smc_conflict_classification_base_participated(SmcHandle handle);
 
 /**
  * Report whether the `base_participated` field on a `ConflictClassification` is `Some`.
@@ -965,7 +975,7 @@ int32_t smc_conflict_classification_base_participated(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_conflict_classification_has_base_participated(SMCAlefHandle handle);
+int32_t smc_conflict_classification_has_base_participated(SmcHandle handle);
 
 /**
  * Get the `change_ids` field from a `ConflictClassification`.
@@ -974,7 +984,7 @@ int32_t smc_conflict_classification_has_base_participated(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_classification_change_ids(SMCAlefHandle handle);
+char *smc_conflict_classification_change_ids(SmcHandle handle);
 
 /**
  * Get the `decision_ids` field from a `ConflictClassification`.
@@ -983,7 +993,7 @@ char *smc_conflict_classification_change_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_classification_decision_ids(SMCAlefHandle handle);
+char *smc_conflict_classification_decision_ids(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ConflictClassification`.
@@ -992,7 +1002,7 @@ char *smc_conflict_classification_decision_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_classification_extra(SMCAlefHandle handle);
+char *smc_conflict_classification_extra(SmcHandle handle);
 
 /**
  * Create a `ConflictLocalization` from a JSON string. Returns null on failure.
@@ -1000,7 +1010,7 @@ char *smc_conflict_classification_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_conflict_localization_free`.
  */
-SMCAlefHandle smc_conflict_localization_from_json(const char *json);
+SmcHandle smc_conflict_localization_from_json(const char *json);
 
 /**
  * Serialize a `ConflictLocalization` to a JSON string. Returns null on failure.
@@ -1008,14 +1018,14 @@ SMCAlefHandle smc_conflict_localization_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_localization_to_json(SMCAlefHandle handle);
+char *smc_conflict_localization_to_json(SmcHandle handle);
 
 /**
  * Free a `ConflictLocalization` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_conflict_localization_free(SMCAlefHandle handle);
+void smc_conflict_localization_free(SmcHandle handle);
 
 /**
  * Get the `status` field from a `ConflictLocalization`.
@@ -1024,14 +1034,14 @@ void smc_conflict_localization_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_localization_status(SMCAlefHandle handle);
+SmcHandle smc_conflict_localization_status(SmcHandle handle);
 
 /**
  * Get the `verified` field from a `ConflictLocalization`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_conflict_localization_verified(SMCAlefHandle handle);
+int32_t smc_conflict_localization_verified(SmcHandle handle);
 
 /**
  * Get the `output_regions` field from a `ConflictLocalization`.
@@ -1040,14 +1050,14 @@ int32_t smc_conflict_localization_verified(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_localization_output_regions(SMCAlefHandle handle);
+char *smc_conflict_localization_output_regions(SmcHandle handle);
 
 /**
  * Number of elements in the `output_regions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_conflict_localization_output_regions_len(SMCAlefHandle handle);
+uintptr_t smc_conflict_localization_output_regions_len(SmcHandle handle);
 
 /**
  * Get one element of the `output_regions` list as an owned `ExactConflictRegion` handle.
@@ -1057,7 +1067,7 @@ uintptr_t smc_conflict_localization_output_regions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_localization_output_regions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_conflict_localization_output_regions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `extra` field from a `ConflictLocalization`.
@@ -1066,7 +1076,7 @@ SMCAlefHandle smc_conflict_localization_output_regions_get(SMCAlefHandle handle,
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_localization_extra(SMCAlefHandle handle);
+char *smc_conflict_localization_extra(SmcHandle handle);
 
 /**
  * Create a `ConflictResolution` from a JSON string. Returns null on failure.
@@ -1074,7 +1084,7 @@ char *smc_conflict_localization_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_conflict_resolution_free`.
  */
-SMCAlefHandle smc_conflict_resolution_from_json(const char *json);
+SmcHandle smc_conflict_resolution_from_json(const char *json);
 
 /**
  * Serialize a `ConflictResolution` to a JSON string. Returns null on failure.
@@ -1082,14 +1092,14 @@ SMCAlefHandle smc_conflict_resolution_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_resolution_to_json(SMCAlefHandle handle);
+char *smc_conflict_resolution_to_json(SmcHandle handle);
 
 /**
  * Free a `ConflictResolution` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_conflict_resolution_free(SMCAlefHandle handle);
+void smc_conflict_resolution_free(SmcHandle handle);
 
 /**
  * Get the `status` field from a `ConflictResolution`.
@@ -1098,7 +1108,7 @@ void smc_conflict_resolution_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_resolution_status(SMCAlefHandle handle);
+SmcHandle smc_conflict_resolution_status(SmcHandle handle);
 
 /**
  * Get the `strategy` field from a `ConflictResolution`.
@@ -1107,7 +1117,7 @@ SMCAlefHandle smc_conflict_resolution_status(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_resolution_strategy(SMCAlefHandle handle);
+SmcHandle smc_conflict_resolution_strategy(SmcHandle handle);
 
 /**
  * Get the `selected_roles` field from a `ConflictResolution`.
@@ -1116,7 +1126,7 @@ SMCAlefHandle smc_conflict_resolution_strategy(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_resolution_selected_roles(SMCAlefHandle handle);
+char *smc_conflict_resolution_selected_roles(SmcHandle handle);
 
 /**
  * Get the `decision_id` field from a `ConflictResolution`.
@@ -1125,7 +1135,7 @@ char *smc_conflict_resolution_selected_roles(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_resolution_decision_id(SMCAlefHandle handle);
+char *smc_conflict_resolution_decision_id(SmcHandle handle);
 
 /**
  * Get the `resolver` field from a `ConflictResolution`.
@@ -1134,7 +1144,7 @@ char *smc_conflict_resolution_decision_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_resolution_resolver(SMCAlefHandle handle);
+char *smc_conflict_resolution_resolver(SmcHandle handle);
 
 /**
  * Get the `reason` field from a `ConflictResolution`.
@@ -1143,7 +1153,7 @@ char *smc_conflict_resolution_resolver(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_resolution_reason(SMCAlefHandle handle);
+char *smc_conflict_resolution_reason(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ConflictResolution`.
@@ -1152,7 +1162,7 @@ char *smc_conflict_resolution_reason(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_resolution_extra(SMCAlefHandle handle);
+char *smc_conflict_resolution_extra(SmcHandle handle);
 
 /**
  * Create a `ConflictSourceAlternative` from a JSON string. Returns null on failure.
@@ -1160,7 +1170,7 @@ char *smc_conflict_resolution_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_conflict_source_alternative_free`.
  */
-SMCAlefHandle smc_conflict_source_alternative_from_json(const char *json);
+SmcHandle smc_conflict_source_alternative_from_json(const char *json);
 
 /**
  * Serialize a `ConflictSourceAlternative` to a JSON string. Returns null on failure.
@@ -1168,14 +1178,14 @@ SMCAlefHandle smc_conflict_source_alternative_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_source_alternative_to_json(SMCAlefHandle handle);
+char *smc_conflict_source_alternative_to_json(SmcHandle handle);
 
 /**
  * Free a `ConflictSourceAlternative` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_conflict_source_alternative_free(SMCAlefHandle handle);
+void smc_conflict_source_alternative_free(SmcHandle handle);
 
 /**
  * Get the `role` field from a `ConflictSourceAlternative`.
@@ -1184,7 +1194,7 @@ void smc_conflict_source_alternative_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_source_alternative_role(SMCAlefHandle handle);
+SmcHandle smc_conflict_source_alternative_role(SmcHandle handle);
 
 /**
  * Get the `state` field from a `ConflictSourceAlternative`.
@@ -1193,7 +1203,7 @@ SMCAlefHandle smc_conflict_source_alternative_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_source_alternative_state(SMCAlefHandle handle);
+SmcHandle smc_conflict_source_alternative_state(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `ConflictSourceAlternative`.
@@ -1202,7 +1212,7 @@ SMCAlefHandle smc_conflict_source_alternative_state(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_source_alternative_source_id(SMCAlefHandle handle);
+char *smc_conflict_source_alternative_source_id(SmcHandle handle);
 
 /**
  * Get the `regions` field from a `ConflictSourceAlternative`.
@@ -1211,14 +1221,14 @@ char *smc_conflict_source_alternative_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_source_alternative_regions(SMCAlefHandle handle);
+char *smc_conflict_source_alternative_regions(SmcHandle handle);
 
 /**
  * Number of elements in the `regions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_conflict_source_alternative_regions_len(SMCAlefHandle handle);
+uintptr_t smc_conflict_source_alternative_regions_len(SmcHandle handle);
 
 /**
  * Get one element of the `regions` list as an owned `ExactConflictRegion` handle.
@@ -1228,7 +1238,7 @@ uintptr_t smc_conflict_source_alternative_regions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_source_alternative_regions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_conflict_source_alternative_regions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `change_ids` field from a `ConflictSourceAlternative`.
@@ -1237,7 +1247,7 @@ SMCAlefHandle smc_conflict_source_alternative_regions_get(SMCAlefHandle handle, 
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_source_alternative_change_ids(SMCAlefHandle handle);
+char *smc_conflict_source_alternative_change_ids(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ConflictSourceAlternative`.
@@ -1246,7 +1256,7 @@ char *smc_conflict_source_alternative_change_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_source_alternative_extra(SMCAlefHandle handle);
+char *smc_conflict_source_alternative_extra(SmcHandle handle);
 
 /**
  * Create a `ConflictSubject` from a JSON string. Returns null on failure.
@@ -1254,7 +1264,7 @@ char *smc_conflict_source_alternative_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_conflict_subject_free`.
  */
-SMCAlefHandle smc_conflict_subject_from_json(const char *json);
+SmcHandle smc_conflict_subject_from_json(const char *json);
 
 /**
  * Serialize a `ConflictSubject` to a JSON string. Returns null on failure.
@@ -1262,14 +1272,14 @@ SMCAlefHandle smc_conflict_subject_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_subject_to_json(SMCAlefHandle handle);
+char *smc_conflict_subject_to_json(SmcHandle handle);
 
 /**
  * Free a `ConflictSubject` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_conflict_subject_free(SMCAlefHandle handle);
+void smc_conflict_subject_free(SmcHandle handle);
 
 /**
  * Get the `structural_path` field from a `ConflictSubject`.
@@ -1278,7 +1288,7 @@ void smc_conflict_subject_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_subject_structural_path(SMCAlefHandle handle);
+char *smc_conflict_subject_structural_path(SmcHandle handle);
 
 /**
  * Get the `owner_ref` field from a `ConflictSubject`.
@@ -1287,7 +1297,7 @@ char *smc_conflict_subject_structural_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_subject_owner_ref(SMCAlefHandle handle);
+char *smc_conflict_subject_owner_ref(SmcHandle handle);
 
 /**
  * Get the `node_ref` field from a `ConflictSubject`.
@@ -1296,7 +1306,7 @@ char *smc_conflict_subject_owner_ref(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_subject_node_ref(SMCAlefHandle handle);
+char *smc_conflict_subject_node_ref(SmcHandle handle);
 
 /**
  * Get the `archive_entry` field from a `ConflictSubject`.
@@ -1305,7 +1315,7 @@ char *smc_conflict_subject_node_ref(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_subject_archive_entry(SMCAlefHandle handle);
+char *smc_conflict_subject_archive_entry(SmcHandle handle);
 
 /**
  * Get the `binary_region` field from a `ConflictSubject`.
@@ -1314,14 +1324,14 @@ char *smc_conflict_subject_archive_entry(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_conflict_subject_binary_region(SMCAlefHandle handle);
+SmcHandle smc_conflict_subject_binary_region(SmcHandle handle);
 
 /**
  * Get the `whole_document` field from a `ConflictSubject`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_conflict_subject_whole_document(SMCAlefHandle handle);
+int32_t smc_conflict_subject_whole_document(SmcHandle handle);
 
 /**
  * Report whether the `whole_document` field on a `ConflictSubject` is `Some`.
@@ -1334,7 +1344,7 @@ int32_t smc_conflict_subject_whole_document(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_conflict_subject_has_whole_document(SMCAlefHandle handle);
+int32_t smc_conflict_subject_has_whole_document(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ConflictSubject`.
@@ -1343,7 +1353,7 @@ int32_t smc_conflict_subject_has_whole_document(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_conflict_subject_extra(SMCAlefHandle handle);
+char *smc_conflict_subject_extra(SmcHandle handle);
 
 /**
  * Create a `CoreError` from a JSON string. Returns null on failure.
@@ -1351,7 +1361,7 @@ char *smc_conflict_subject_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_core_error_free`.
  */
-SMCAlefHandle smc_core_error_from_json(const char *json);
+SmcHandle smc_core_error_from_json(const char *json);
 
 /**
  * Serialize a `CoreError` to a JSON string. Returns null on failure.
@@ -1359,14 +1369,14 @@ SMCAlefHandle smc_core_error_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_core_error_to_json(SMCAlefHandle handle);
+char *smc_core_error_to_json(SmcHandle handle);
 
 /**
  * Free a `CoreError` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_core_error_free(SMCAlefHandle handle);
+void smc_core_error_free(SmcHandle handle);
 
 /**
  * Get the `code` field from a `CoreError`.
@@ -1375,7 +1385,7 @@ void smc_core_error_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_core_error_code(SMCAlefHandle handle);
+char *smc_core_error_code(SmcHandle handle);
 
 /**
  * Get the `message` field from a `CoreError`.
@@ -1384,7 +1394,7 @@ char *smc_core_error_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_core_error_message(SMCAlefHandle handle);
+char *smc_core_error_message(SmcHandle handle);
 
 /**
  * Create a `CoreParseResult` from a JSON string. Returns null on failure.
@@ -1392,7 +1402,7 @@ char *smc_core_error_message(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_core_parse_result_free`.
  */
-SMCAlefHandle smc_core_parse_result_from_json(const char *json);
+SmcHandle smc_core_parse_result_from_json(const char *json);
 
 /**
  * Serialize a `CoreParseResult` to a JSON string. Returns null on failure.
@@ -1400,14 +1410,14 @@ SMCAlefHandle smc_core_parse_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_core_parse_result_to_json(SMCAlefHandle handle);
+char *smc_core_parse_result_to_json(SmcHandle handle);
 
 /**
  * Free a `CoreParseResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_core_parse_result_free(SMCAlefHandle handle);
+void smc_core_parse_result_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `CoreParseResult`.
@@ -1416,7 +1426,7 @@ void smc_core_parse_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_core_parse_result_schema(SMCAlefHandle handle);
+char *smc_core_parse_result_schema(SmcHandle handle);
 
 /**
  * Get the `selection` field from a `CoreParseResult`.
@@ -1425,7 +1435,7 @@ char *smc_core_parse_result_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_core_parse_result_selection(SMCAlefHandle handle);
+SmcHandle smc_core_parse_result_selection(SmcHandle handle);
 
 /**
  * Get the `backend` field from a `CoreParseResult`.
@@ -1434,7 +1444,7 @@ SMCAlefHandle smc_core_parse_result_selection(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_core_parse_result_backend(SMCAlefHandle handle);
+SmcHandle smc_core_parse_result_backend(SmcHandle handle);
 
 /**
  * Get the `parsed` field from a `CoreParseResult`.
@@ -1443,7 +1453,7 @@ SMCAlefHandle smc_core_parse_result_backend(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_core_parse_result_parsed(SMCAlefHandle handle);
+SmcHandle smc_core_parse_result_parsed(SmcHandle handle);
 
 /**
  * Create a `CrisprBatchOperationReport` from a JSON string. Returns null on failure.
@@ -1451,7 +1461,7 @@ SMCAlefHandle smc_core_parse_result_parsed(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_batch_operation_report_free`.
  */
-SMCAlefHandle smc_crispr_batch_operation_report_from_json(const char *json);
+SmcHandle smc_crispr_batch_operation_report_from_json(const char *json);
 
 /**
  * Serialize a `CrisprBatchOperationReport` to a JSON string. Returns null on failure.
@@ -1459,21 +1469,21 @@ SMCAlefHandle smc_crispr_batch_operation_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_batch_operation_report_to_json(SMCAlefHandle handle);
+char *smc_crispr_batch_operation_report_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprBatchOperationReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_batch_operation_report_free(SMCAlefHandle handle);
+void smc_crispr_batch_operation_report_free(SmcHandle handle);
 
 /**
  * Get the `operation_count` field from a `CrisprBatchOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_crispr_batch_operation_report_operation_count(SMCAlefHandle handle);
+uintptr_t smc_crispr_batch_operation_report_operation_count(SmcHandle handle);
 
 /**
  * Get the `operation_kinds` field from a `CrisprBatchOperationReport`.
@@ -1482,7 +1492,7 @@ uintptr_t smc_crispr_batch_operation_report_operation_count(SMCAlefHandle handle
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_batch_operation_report_operation_kinds(SMCAlefHandle handle);
+char *smc_crispr_batch_operation_report_operation_kinds(SmcHandle handle);
 
 /**
  * Get the `operation_profiles` field from a `CrisprBatchOperationReport`.
@@ -1491,14 +1501,14 @@ char *smc_crispr_batch_operation_report_operation_kinds(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_batch_operation_report_operation_profiles(SMCAlefHandle handle);
+char *smc_crispr_batch_operation_report_operation_profiles(SmcHandle handle);
 
 /**
  * Number of elements in the `operation_profiles` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_crispr_batch_operation_report_operation_profiles_len(SMCAlefHandle handle);
+uintptr_t smc_crispr_batch_operation_report_operation_profiles_len(SmcHandle handle);
 
 /**
  * Get one element of the `operation_profiles` list as an owned `CrisprOperationReport` handle.
@@ -1508,8 +1518,8 @@ uintptr_t smc_crispr_batch_operation_report_operation_profiles_len(SMCAlefHandle
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_crispr_batch_operation_report_operation_profiles_get(SMCAlefHandle handle,
-                                                                       uintptr_t index);
+SmcHandle smc_crispr_batch_operation_report_operation_profiles_get(SmcHandle handle,
+                                                                   uintptr_t index);
 
 /**
  * Create a `CrisprBoundaryImplementation` from a JSON string. Returns null on failure.
@@ -1517,7 +1527,7 @@ SMCAlefHandle smc_crispr_batch_operation_report_operation_profiles_get(SMCAlefHa
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_boundary_implementation_free`.
  */
-SMCAlefHandle smc_crispr_boundary_implementation_from_json(const char *json);
+SmcHandle smc_crispr_boundary_implementation_from_json(const char *json);
 
 /**
  * Serialize a `CrisprBoundaryImplementation` to a JSON string. Returns null on failure.
@@ -1525,14 +1535,14 @@ SMCAlefHandle smc_crispr_boundary_implementation_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_boundary_implementation_to_json(SMCAlefHandle handle);
+char *smc_crispr_boundary_implementation_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprBoundaryImplementation` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_boundary_implementation_free(SMCAlefHandle handle);
+void smc_crispr_boundary_implementation_free(SmcHandle handle);
 
 /**
  * Get the `language` field from a `CrisprBoundaryImplementation`.
@@ -1541,7 +1551,7 @@ void smc_crispr_boundary_implementation_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_implementation_language(SMCAlefHandle handle);
+char *smc_crispr_boundary_implementation_language(SmcHandle handle);
 
 /**
  * Get the `package_name` field from a `CrisprBoundaryImplementation`.
@@ -1550,7 +1560,7 @@ char *smc_crispr_boundary_implementation_language(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_implementation_package_name(SMCAlefHandle handle);
+char *smc_crispr_boundary_implementation_package_name(SmcHandle handle);
 
 /**
  * Get the `import_path` field from a `CrisprBoundaryImplementation`.
@@ -1559,7 +1569,7 @@ char *smc_crispr_boundary_implementation_package_name(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_implementation_import_path(SMCAlefHandle handle);
+char *smc_crispr_boundary_implementation_import_path(SmcHandle handle);
 
 /**
  * Get the `require_path` field from a `CrisprBoundaryImplementation`.
@@ -1568,7 +1578,7 @@ char *smc_crispr_boundary_implementation_import_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_implementation_require_path(SMCAlefHandle handle);
+char *smc_crispr_boundary_implementation_require_path(SmcHandle handle);
 
 /**
  * Get the `crate_name` field from a `CrisprBoundaryImplementation`.
@@ -1577,7 +1587,7 @@ char *smc_crispr_boundary_implementation_require_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_implementation_crate_name(SMCAlefHandle handle);
+char *smc_crispr_boundary_implementation_crate_name(SmcHandle handle);
 
 /**
  * Create a `CrisprBoundaryMetadata` from a JSON string. Returns null on failure.
@@ -1585,7 +1595,7 @@ char *smc_crispr_boundary_implementation_crate_name(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_boundary_metadata_free`.
  */
-SMCAlefHandle smc_crispr_boundary_metadata_from_json(const char *json);
+SmcHandle smc_crispr_boundary_metadata_from_json(const char *json);
 
 /**
  * Serialize a `CrisprBoundaryMetadata` to a JSON string. Returns null on failure.
@@ -1593,14 +1603,14 @@ SMCAlefHandle smc_crispr_boundary_metadata_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_boundary_metadata_to_json(SMCAlefHandle handle);
+char *smc_crispr_boundary_metadata_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprBoundaryMetadata` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_boundary_metadata_free(SMCAlefHandle handle);
+void smc_crispr_boundary_metadata_free(SmcHandle handle);
 
 /**
  * Get the `source` field from a `CrisprBoundaryMetadata`.
@@ -1609,7 +1619,7 @@ void smc_crispr_boundary_metadata_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_metadata_source(SMCAlefHandle handle);
+char *smc_crispr_boundary_metadata_source(SmcHandle handle);
 
 /**
  * Get the `decision` field from a `CrisprBoundaryMetadata`.
@@ -1618,7 +1628,7 @@ char *smc_crispr_boundary_metadata_source(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_metadata_decision(SMCAlefHandle handle);
+char *smc_crispr_boundary_metadata_decision(SmcHandle handle);
 
 /**
  * Create a `CrisprBoundaryRelationships` from a JSON string. Returns null on failure.
@@ -1626,7 +1636,7 @@ char *smc_crispr_boundary_metadata_decision(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_boundary_relationships_free`.
  */
-SMCAlefHandle smc_crispr_boundary_relationships_from_json(const char *json);
+SmcHandle smc_crispr_boundary_relationships_from_json(const char *json);
 
 /**
  * Serialize a `CrisprBoundaryRelationships` to a JSON string. Returns null on failure.
@@ -1634,14 +1644,14 @@ SMCAlefHandle smc_crispr_boundary_relationships_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_boundary_relationships_to_json(SMCAlefHandle handle);
+char *smc_crispr_boundary_relationships_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprBoundaryRelationships` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_boundary_relationships_free(SMCAlefHandle handle);
+void smc_crispr_boundary_relationships_free(SmcHandle handle);
 
 /**
  * Get the `ast_merge` field from a `CrisprBoundaryRelationships`.
@@ -1650,7 +1660,7 @@ void smc_crispr_boundary_relationships_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_relationships_ast_merge(SMCAlefHandle handle);
+char *smc_crispr_boundary_relationships_ast_merge(SmcHandle handle);
 
 /**
  * Get the `ast_crispr` field from a `CrisprBoundaryRelationships`.
@@ -1659,7 +1669,7 @@ char *smc_crispr_boundary_relationships_ast_merge(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_relationships_ast_crispr(SMCAlefHandle handle);
+char *smc_crispr_boundary_relationships_ast_crispr(SmcHandle handle);
 
 /**
  * Get the `provider_packages` field from a `CrisprBoundaryRelationships`.
@@ -1668,7 +1678,7 @@ char *smc_crispr_boundary_relationships_ast_crispr(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_relationships_provider_packages(SMCAlefHandle handle);
+char *smc_crispr_boundary_relationships_provider_packages(SmcHandle handle);
 
 /**
  * Get the `ast_template` field from a `CrisprBoundaryRelationships`.
@@ -1677,7 +1687,7 @@ char *smc_crispr_boundary_relationships_provider_packages(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_relationships_ast_template(SMCAlefHandle handle);
+char *smc_crispr_boundary_relationships_ast_template(SmcHandle handle);
 
 /**
  * Create a `CrisprBoundaryReport` from a JSON string. Returns null on failure.
@@ -1685,7 +1695,7 @@ char *smc_crispr_boundary_relationships_ast_template(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_boundary_report_free`.
  */
-SMCAlefHandle smc_crispr_boundary_report_from_json(const char *json);
+SmcHandle smc_crispr_boundary_report_from_json(const char *json);
 
 /**
  * Serialize a `CrisprBoundaryReport` to a JSON string. Returns null on failure.
@@ -1693,14 +1703,14 @@ SMCAlefHandle smc_crispr_boundary_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_boundary_report_to_json(SMCAlefHandle handle);
+char *smc_crispr_boundary_report_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprBoundaryReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_boundary_report_free(SMCAlefHandle handle);
+void smc_crispr_boundary_report_free(SmcHandle handle);
 
 /**
  * Get the `package` field from a `CrisprBoundaryReport`.
@@ -1709,7 +1719,7 @@ void smc_crispr_boundary_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_report_package(SMCAlefHandle handle);
+char *smc_crispr_boundary_report_package(SmcHandle handle);
 
 /**
  * Get the `layer` field from a `CrisprBoundaryReport`.
@@ -1718,7 +1728,7 @@ char *smc_crispr_boundary_report_package(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_report_layer(SMCAlefHandle handle);
+char *smc_crispr_boundary_report_layer(SmcHandle handle);
 
 /**
  * Get the `status` field from a `CrisprBoundaryReport`.
@@ -1727,7 +1737,7 @@ char *smc_crispr_boundary_report_layer(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_report_status(SMCAlefHandle handle);
+char *smc_crispr_boundary_report_status(SmcHandle handle);
 
 /**
  * Get the `base_contract_package` field from a `CrisprBoundaryReport`.
@@ -1736,7 +1746,7 @@ char *smc_crispr_boundary_report_status(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_report_base_contract_package(SMCAlefHandle handle);
+char *smc_crispr_boundary_report_base_contract_package(SmcHandle handle);
 
 /**
  * Get the `relationship` field from a `CrisprBoundaryReport`.
@@ -1745,7 +1755,7 @@ char *smc_crispr_boundary_report_base_contract_package(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_crispr_boundary_report_relationship(SMCAlefHandle handle);
+SmcHandle smc_crispr_boundary_report_relationship(SmcHandle handle);
 
 /**
  * Get the `implementations` field from a `CrisprBoundaryReport`.
@@ -1754,14 +1764,14 @@ SMCAlefHandle smc_crispr_boundary_report_relationship(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_report_implementations(SMCAlefHandle handle);
+char *smc_crispr_boundary_report_implementations(SmcHandle handle);
 
 /**
  * Number of elements in the `implementations` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_crispr_boundary_report_implementations_len(SMCAlefHandle handle);
+uintptr_t smc_crispr_boundary_report_implementations_len(SmcHandle handle);
 
 /**
  * Get one element of the `implementations` list as an owned `CrisprBoundaryImplementation` handle.
@@ -1771,7 +1781,7 @@ uintptr_t smc_crispr_boundary_report_implementations_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_crispr_boundary_report_implementations_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_crispr_boundary_report_implementations_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `initial_exports` field from a `CrisprBoundaryReport`.
@@ -1780,7 +1790,7 @@ SMCAlefHandle smc_crispr_boundary_report_implementations_get(SMCAlefHandle handl
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_report_initial_exports(SMCAlefHandle handle);
+char *smc_crispr_boundary_report_initial_exports(SmcHandle handle);
 
 /**
  * Get the `future_exports` field from a `CrisprBoundaryReport`.
@@ -1789,7 +1799,7 @@ char *smc_crispr_boundary_report_initial_exports(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_boundary_report_future_exports(SMCAlefHandle handle);
+char *smc_crispr_boundary_report_future_exports(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `CrisprBoundaryReport`.
@@ -1798,7 +1808,7 @@ char *smc_crispr_boundary_report_future_exports(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_crispr_boundary_report_metadata(SMCAlefHandle handle);
+SmcHandle smc_crispr_boundary_report_metadata(SmcHandle handle);
 
 /**
  * Create a `CrisprDestinationReport` from a JSON string. Returns null on failure.
@@ -1806,7 +1816,7 @@ SMCAlefHandle smc_crispr_boundary_report_metadata(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_destination_report_free`.
  */
-SMCAlefHandle smc_crispr_destination_report_from_json(const char *json);
+SmcHandle smc_crispr_destination_report_from_json(const char *json);
 
 /**
  * Serialize a `CrisprDestinationReport` to a JSON string. Returns null on failure.
@@ -1814,14 +1824,14 @@ SMCAlefHandle smc_crispr_destination_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_destination_report_to_json(SMCAlefHandle handle);
+char *smc_crispr_destination_report_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprDestinationReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_destination_report_free(SMCAlefHandle handle);
+void smc_crispr_destination_report_free(SmcHandle handle);
 
 /**
  * Get the `resolution_kind` field from a `CrisprDestinationReport`.
@@ -1830,7 +1840,7 @@ void smc_crispr_destination_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_report_resolution_kind(SMCAlefHandle handle);
+char *smc_crispr_destination_report_resolution_kind(SmcHandle handle);
 
 /**
  * Get the `resolution_family` field from a `CrisprDestinationReport`.
@@ -1839,14 +1849,14 @@ char *smc_crispr_destination_report_resolution_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_report_resolution_family(SMCAlefHandle handle);
+char *smc_crispr_destination_report_resolution_family(SmcHandle handle);
 
 /**
  * Get the `known_resolution_kind` field from a `CrisprDestinationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_destination_report_known_resolution_kind(SMCAlefHandle handle);
+int32_t smc_crispr_destination_report_known_resolution_kind(SmcHandle handle);
 
 /**
  * Get the `resolution_source` field from a `CrisprDestinationReport`.
@@ -1855,7 +1865,7 @@ int32_t smc_crispr_destination_report_known_resolution_kind(SMCAlefHandle handle
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_report_resolution_source(SMCAlefHandle handle);
+char *smc_crispr_destination_report_resolution_source(SmcHandle handle);
 
 /**
  * Get the `resolution_source_family` field from a `CrisprDestinationReport`.
@@ -1864,14 +1874,14 @@ char *smc_crispr_destination_report_resolution_source(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_report_resolution_source_family(SMCAlefHandle handle);
+char *smc_crispr_destination_report_resolution_source_family(SmcHandle handle);
 
 /**
  * Get the `known_resolution_source` field from a `CrisprDestinationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_destination_report_known_resolution_source(SMCAlefHandle handle);
+int32_t smc_crispr_destination_report_known_resolution_source(SmcHandle handle);
 
 /**
  * Get the `anchor_boundary` field from a `CrisprDestinationReport`.
@@ -1880,7 +1890,7 @@ int32_t smc_crispr_destination_report_known_resolution_source(SMCAlefHandle hand
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_report_anchor_boundary(SMCAlefHandle handle);
+char *smc_crispr_destination_report_anchor_boundary(SmcHandle handle);
 
 /**
  * Get the `anchor_boundary_family` field from a `CrisprDestinationReport`.
@@ -1889,35 +1899,35 @@ char *smc_crispr_destination_report_anchor_boundary(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_report_anchor_boundary_family(SMCAlefHandle handle);
+char *smc_crispr_destination_report_anchor_boundary_family(SmcHandle handle);
 
 /**
  * Get the `known_anchor_boundary` field from a `CrisprDestinationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_destination_report_known_anchor_boundary(SMCAlefHandle handle);
+int32_t smc_crispr_destination_report_known_anchor_boundary(SmcHandle handle);
 
 /**
  * Get the `used_if_missing` field from a `CrisprDestinationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_destination_report_used_if_missing(SMCAlefHandle handle);
+int32_t smc_crispr_destination_report_used_if_missing(SmcHandle handle);
 
 /**
  * Get the `append_fallback` field from a `CrisprDestinationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_destination_report_append_fallback(SMCAlefHandle handle);
+int32_t smc_crispr_destination_report_append_fallback(SmcHandle handle);
 
 /**
  * Get the `anchored` field from a `CrisprDestinationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_destination_report_anchored(SMCAlefHandle handle);
+int32_t smc_crispr_destination_report_anchored(SmcHandle handle);
 
 /**
  * Create a `CrisprDestinationRequest` from a JSON string. Returns null on failure.
@@ -1925,7 +1935,7 @@ int32_t smc_crispr_destination_report_anchored(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_destination_request_free`.
  */
-SMCAlefHandle smc_crispr_destination_request_from_json(const char *json);
+SmcHandle smc_crispr_destination_request_from_json(const char *json);
 
 /**
  * Serialize a `CrisprDestinationRequest` to a JSON string. Returns null on failure.
@@ -1933,14 +1943,14 @@ SMCAlefHandle smc_crispr_destination_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_destination_request_to_json(SMCAlefHandle handle);
+char *smc_crispr_destination_request_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprDestinationRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_destination_request_free(SMCAlefHandle handle);
+void smc_crispr_destination_request_free(SmcHandle handle);
 
 /**
  * Get the `resolution_kind` field from a `CrisprDestinationRequest`.
@@ -1949,7 +1959,7 @@ void smc_crispr_destination_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_request_resolution_kind(SMCAlefHandle handle);
+char *smc_crispr_destination_request_resolution_kind(SmcHandle handle);
 
 /**
  * Get the `resolution_source` field from a `CrisprDestinationRequest`.
@@ -1958,7 +1968,7 @@ char *smc_crispr_destination_request_resolution_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_request_resolution_source(SMCAlefHandle handle);
+char *smc_crispr_destination_request_resolution_source(SmcHandle handle);
 
 /**
  * Get the `anchor_boundary` field from a `CrisprDestinationRequest`.
@@ -1967,14 +1977,14 @@ char *smc_crispr_destination_request_resolution_source(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_destination_request_anchor_boundary(SMCAlefHandle handle);
+char *smc_crispr_destination_request_anchor_boundary(SmcHandle handle);
 
 /**
  * Get the `used_if_missing` field from a `CrisprDestinationRequest`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_destination_request_used_if_missing(SMCAlefHandle handle);
+int32_t smc_crispr_destination_request_used_if_missing(SmcHandle handle);
 
 /**
  * Create a `CrisprLimitConstraint` from a JSON string. Returns null on failure.
@@ -1982,7 +1992,7 @@ int32_t smc_crispr_destination_request_used_if_missing(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_limit_constraint_free`.
  */
-SMCAlefHandle smc_crispr_limit_constraint_from_json(const char *json);
+SmcHandle smc_crispr_limit_constraint_from_json(const char *json);
 
 /**
  * Serialize a `CrisprLimitConstraint` to a JSON string. Returns null on failure.
@@ -1990,14 +2000,14 @@ SMCAlefHandle smc_crispr_limit_constraint_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_limit_constraint_to_json(SMCAlefHandle handle);
+char *smc_crispr_limit_constraint_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprLimitConstraint` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_limit_constraint_free(SMCAlefHandle handle);
+void smc_crispr_limit_constraint_free(SmcHandle handle);
 
 /**
  * Get the `operator` field from a `CrisprLimitConstraint`.
@@ -2006,14 +2016,14 @@ void smc_crispr_limit_constraint_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_crispr_limit_constraint_operator(SMCAlefHandle handle);
+SmcHandle smc_crispr_limit_constraint_operator(SmcHandle handle);
 
 /**
  * Get the `value` field from a `CrisprLimitConstraint`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_crispr_limit_constraint_value(SMCAlefHandle handle);
+uintptr_t smc_crispr_limit_constraint_value(SmcHandle handle);
 
 /**
  * Create a `CrisprLimitReport` from a JSON string. Returns null on failure.
@@ -2021,7 +2031,7 @@ uintptr_t smc_crispr_limit_constraint_value(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_limit_report_free`.
  */
-SMCAlefHandle smc_crispr_limit_report_from_json(const char *json);
+SmcHandle smc_crispr_limit_report_from_json(const char *json);
 
 /**
  * Serialize a `CrisprLimitReport` to a JSON string. Returns null on failure.
@@ -2029,14 +2039,14 @@ SMCAlefHandle smc_crispr_limit_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_limit_report_to_json(SMCAlefHandle handle);
+char *smc_crispr_limit_report_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprLimitReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_limit_report_free(SMCAlefHandle handle);
+void smc_crispr_limit_report_free(SmcHandle handle);
 
 /**
  * Get the `description` field from a `CrisprLimitReport`.
@@ -2045,7 +2055,7 @@ void smc_crispr_limit_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_limit_report_description(SMCAlefHandle handle);
+char *smc_crispr_limit_report_description(SmcHandle handle);
 
 /**
  * Get the `counts` field from a `CrisprLimitReport`.
@@ -2054,7 +2064,7 @@ char *smc_crispr_limit_report_description(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_limit_report_counts(SMCAlefHandle handle);
+char *smc_crispr_limit_report_counts(SmcHandle handle);
 
 /**
  * Get the `allowed` field from a `CrisprLimitReport`.
@@ -2063,7 +2073,7 @@ char *smc_crispr_limit_report_counts(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_limit_report_allowed(SMCAlefHandle handle);
+char *smc_crispr_limit_report_allowed(SmcHandle handle);
 
 /**
  * Create a `CrisprLimitRequest` from a JSON string. Returns null on failure.
@@ -2071,7 +2081,7 @@ char *smc_crispr_limit_report_allowed(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_limit_request_free`.
  */
-SMCAlefHandle smc_crispr_limit_request_from_json(const char *json);
+SmcHandle smc_crispr_limit_request_from_json(const char *json);
 
 /**
  * Serialize a `CrisprLimitRequest` to a JSON string. Returns null on failure.
@@ -2079,14 +2089,14 @@ SMCAlefHandle smc_crispr_limit_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_limit_request_to_json(SMCAlefHandle handle);
+char *smc_crispr_limit_request_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprLimitRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_limit_request_free(SMCAlefHandle handle);
+void smc_crispr_limit_request_free(SmcHandle handle);
 
 /**
  * Get the `constraints` field from a `CrisprLimitRequest`.
@@ -2095,14 +2105,14 @@ void smc_crispr_limit_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_limit_request_constraints(SMCAlefHandle handle);
+char *smc_crispr_limit_request_constraints(SmcHandle handle);
 
 /**
  * Number of elements in the `constraints` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_crispr_limit_request_constraints_len(SMCAlefHandle handle);
+uintptr_t smc_crispr_limit_request_constraints_len(SmcHandle handle);
 
 /**
  * Get one element of the `constraints` list as an owned `CrisprLimitConstraint` handle.
@@ -2112,7 +2122,7 @@ uintptr_t smc_crispr_limit_request_constraints_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_crispr_limit_request_constraints_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_crispr_limit_request_constraints_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `counts` field from a `CrisprLimitRequest`.
@@ -2121,7 +2131,7 @@ SMCAlefHandle smc_crispr_limit_request_constraints_get(SMCAlefHandle handle, uin
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_limit_request_counts(SMCAlefHandle handle);
+char *smc_crispr_limit_request_counts(SmcHandle handle);
 
 /**
  * Create a `CrisprMatchReport` from a JSON string. Returns null on failure.
@@ -2129,7 +2139,7 @@ char *smc_crispr_limit_request_counts(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_match_report_free`.
  */
-SMCAlefHandle smc_crispr_match_report_from_json(const char *json);
+SmcHandle smc_crispr_match_report_from_json(const char *json);
 
 /**
  * Serialize a `CrisprMatchReport` to a JSON string. Returns null on failure.
@@ -2137,14 +2147,14 @@ SMCAlefHandle smc_crispr_match_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_match_report_to_json(SMCAlefHandle handle);
+char *smc_crispr_match_report_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprMatchReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_match_report_free(SMCAlefHandle handle);
+void smc_crispr_match_report_free(SmcHandle handle);
 
 /**
  * Get the `start_boundary` field from a `CrisprMatchReport`.
@@ -2153,7 +2163,7 @@ void smc_crispr_match_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_report_start_boundary(SMCAlefHandle handle);
+char *smc_crispr_match_report_start_boundary(SmcHandle handle);
 
 /**
  * Get the `start_boundary_family` field from a `CrisprMatchReport`.
@@ -2162,14 +2172,14 @@ char *smc_crispr_match_report_start_boundary(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_report_start_boundary_family(SMCAlefHandle handle);
+char *smc_crispr_match_report_start_boundary_family(SmcHandle handle);
 
 /**
  * Get the `known_start_boundary` field from a `CrisprMatchReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_match_report_known_start_boundary(SMCAlefHandle handle);
+int32_t smc_crispr_match_report_known_start_boundary(SmcHandle handle);
 
 /**
  * Get the `end_boundary` field from a `CrisprMatchReport`.
@@ -2178,7 +2188,7 @@ int32_t smc_crispr_match_report_known_start_boundary(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_report_end_boundary(SMCAlefHandle handle);
+char *smc_crispr_match_report_end_boundary(SmcHandle handle);
 
 /**
  * Get the `end_boundary_family` field from a `CrisprMatchReport`.
@@ -2187,14 +2197,14 @@ char *smc_crispr_match_report_end_boundary(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_report_end_boundary_family(SMCAlefHandle handle);
+char *smc_crispr_match_report_end_boundary_family(SmcHandle handle);
 
 /**
  * Get the `known_end_boundary` field from a `CrisprMatchReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_match_report_known_end_boundary(SMCAlefHandle handle);
+int32_t smc_crispr_match_report_known_end_boundary(SmcHandle handle);
 
 /**
  * Get the `payload_kind` field from a `CrisprMatchReport`.
@@ -2203,7 +2213,7 @@ int32_t smc_crispr_match_report_known_end_boundary(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_report_payload_kind(SMCAlefHandle handle);
+char *smc_crispr_match_report_payload_kind(SmcHandle handle);
 
 /**
  * Get the `payload_family` field from a `CrisprMatchReport`.
@@ -2212,28 +2222,28 @@ char *smc_crispr_match_report_payload_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_report_payload_family(SMCAlefHandle handle);
+char *smc_crispr_match_report_payload_family(SmcHandle handle);
 
 /**
  * Get the `known_payload_kind` field from a `CrisprMatchReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_match_report_known_payload_kind(SMCAlefHandle handle);
+int32_t smc_crispr_match_report_known_payload_kind(SmcHandle handle);
 
 /**
  * Get the `comment_anchored` field from a `CrisprMatchReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_match_report_comment_anchored(SMCAlefHandle handle);
+int32_t smc_crispr_match_report_comment_anchored(SmcHandle handle);
 
 /**
  * Get the `trailing_gap_extended` field from a `CrisprMatchReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_match_report_trailing_gap_extended(SMCAlefHandle handle);
+int32_t smc_crispr_match_report_trailing_gap_extended(SmcHandle handle);
 
 /**
  * Create a `CrisprMatchRequest` from a JSON string. Returns null on failure.
@@ -2241,7 +2251,7 @@ int32_t smc_crispr_match_report_trailing_gap_extended(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_match_request_free`.
  */
-SMCAlefHandle smc_crispr_match_request_from_json(const char *json);
+SmcHandle smc_crispr_match_request_from_json(const char *json);
 
 /**
  * Serialize a `CrisprMatchRequest` to a JSON string. Returns null on failure.
@@ -2249,14 +2259,14 @@ SMCAlefHandle smc_crispr_match_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_match_request_to_json(SMCAlefHandle handle);
+char *smc_crispr_match_request_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprMatchRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_match_request_free(SMCAlefHandle handle);
+void smc_crispr_match_request_free(SmcHandle handle);
 
 /**
  * Get the `start_boundary` field from a `CrisprMatchRequest`.
@@ -2265,7 +2275,7 @@ void smc_crispr_match_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_request_start_boundary(SMCAlefHandle handle);
+char *smc_crispr_match_request_start_boundary(SmcHandle handle);
 
 /**
  * Get the `end_boundary` field from a `CrisprMatchRequest`.
@@ -2274,7 +2284,7 @@ char *smc_crispr_match_request_start_boundary(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_request_end_boundary(SMCAlefHandle handle);
+char *smc_crispr_match_request_end_boundary(SmcHandle handle);
 
 /**
  * Get the `payload_kind` field from a `CrisprMatchRequest`.
@@ -2283,7 +2293,7 @@ char *smc_crispr_match_request_end_boundary(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_match_request_payload_kind(SMCAlefHandle handle);
+char *smc_crispr_match_request_payload_kind(SmcHandle handle);
 
 /**
  * Create a `CrisprOperationReport` from a JSON string. Returns null on failure.
@@ -2291,7 +2301,7 @@ char *smc_crispr_match_request_payload_kind(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_operation_report_free`.
  */
-SMCAlefHandle smc_crispr_operation_report_from_json(const char *json);
+SmcHandle smc_crispr_operation_report_from_json(const char *json);
 
 /**
  * Serialize a `CrisprOperationReport` to a JSON string. Returns null on failure.
@@ -2299,14 +2309,14 @@ SMCAlefHandle smc_crispr_operation_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_operation_report_to_json(SMCAlefHandle handle);
+char *smc_crispr_operation_report_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprOperationReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_operation_report_free(SMCAlefHandle handle);
+void smc_crispr_operation_report_free(SmcHandle handle);
 
 /**
  * Get the `operation_kind` field from a `CrisprOperationReport`.
@@ -2315,7 +2325,7 @@ void smc_crispr_operation_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_report_operation_kind(SMCAlefHandle handle);
+char *smc_crispr_operation_report_operation_kind(SmcHandle handle);
 
 /**
  * Get the `operation_family` field from a `CrisprOperationReport`.
@@ -2324,14 +2334,14 @@ char *smc_crispr_operation_report_operation_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_report_operation_family(SMCAlefHandle handle);
+char *smc_crispr_operation_report_operation_family(SmcHandle handle);
 
 /**
  * Get the `known_operation_kind` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_known_operation_kind(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_known_operation_kind(SmcHandle handle);
 
 /**
  * Get the `source_requirement` field from a `CrisprOperationReport`.
@@ -2340,14 +2350,14 @@ int32_t smc_crispr_operation_report_known_operation_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_report_source_requirement(SMCAlefHandle handle);
+char *smc_crispr_operation_report_source_requirement(SmcHandle handle);
 
 /**
  * Get the `known_source_requirement` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_known_source_requirement(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_known_source_requirement(SmcHandle handle);
 
 /**
  * Get the `destination_requirement` field from a `CrisprOperationReport`.
@@ -2356,14 +2366,14 @@ int32_t smc_crispr_operation_report_known_source_requirement(SMCAlefHandle handl
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_report_destination_requirement(SMCAlefHandle handle);
+char *smc_crispr_operation_report_destination_requirement(SmcHandle handle);
 
 /**
  * Get the `known_destination_requirement` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_known_destination_requirement(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_known_destination_requirement(SmcHandle handle);
 
 /**
  * Get the `replacement_source` field from a `CrisprOperationReport`.
@@ -2372,70 +2382,70 @@ int32_t smc_crispr_operation_report_known_destination_requirement(SMCAlefHandle 
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_report_replacement_source(SMCAlefHandle handle);
+char *smc_crispr_operation_report_replacement_source(SmcHandle handle);
 
 /**
  * Get the `known_replacement_source` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_known_replacement_source(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_known_replacement_source(SmcHandle handle);
 
 /**
  * Get the `captures_source_text` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_captures_source_text(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_captures_source_text(SmcHandle handle);
 
 /**
  * Get the `supports_if_missing` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_supports_if_missing(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_supports_if_missing(SmcHandle handle);
 
 /**
  * Get the `selects_source` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_selects_source(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_selects_source(SmcHandle handle);
 
 /**
  * Get the `requires_source` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_requires_source(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_requires_source(SmcHandle handle);
 
 /**
  * Get the `supports_destination` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_supports_destination(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_supports_destination(SmcHandle handle);
 
 /**
  * Get the `requires_destination` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_requires_destination(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_requires_destination(SmcHandle handle);
 
 /**
  * Get the `explicit_replacement` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_explicit_replacement(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_explicit_replacement(SmcHandle handle);
 
 /**
  * Get the `may_reuse_captured_text` field from a `CrisprOperationReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_report_may_reuse_captured_text(SMCAlefHandle handle);
+int32_t smc_crispr_operation_report_may_reuse_captured_text(SmcHandle handle);
 
 /**
  * Create a `CrisprOperationRequest` from a JSON string. Returns null on failure.
@@ -2443,7 +2453,7 @@ int32_t smc_crispr_operation_report_may_reuse_captured_text(SMCAlefHandle handle
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_operation_request_free`.
  */
-SMCAlefHandle smc_crispr_operation_request_from_json(const char *json);
+SmcHandle smc_crispr_operation_request_from_json(const char *json);
 
 /**
  * Serialize a `CrisprOperationRequest` to a JSON string. Returns null on failure.
@@ -2451,14 +2461,14 @@ SMCAlefHandle smc_crispr_operation_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_operation_request_to_json(SMCAlefHandle handle);
+char *smc_crispr_operation_request_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprOperationRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_operation_request_free(SMCAlefHandle handle);
+void smc_crispr_operation_request_free(SmcHandle handle);
 
 /**
  * Get the `operation_kind` field from a `CrisprOperationRequest`.
@@ -2467,7 +2477,7 @@ void smc_crispr_operation_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_request_operation_kind(SMCAlefHandle handle);
+char *smc_crispr_operation_request_operation_kind(SmcHandle handle);
 
 /**
  * Get the `source_requirement` field from a `CrisprOperationRequest`.
@@ -2476,7 +2486,7 @@ char *smc_crispr_operation_request_operation_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_request_source_requirement(SMCAlefHandle handle);
+char *smc_crispr_operation_request_source_requirement(SmcHandle handle);
 
 /**
  * Get the `destination_requirement` field from a `CrisprOperationRequest`.
@@ -2485,7 +2495,7 @@ char *smc_crispr_operation_request_source_requirement(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_request_destination_requirement(SMCAlefHandle handle);
+char *smc_crispr_operation_request_destination_requirement(SmcHandle handle);
 
 /**
  * Get the `replacement_source` field from a `CrisprOperationRequest`.
@@ -2494,21 +2504,21 @@ char *smc_crispr_operation_request_destination_requirement(SMCAlefHandle handle)
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_operation_request_replacement_source(SMCAlefHandle handle);
+char *smc_crispr_operation_request_replacement_source(SmcHandle handle);
 
 /**
  * Get the `captures_source_text` field from a `CrisprOperationRequest`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_request_captures_source_text(SMCAlefHandle handle);
+int32_t smc_crispr_operation_request_captures_source_text(SmcHandle handle);
 
 /**
  * Get the `supports_if_missing` field from a `CrisprOperationRequest`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_operation_request_supports_if_missing(SMCAlefHandle handle);
+int32_t smc_crispr_operation_request_supports_if_missing(SmcHandle handle);
 
 /**
  * Create a `CrisprSelectionReport` from a JSON string. Returns null on failure.
@@ -2516,7 +2526,7 @@ int32_t smc_crispr_operation_request_supports_if_missing(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_selection_report_free`.
  */
-SMCAlefHandle smc_crispr_selection_report_from_json(const char *json);
+SmcHandle smc_crispr_selection_report_from_json(const char *json);
 
 /**
  * Serialize a `CrisprSelectionReport` to a JSON string. Returns null on failure.
@@ -2524,14 +2534,14 @@ SMCAlefHandle smc_crispr_selection_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_selection_report_to_json(SMCAlefHandle handle);
+char *smc_crispr_selection_report_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprSelectionReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_selection_report_free(SMCAlefHandle handle);
+void smc_crispr_selection_report_free(SmcHandle handle);
 
 /**
  * Get the `owner_scope` field from a `CrisprSelectionReport`.
@@ -2540,7 +2550,7 @@ void smc_crispr_selection_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_owner_scope(SMCAlefHandle handle);
+char *smc_crispr_selection_report_owner_scope(SmcHandle handle);
 
 /**
  * Get the `owner_selector` field from a `CrisprSelectionReport`.
@@ -2549,7 +2559,7 @@ char *smc_crispr_selection_report_owner_scope(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_owner_selector(SMCAlefHandle handle);
+char *smc_crispr_selection_report_owner_selector(SmcHandle handle);
 
 /**
  * Get the `owner_selector_family` field from a `CrisprSelectionReport`.
@@ -2558,14 +2568,14 @@ char *smc_crispr_selection_report_owner_selector(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_owner_selector_family(SMCAlefHandle handle);
+char *smc_crispr_selection_report_owner_selector_family(SmcHandle handle);
 
 /**
  * Get the `known_owner_selector` field from a `CrisprSelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_selection_report_known_owner_selector(SMCAlefHandle handle);
+int32_t smc_crispr_selection_report_known_owner_selector(SmcHandle handle);
 
 /**
  * Get the `selector_kind` field from a `CrisprSelectionReport`.
@@ -2574,7 +2584,7 @@ int32_t smc_crispr_selection_report_known_owner_selector(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_selector_kind(SMCAlefHandle handle);
+char *smc_crispr_selection_report_selector_kind(SmcHandle handle);
 
 /**
  * Get the `selector_kind_family` field from a `CrisprSelectionReport`.
@@ -2583,14 +2593,14 @@ char *smc_crispr_selection_report_selector_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_selector_kind_family(SMCAlefHandle handle);
+char *smc_crispr_selection_report_selector_kind_family(SmcHandle handle);
 
 /**
  * Get the `known_selector_kind` field from a `CrisprSelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_selection_report_known_selector_kind(SMCAlefHandle handle);
+int32_t smc_crispr_selection_report_known_selector_kind(SmcHandle handle);
 
 /**
  * Get the `selection_intent` field from a `CrisprSelectionReport`.
@@ -2599,7 +2609,7 @@ int32_t smc_crispr_selection_report_known_selector_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_selection_intent(SMCAlefHandle handle);
+char *smc_crispr_selection_report_selection_intent(SmcHandle handle);
 
 /**
  * Get the `selection_intent_family` field from a `CrisprSelectionReport`.
@@ -2608,14 +2618,14 @@ char *smc_crispr_selection_report_selection_intent(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_selection_intent_family(SMCAlefHandle handle);
+char *smc_crispr_selection_report_selection_intent_family(SmcHandle handle);
 
 /**
  * Get the `known_selection_intent` field from a `CrisprSelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_selection_report_known_selection_intent(SMCAlefHandle handle);
+int32_t smc_crispr_selection_report_known_selection_intent(SmcHandle handle);
 
 /**
  * Get the `comment_region` field from a `CrisprSelectionReport`.
@@ -2624,7 +2634,7 @@ int32_t smc_crispr_selection_report_known_selection_intent(SMCAlefHandle handle)
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_comment_region(SMCAlefHandle handle);
+char *smc_crispr_selection_report_comment_region(SmcHandle handle);
 
 /**
  * Get the `comment_region_family` field from a `CrisprSelectionReport`.
@@ -2633,28 +2643,28 @@ char *smc_crispr_selection_report_comment_region(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_report_comment_region_family(SMCAlefHandle handle);
+char *smc_crispr_selection_report_comment_region_family(SmcHandle handle);
 
 /**
  * Get the `known_comment_region` field from a `CrisprSelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_selection_report_known_comment_region(SMCAlefHandle handle);
+int32_t smc_crispr_selection_report_known_comment_region(SmcHandle handle);
 
 /**
  * Get the `comment_anchored` field from a `CrisprSelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_selection_report_comment_anchored(SMCAlefHandle handle);
+int32_t smc_crispr_selection_report_comment_anchored(SmcHandle handle);
 
 /**
  * Get the `include_trailing_gap` field from a `CrisprSelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_selection_report_include_trailing_gap(SMCAlefHandle handle);
+int32_t smc_crispr_selection_report_include_trailing_gap(SmcHandle handle);
 
 /**
  * Create a `CrisprSelectionRequest` from a JSON string. Returns null on failure.
@@ -2662,7 +2672,7 @@ int32_t smc_crispr_selection_report_include_trailing_gap(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_crispr_selection_request_free`.
  */
-SMCAlefHandle smc_crispr_selection_request_from_json(const char *json);
+SmcHandle smc_crispr_selection_request_from_json(const char *json);
 
 /**
  * Serialize a `CrisprSelectionRequest` to a JSON string. Returns null on failure.
@@ -2670,14 +2680,14 @@ SMCAlefHandle smc_crispr_selection_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_selection_request_to_json(SMCAlefHandle handle);
+char *smc_crispr_selection_request_to_json(SmcHandle handle);
 
 /**
  * Free a `CrisprSelectionRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_selection_request_free(SMCAlefHandle handle);
+void smc_crispr_selection_request_free(SmcHandle handle);
 
 /**
  * Get the `owner_scope` field from a `CrisprSelectionRequest`.
@@ -2686,7 +2696,7 @@ void smc_crispr_selection_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_request_owner_scope(SMCAlefHandle handle);
+char *smc_crispr_selection_request_owner_scope(SmcHandle handle);
 
 /**
  * Get the `owner_selector` field from a `CrisprSelectionRequest`.
@@ -2695,7 +2705,7 @@ char *smc_crispr_selection_request_owner_scope(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_request_owner_selector(SMCAlefHandle handle);
+char *smc_crispr_selection_request_owner_selector(SmcHandle handle);
 
 /**
  * Get the `selector_kind` field from a `CrisprSelectionRequest`.
@@ -2704,7 +2714,7 @@ char *smc_crispr_selection_request_owner_selector(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_request_selector_kind(SMCAlefHandle handle);
+char *smc_crispr_selection_request_selector_kind(SmcHandle handle);
 
 /**
  * Get the `selection_intent` field from a `CrisprSelectionRequest`.
@@ -2713,7 +2723,7 @@ char *smc_crispr_selection_request_selector_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_request_selection_intent(SMCAlefHandle handle);
+char *smc_crispr_selection_request_selection_intent(SmcHandle handle);
 
 /**
  * Get the `comment_region` field from a `CrisprSelectionRequest`.
@@ -2722,14 +2732,14 @@ char *smc_crispr_selection_request_selection_intent(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_crispr_selection_request_comment_region(SMCAlefHandle handle);
+char *smc_crispr_selection_request_comment_region(SmcHandle handle);
 
 /**
  * Get the `include_trailing_gap` field from a `CrisprSelectionRequest`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_crispr_selection_request_include_trailing_gap(SMCAlefHandle handle);
+int32_t smc_crispr_selection_request_include_trailing_gap(SmcHandle handle);
 
 /**
  * Create a `Diagnostic` from a JSON string. Returns null on failure.
@@ -2737,7 +2747,7 @@ int32_t smc_crispr_selection_request_include_trailing_gap(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_diagnostic_free`.
  */
-SMCAlefHandle smc_diagnostic_from_json(const char *json);
+SmcHandle smc_diagnostic_from_json(const char *json);
 
 /**
  * Serialize a `Diagnostic` to a JSON string. Returns null on failure.
@@ -2745,14 +2755,14 @@ SMCAlefHandle smc_diagnostic_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_to_json(SMCAlefHandle handle);
+char *smc_diagnostic_to_json(SmcHandle handle);
 
 /**
  * Free a `Diagnostic` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diagnostic_free(SMCAlefHandle handle);
+void smc_diagnostic_free(SmcHandle handle);
 
 /**
  * Get the `severity` field from a `Diagnostic`.
@@ -2761,7 +2771,7 @@ void smc_diagnostic_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_diagnostic_severity(SMCAlefHandle handle);
+SmcHandle smc_diagnostic_severity(SmcHandle handle);
 
 /**
  * Get the `category` field from a `Diagnostic`.
@@ -2770,7 +2780,7 @@ SMCAlefHandle smc_diagnostic_severity(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_diagnostic_category(SMCAlefHandle handle);
+SmcHandle smc_diagnostic_category(SmcHandle handle);
 
 /**
  * Get the `message` field from a `Diagnostic`.
@@ -2779,7 +2789,7 @@ SMCAlefHandle smc_diagnostic_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_message(SMCAlefHandle handle);
+char *smc_diagnostic_message(SmcHandle handle);
 
 /**
  * Get the `path` field from a `Diagnostic`.
@@ -2788,7 +2798,7 @@ char *smc_diagnostic_message(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_path(SMCAlefHandle handle);
+char *smc_diagnostic_path(SmcHandle handle);
 
 /**
  * Get the `review` field from a `Diagnostic`.
@@ -2797,7 +2807,7 @@ char *smc_diagnostic_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_diagnostic_review(SMCAlefHandle handle);
+SmcHandle smc_diagnostic_review(SmcHandle handle);
 
 /**
  * Create a `DiagnosticOrigin` from a JSON string. Returns null on failure.
@@ -2805,7 +2815,7 @@ SMCAlefHandle smc_diagnostic_review(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_diagnostic_origin_free`.
  */
-SMCAlefHandle smc_diagnostic_origin_from_json(const char *json);
+SmcHandle smc_diagnostic_origin_from_json(const char *json);
 
 /**
  * Serialize a `DiagnosticOrigin` to a JSON string. Returns null on failure.
@@ -2813,14 +2823,14 @@ SMCAlefHandle smc_diagnostic_origin_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_origin_to_json(SMCAlefHandle handle);
+char *smc_diagnostic_origin_to_json(SmcHandle handle);
 
 /**
  * Free a `DiagnosticOrigin` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diagnostic_origin_free(SMCAlefHandle handle);
+void smc_diagnostic_origin_free(SmcHandle handle);
 
 /**
  * Get the `layer` field from a `DiagnosticOrigin`.
@@ -2829,7 +2839,7 @@ void smc_diagnostic_origin_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_diagnostic_origin_layer(SMCAlefHandle handle);
+SmcHandle smc_diagnostic_origin_layer(SmcHandle handle);
 
 /**
  * Get the `provider_id` field from a `DiagnosticOrigin`.
@@ -2838,7 +2848,7 @@ SMCAlefHandle smc_diagnostic_origin_layer(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_origin_provider_id(SMCAlefHandle handle);
+char *smc_diagnostic_origin_provider_id(SmcHandle handle);
 
 /**
  * Get the `backend_id` field from a `DiagnosticOrigin`.
@@ -2847,7 +2857,7 @@ char *smc_diagnostic_origin_provider_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_origin_backend_id(SMCAlefHandle handle);
+char *smc_diagnostic_origin_backend_id(SmcHandle handle);
 
 /**
  * Get the `package` field from a `DiagnosticOrigin`.
@@ -2856,7 +2866,7 @@ char *smc_diagnostic_origin_backend_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_origin_package(SMCAlefHandle handle);
+char *smc_diagnostic_origin_package(SmcHandle handle);
 
 /**
  * Get the `package_version` field from a `DiagnosticOrigin`.
@@ -2865,7 +2875,7 @@ char *smc_diagnostic_origin_package(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_origin_package_version(SMCAlefHandle handle);
+char *smc_diagnostic_origin_package_version(SmcHandle handle);
 
 /**
  * Get the `native_code` field from a `DiagnosticOrigin`.
@@ -2874,7 +2884,7 @@ char *smc_diagnostic_origin_package_version(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_origin_native_code(SMCAlefHandle handle);
+char *smc_diagnostic_origin_native_code(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `DiagnosticOrigin`.
@@ -2883,7 +2893,7 @@ char *smc_diagnostic_origin_native_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_origin_extra(SMCAlefHandle handle);
+char *smc_diagnostic_origin_extra(SmcHandle handle);
 
 /**
  * Create a `DiagnosticSourceRef` from a JSON string. Returns null on failure.
@@ -2891,7 +2901,7 @@ char *smc_diagnostic_origin_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_diagnostic_source_ref_free`.
  */
-SMCAlefHandle smc_diagnostic_source_ref_from_json(const char *json);
+SmcHandle smc_diagnostic_source_ref_from_json(const char *json);
 
 /**
  * Serialize a `DiagnosticSourceRef` to a JSON string. Returns null on failure.
@@ -2899,14 +2909,14 @@ SMCAlefHandle smc_diagnostic_source_ref_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_source_ref_to_json(SMCAlefHandle handle);
+char *smc_diagnostic_source_ref_to_json(SmcHandle handle);
 
 /**
  * Free a `DiagnosticSourceRef` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diagnostic_source_ref_free(SMCAlefHandle handle);
+void smc_diagnostic_source_ref_free(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `DiagnosticSourceRef`.
@@ -2915,7 +2925,7 @@ void smc_diagnostic_source_ref_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_source_ref_source_id(SMCAlefHandle handle);
+char *smc_diagnostic_source_ref_source_id(SmcHandle handle);
 
 /**
  * Get the `role` field from a `DiagnosticSourceRef`.
@@ -2924,7 +2934,7 @@ char *smc_diagnostic_source_ref_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_diagnostic_source_ref_role(SMCAlefHandle handle);
+SmcHandle smc_diagnostic_source_ref_role(SmcHandle handle);
 
 /**
  * Get the `span` field from a `DiagnosticSourceRef`.
@@ -2933,7 +2943,7 @@ SMCAlefHandle smc_diagnostic_source_ref_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_diagnostic_source_ref_span(SMCAlefHandle handle);
+SmcHandle smc_diagnostic_source_ref_span(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `DiagnosticSourceRef`.
@@ -2942,7 +2952,7 @@ SMCAlefHandle smc_diagnostic_source_ref_span(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_source_ref_extra(SMCAlefHandle handle);
+char *smc_diagnostic_source_ref_extra(SmcHandle handle);
 
 /**
  * Create a `DiagnosticSubjectRef` from a JSON string. Returns null on failure.
@@ -2950,7 +2960,7 @@ char *smc_diagnostic_source_ref_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_diagnostic_subject_ref_free`.
  */
-SMCAlefHandle smc_diagnostic_subject_ref_from_json(const char *json);
+SmcHandle smc_diagnostic_subject_ref_from_json(const char *json);
 
 /**
  * Serialize a `DiagnosticSubjectRef` to a JSON string. Returns null on failure.
@@ -2958,14 +2968,14 @@ SMCAlefHandle smc_diagnostic_subject_ref_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_subject_ref_to_json(SMCAlefHandle handle);
+char *smc_diagnostic_subject_ref_to_json(SmcHandle handle);
 
 /**
  * Free a `DiagnosticSubjectRef` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diagnostic_subject_ref_free(SMCAlefHandle handle);
+void smc_diagnostic_subject_ref_free(SmcHandle handle);
 
 /**
  * Get the `kind` field from a `DiagnosticSubjectRef`.
@@ -2974,7 +2984,7 @@ void smc_diagnostic_subject_ref_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_subject_ref_kind(SMCAlefHandle handle);
+char *smc_diagnostic_subject_ref_kind(SmcHandle handle);
 
 /**
  * Get the `id` field from a `DiagnosticSubjectRef`.
@@ -2983,7 +2993,7 @@ char *smc_diagnostic_subject_ref_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_subject_ref_id(SMCAlefHandle handle);
+char *smc_diagnostic_subject_ref_id(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `DiagnosticSubjectRef`.
@@ -2992,7 +3002,7 @@ char *smc_diagnostic_subject_ref_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diagnostic_subject_ref_extra(SMCAlefHandle handle);
+char *smc_diagnostic_subject_ref_extra(SmcHandle handle);
 
 /**
  * Create a `DiffPolicy` from a JSON string. Returns null on failure.
@@ -3000,7 +3010,7 @@ char *smc_diagnostic_subject_ref_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_diff_policy_free`.
  */
-SMCAlefHandle smc_diff_policy_from_json(const char *json);
+SmcHandle smc_diff_policy_from_json(const char *json);
 
 /**
  * Serialize a `DiffPolicy` to a JSON string. Returns null on failure.
@@ -3008,14 +3018,14 @@ SMCAlefHandle smc_diff_policy_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diff_policy_to_json(SMCAlefHandle handle);
+char *smc_diff_policy_to_json(SmcHandle handle);
 
 /**
  * Free a `DiffPolicy` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diff_policy_free(SMCAlefHandle handle);
+void smc_diff_policy_free(SmcHandle handle);
 
 /**
  * Get the `comparison_profile` field from a `DiffPolicy`.
@@ -3024,7 +3034,7 @@ void smc_diff_policy_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diff_policy_comparison_profile(SMCAlefHandle handle);
+char *smc_diff_policy_comparison_profile(SmcHandle handle);
 
 /**
  * Get the `equivalence` field from a `DiffPolicy`.
@@ -3033,14 +3043,14 @@ char *smc_diff_policy_comparison_profile(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diff_policy_equivalence(SMCAlefHandle handle);
+char *smc_diff_policy_equivalence(SmcHandle handle);
 
 /**
  * Get the `source_preservation_evidence` field from a `DiffPolicy`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_diff_policy_source_preservation_evidence(SMCAlefHandle handle);
+int32_t smc_diff_policy_source_preservation_evidence(SmcHandle handle);
 
 /**
  * Report whether the `source_preservation_evidence` field on a `DiffPolicy` is `Some`.
@@ -3053,7 +3063,7 @@ int32_t smc_diff_policy_source_preservation_evidence(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_diff_policy_has_source_preservation_evidence(SMCAlefHandle handle);
+int32_t smc_diff_policy_has_source_preservation_evidence(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `DiffPolicy`.
@@ -3062,7 +3072,7 @@ int32_t smc_diff_policy_has_source_preservation_evidence(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diff_policy_extra(SMCAlefHandle handle);
+char *smc_diff_policy_extra(SmcHandle handle);
 
 /**
  * Create a `DiffSourceRegion` from a JSON string. Returns null on failure.
@@ -3070,7 +3080,7 @@ char *smc_diff_policy_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_diff_source_region_free`.
  */
-SMCAlefHandle smc_diff_source_region_from_json(const char *json);
+SmcHandle smc_diff_source_region_from_json(const char *json);
 
 /**
  * Serialize a `DiffSourceRegion` to a JSON string. Returns null on failure.
@@ -3078,14 +3088,14 @@ SMCAlefHandle smc_diff_source_region_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diff_source_region_to_json(SMCAlefHandle handle);
+char *smc_diff_source_region_to_json(SmcHandle handle);
 
 /**
  * Free a `DiffSourceRegion` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diff_source_region_free(SMCAlefHandle handle);
+void smc_diff_source_region_free(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `DiffSourceRegion`.
@@ -3094,7 +3104,7 @@ void smc_diff_source_region_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diff_source_region_source_id(SMCAlefHandle handle);
+char *smc_diff_source_region_source_id(SmcHandle handle);
 
 /**
  * Get the `source_role` field from a `DiffSourceRegion`.
@@ -3103,7 +3113,7 @@ char *smc_diff_source_region_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_diff_source_region_source_role(SMCAlefHandle handle);
+SmcHandle smc_diff_source_region_source_role(SmcHandle handle);
 
 /**
  * Get the `range` field from a `DiffSourceRegion`.
@@ -3112,7 +3122,7 @@ SMCAlefHandle smc_diff_source_region_source_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_diff_source_region_range(SMCAlefHandle handle);
+SmcHandle smc_diff_source_region_range(SmcHandle handle);
 
 /**
  * Get the `sha256` field from a `DiffSourceRegion`.
@@ -3121,7 +3131,7 @@ SMCAlefHandle smc_diff_source_region_range(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_diff_source_region_sha256(SMCAlefHandle handle);
+char *smc_diff_source_region_sha256(SmcHandle handle);
 
 /**
  * Create a `DirectionalMergePolicy` from a JSON string. Returns null on failure.
@@ -3129,7 +3139,7 @@ char *smc_diff_source_region_sha256(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_directional_merge_policy_free`.
  */
-SMCAlefHandle smc_directional_merge_policy_from_json(const char *json);
+SmcHandle smc_directional_merge_policy_from_json(const char *json);
 
 /**
  * Serialize a `DirectionalMergePolicy` to a JSON string. Returns null on failure.
@@ -3137,14 +3147,14 @@ SMCAlefHandle smc_directional_merge_policy_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_directional_merge_policy_to_json(SMCAlefHandle handle);
+char *smc_directional_merge_policy_to_json(SmcHandle handle);
 
 /**
  * Free a `DirectionalMergePolicy` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_directional_merge_policy_free(SMCAlefHandle handle);
+void smc_directional_merge_policy_free(SmcHandle handle);
 
 /**
  * Get the `directional_merge` field from a `DirectionalMergePolicy`.
@@ -3153,7 +3163,7 @@ void smc_directional_merge_policy_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_directional_merge_policy_directional_merge(SMCAlefHandle handle);
+char *smc_directional_merge_policy_directional_merge(SmcHandle handle);
 
 /**
  * Get the `render_policy` field from a `DirectionalMergePolicy`.
@@ -3162,7 +3172,7 @@ char *smc_directional_merge_policy_directional_merge(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_directional_merge_policy_render_policy(SMCAlefHandle handle);
+char *smc_directional_merge_policy_render_policy(SmcHandle handle);
 
 /**
  * Get the `fallback_policy` field from a `DirectionalMergePolicy`.
@@ -3171,7 +3181,7 @@ char *smc_directional_merge_policy_render_policy(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_directional_merge_policy_fallback_policy(SMCAlefHandle handle);
+char *smc_directional_merge_policy_fallback_policy(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `DirectionalMergePolicy`.
@@ -3180,7 +3190,7 @@ char *smc_directional_merge_policy_fallback_policy(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_directional_merge_policy_extra(SMCAlefHandle handle);
+char *smc_directional_merge_policy_extra(SmcHandle handle);
 
 /**
  * Create a `DirectorySessionProfile` from a JSON string. Returns null on failure.
@@ -3188,7 +3198,7 @@ char *smc_directional_merge_policy_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_directory_session_profile_free`.
  */
-SMCAlefHandle smc_directory_session_profile_from_json(const char *json);
+SmcHandle smc_directory_session_profile_from_json(const char *json);
 
 /**
  * Serialize a `DirectorySessionProfile` to a JSON string. Returns null on failure.
@@ -3196,14 +3206,14 @@ SMCAlefHandle smc_directory_session_profile_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_directory_session_profile_to_json(SMCAlefHandle handle);
+char *smc_directory_session_profile_to_json(SmcHandle handle);
 
 /**
  * Free a `DirectorySessionProfile` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_directory_session_profile_free(SMCAlefHandle handle);
+void smc_directory_session_profile_free(SmcHandle handle);
 
 /**
  * Get the `mode` field from a `DirectorySessionProfile`.
@@ -3212,7 +3222,7 @@ void smc_directory_session_profile_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_directory_session_profile_mode(SMCAlefHandle handle);
+SmcHandle smc_directory_session_profile_mode(SmcHandle handle);
 
 /**
  * Get the `context` field from a `DirectorySessionProfile`.
@@ -3221,7 +3231,7 @@ SMCAlefHandle smc_directory_session_profile_mode(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_directory_session_profile_context(SMCAlefHandle handle);
+SmcHandle smc_directory_session_profile_context(SmcHandle handle);
 
 /**
  * Get the `default_strategy` field from a `DirectorySessionProfile`.
@@ -3230,7 +3240,7 @@ SMCAlefHandle smc_directory_session_profile_context(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_directory_session_profile_default_strategy(SMCAlefHandle handle);
+SmcHandle smc_directory_session_profile_default_strategy(SmcHandle handle);
 
 /**
  * Get the `overrides` field from a `DirectorySessionProfile`.
@@ -3239,14 +3249,14 @@ SMCAlefHandle smc_directory_session_profile_default_strategy(SMCAlefHandle handl
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_directory_session_profile_overrides(SMCAlefHandle handle);
+char *smc_directory_session_profile_overrides(SmcHandle handle);
 
 /**
  * Number of elements in the `overrides` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_directory_session_profile_overrides_len(SMCAlefHandle handle);
+uintptr_t smc_directory_session_profile_overrides_len(SmcHandle handle);
 
 /**
  * Get one element of the `overrides` list as an owned `TemplateStrategyOverride` handle.
@@ -3256,7 +3266,7 @@ uintptr_t smc_directory_session_profile_overrides_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_directory_session_profile_overrides_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_directory_session_profile_overrides_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `replacements` field from a `DirectorySessionProfile`.
@@ -3265,7 +3275,7 @@ SMCAlefHandle smc_directory_session_profile_overrides_get(SMCAlefHandle handle, 
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_directory_session_profile_replacements(SMCAlefHandle handle);
+char *smc_directory_session_profile_replacements(SmcHandle handle);
 
 /**
  * Get the `allowed_families` field from a `DirectorySessionProfile`.
@@ -3274,7 +3284,7 @@ char *smc_directory_session_profile_replacements(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_directory_session_profile_allowed_families(SMCAlefHandle handle);
+char *smc_directory_session_profile_allowed_families(SmcHandle handle);
 
 /**
  * Get the `config` field from a `DirectorySessionProfile`.
@@ -3283,7 +3293,7 @@ char *smc_directory_session_profile_allowed_families(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_directory_session_profile_config(SMCAlefHandle handle);
+SmcHandle smc_directory_session_profile_config(SmcHandle handle);
 
 /**
  * Create a `ExactConflictRegion` from a JSON string. Returns null on failure.
@@ -3291,7 +3301,7 @@ SMCAlefHandle smc_directory_session_profile_config(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_exact_conflict_region_free`.
  */
-SMCAlefHandle smc_exact_conflict_region_from_json(const char *json);
+SmcHandle smc_exact_conflict_region_from_json(const char *json);
 
 /**
  * Serialize a `ExactConflictRegion` to a JSON string. Returns null on failure.
@@ -3299,14 +3309,14 @@ SMCAlefHandle smc_exact_conflict_region_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_exact_conflict_region_to_json(SMCAlefHandle handle);
+char *smc_exact_conflict_region_to_json(SmcHandle handle);
 
 /**
  * Free a `ExactConflictRegion` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_exact_conflict_region_free(SMCAlefHandle handle);
+void smc_exact_conflict_region_free(SmcHandle handle);
 
 /**
  * Get the `range` field from a `ExactConflictRegion`.
@@ -3315,14 +3325,14 @@ void smc_exact_conflict_region_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_exact_conflict_region_range(SMCAlefHandle handle);
+SmcHandle smc_exact_conflict_region_range(SmcHandle handle);
 
 /**
  * Get the `byte_length` field from a `ExactConflictRegion`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_exact_conflict_region_byte_length(SMCAlefHandle handle);
+uint64_t smc_exact_conflict_region_byte_length(SmcHandle handle);
 
 /**
  * Get the `sha256` field from a `ExactConflictRegion`.
@@ -3331,7 +3341,7 @@ uint64_t smc_exact_conflict_region_byte_length(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_exact_conflict_region_sha256(SMCAlefHandle handle);
+char *smc_exact_conflict_region_sha256(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ExactConflictRegion`.
@@ -3340,7 +3350,7 @@ char *smc_exact_conflict_region_sha256(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_exact_conflict_region_extra(SMCAlefHandle handle);
+char *smc_exact_conflict_region_extra(SmcHandle handle);
 
 /**
  * Create a `ExplicitSourceEdit` from a JSON string. Returns null on failure.
@@ -3348,7 +3358,7 @@ char *smc_exact_conflict_region_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_explicit_source_edit_free`.
  */
-SMCAlefHandle smc_explicit_source_edit_from_json(const char *json);
+SmcHandle smc_explicit_source_edit_from_json(const char *json);
 
 /**
  * Serialize a `ExplicitSourceEdit` to a JSON string. Returns null on failure.
@@ -3356,28 +3366,28 @@ SMCAlefHandle smc_explicit_source_edit_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_explicit_source_edit_to_json(SMCAlefHandle handle);
+char *smc_explicit_source_edit_to_json(SmcHandle handle);
 
 /**
  * Free a `ExplicitSourceEdit` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_explicit_source_edit_free(SMCAlefHandle handle);
+void smc_explicit_source_edit_free(SmcHandle handle);
 
 /**
  * Get the `start_byte` field from a `ExplicitSourceEdit`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_explicit_source_edit_start_byte(SMCAlefHandle handle);
+uintptr_t smc_explicit_source_edit_start_byte(SmcHandle handle);
 
 /**
  * Get the `end_byte` field from a `ExplicitSourceEdit`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_explicit_source_edit_end_byte(SMCAlefHandle handle);
+uintptr_t smc_explicit_source_edit_end_byte(SmcHandle handle);
 
 /**
  * Get the `replacement` field from a `ExplicitSourceEdit`.
@@ -3386,7 +3396,7 @@ uintptr_t smc_explicit_source_edit_end_byte(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_explicit_source_edit_replacement(SMCAlefHandle handle);
+char *smc_explicit_source_edit_replacement(SmcHandle handle);
 
 /**
  * Create a `LineEndings` from a JSON string. Returns null on failure.
@@ -3394,7 +3404,7 @@ char *smc_explicit_source_edit_replacement(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_line_endings_free`.
  */
-SMCAlefHandle smc_line_endings_from_json(const char *json);
+SmcHandle smc_line_endings_from_json(const char *json);
 
 /**
  * Serialize a `LineEndings` to a JSON string. Returns null on failure.
@@ -3402,35 +3412,35 @@ SMCAlefHandle smc_line_endings_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_line_endings_to_json(SMCAlefHandle handle);
+char *smc_line_endings_to_json(SmcHandle handle);
 
 /**
  * Free a `LineEndings` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_line_endings_free(SMCAlefHandle handle);
+void smc_line_endings_free(SmcHandle handle);
 
 /**
  * Get the `lf` field from a `LineEndings`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_line_endings_lf(SMCAlefHandle handle);
+uint64_t smc_line_endings_lf(SmcHandle handle);
 
 /**
  * Get the `crlf` field from a `LineEndings`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_line_endings_crlf(SMCAlefHandle handle);
+uint64_t smc_line_endings_crlf(SmcHandle handle);
 
 /**
  * Get the `bare_cr` field from a `LineEndings`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_line_endings_bare_cr(SMCAlefHandle handle);
+uint64_t smc_line_endings_bare_cr(SmcHandle handle);
 
 /**
  * Create a `MergeConflict` from a JSON string. Returns null on failure.
@@ -3438,7 +3448,7 @@ uint64_t smc_line_endings_bare_cr(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_merge_conflict_free`.
  */
-SMCAlefHandle smc_merge_conflict_from_json(const char *json);
+SmcHandle smc_merge_conflict_from_json(const char *json);
 
 /**
  * Serialize a `MergeConflict` to a JSON string. Returns null on failure.
@@ -3446,14 +3456,14 @@ SMCAlefHandle smc_merge_conflict_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_conflict_to_json(SMCAlefHandle handle);
+char *smc_merge_conflict_to_json(SmcHandle handle);
 
 /**
  * Free a `MergeConflict` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_conflict_free(SMCAlefHandle handle);
+void smc_merge_conflict_free(SmcHandle handle);
 
 /**
  * Get the `conflict_id` field from a `MergeConflict`.
@@ -3462,7 +3472,7 @@ void smc_merge_conflict_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_conflict_conflict_id(SMCAlefHandle handle);
+char *smc_merge_conflict_conflict_id(SmcHandle handle);
 
 /**
  * Get the `category` field from a `MergeConflict`.
@@ -3471,7 +3481,7 @@ char *smc_merge_conflict_conflict_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_conflict_category(SMCAlefHandle handle);
+char *smc_merge_conflict_category(SmcHandle handle);
 
 /**
  * Get the `path` field from a `MergeConflict`.
@@ -3480,7 +3490,7 @@ char *smc_merge_conflict_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_conflict_path(SMCAlefHandle handle);
+char *smc_merge_conflict_path(SmcHandle handle);
 
 /**
  * Get the `fallback_scope` field from a `MergeConflict`.
@@ -3489,7 +3499,7 @@ char *smc_merge_conflict_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_conflict_fallback_scope(SMCAlefHandle handle);
+char *smc_merge_conflict_fallback_scope(SmcHandle handle);
 
 /**
  * Get the `message` field from a `MergeConflict`.
@@ -3498,7 +3508,7 @@ char *smc_merge_conflict_fallback_scope(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_conflict_message(SMCAlefHandle handle);
+char *smc_merge_conflict_message(SmcHandle handle);
 
 /**
  * Get the `alternatives` field from a `MergeConflict`.
@@ -3507,14 +3517,14 @@ char *smc_merge_conflict_message(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_conflict_alternatives(SMCAlefHandle handle);
+char *smc_merge_conflict_alternatives(SmcHandle handle);
 
 /**
  * Number of elements in the `alternatives` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_merge_conflict_alternatives_len(SMCAlefHandle handle);
+uintptr_t smc_merge_conflict_alternatives_len(SmcHandle handle);
 
 /**
  * Get one element of the `alternatives` list as an owned `ConflictAlternative` handle.
@@ -3524,7 +3534,7 @@ uintptr_t smc_merge_conflict_alternatives_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_conflict_alternatives_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_merge_conflict_alternatives_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `MergeParserRequirements` from a JSON string. Returns null on failure.
@@ -3532,7 +3542,7 @@ SMCAlefHandle smc_merge_conflict_alternatives_get(SMCAlefHandle handle, uintptr_
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_merge_parser_requirements_free`.
  */
-SMCAlefHandle smc_merge_parser_requirements_from_json(const char *json);
+SmcHandle smc_merge_parser_requirements_from_json(const char *json);
 
 /**
  * Serialize a `MergeParserRequirements` to a JSON string. Returns null on failure.
@@ -3540,14 +3550,14 @@ SMCAlefHandle smc_merge_parser_requirements_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_parser_requirements_to_json(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_to_json(SmcHandle handle);
 
 /**
  * Free a `MergeParserRequirements` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_parser_requirements_free(SMCAlefHandle handle);
+void smc_merge_parser_requirements_free(SmcHandle handle);
 
 /**
  * Get the `allowed_backend_ids` field from a `MergeParserRequirements`.
@@ -3556,7 +3566,7 @@ void smc_merge_parser_requirements_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_allowed_backend_ids(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_allowed_backend_ids(SmcHandle handle);
 
 /**
  * Get the `forbidden_backend_ids` field from a `MergeParserRequirements`.
@@ -3565,7 +3575,7 @@ char *smc_merge_parser_requirements_allowed_backend_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_forbidden_backend_ids(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_forbidden_backend_ids(SmcHandle handle);
 
 /**
  * Get the `allowed_backend_families` field from a `MergeParserRequirements`.
@@ -3574,7 +3584,7 @@ char *smc_merge_parser_requirements_forbidden_backend_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_allowed_backend_families(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_allowed_backend_families(SmcHandle handle);
 
 /**
  * Get the `forbidden_backend_families` field from a `MergeParserRequirements`.
@@ -3583,7 +3593,7 @@ char *smc_merge_parser_requirements_allowed_backend_families(SMCAlefHandle handl
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_forbidden_backend_families(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_forbidden_backend_families(SmcHandle handle);
 
 /**
  * Get the `languages` field from a `MergeParserRequirements`.
@@ -3592,7 +3602,7 @@ char *smc_merge_parser_requirements_forbidden_backend_families(SMCAlefHandle han
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_languages(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_languages(SmcHandle handle);
 
 /**
  * Get the `dialects` field from a `MergeParserRequirements`.
@@ -3601,7 +3611,7 @@ char *smc_merge_parser_requirements_languages(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_dialects(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_dialects(SmcHandle handle);
 
 /**
  * Get the `contracts` field from a `MergeParserRequirements`.
@@ -3610,7 +3620,7 @@ char *smc_merge_parser_requirements_dialects(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_contracts(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_contracts(SmcHandle handle);
 
 /**
  * Get the `capabilities` field from a `MergeParserRequirements`.
@@ -3619,7 +3629,7 @@ char *smc_merge_parser_requirements_contracts(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_capabilities(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_capabilities(SmcHandle handle);
 
 /**
  * Get the `profiles` field from a `MergeParserRequirements`.
@@ -3628,7 +3638,7 @@ char *smc_merge_parser_requirements_capabilities(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_parser_requirements_profiles(SMCAlefHandle handle);
+char *smc_merge_parser_requirements_profiles(SmcHandle handle);
 
 /**
  * Create a `MergeProviderDescriptor` from a JSON string. Returns null on failure.
@@ -3636,7 +3646,7 @@ char *smc_merge_parser_requirements_profiles(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_merge_provider_descriptor_free`.
  */
-SMCAlefHandle smc_merge_provider_descriptor_from_json(const char *json);
+SmcHandle smc_merge_provider_descriptor_from_json(const char *json);
 
 /**
  * Serialize a `MergeProviderDescriptor` to a JSON string. Returns null on failure.
@@ -3644,14 +3654,14 @@ SMCAlefHandle smc_merge_provider_descriptor_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_provider_descriptor_to_json(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_to_json(SmcHandle handle);
 
 /**
  * Free a `MergeProviderDescriptor` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_provider_descriptor_free(SMCAlefHandle handle);
+void smc_merge_provider_descriptor_free(SmcHandle handle);
 
 /**
  * Get the `provider_id` field from a `MergeProviderDescriptor`.
@@ -3660,7 +3670,7 @@ void smc_merge_provider_descriptor_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_provider_id(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_provider_id(SmcHandle handle);
 
 /**
  * Get the `family` field from a `MergeProviderDescriptor`.
@@ -3669,7 +3679,7 @@ char *smc_merge_provider_descriptor_provider_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_family(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_family(SmcHandle handle);
 
 /**
  * Get the `role` field from a `MergeProviderDescriptor`.
@@ -3678,7 +3688,7 @@ char *smc_merge_provider_descriptor_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_provider_descriptor_role(SMCAlefHandle handle);
+SmcHandle smc_merge_provider_descriptor_role(SmcHandle handle);
 
 /**
  * Get the `operations` field from a `MergeProviderDescriptor`.
@@ -3687,7 +3697,7 @@ SMCAlefHandle smc_merge_provider_descriptor_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_operations(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_operations(SmcHandle handle);
 
 /**
  * Get the `dialects` field from a `MergeProviderDescriptor`.
@@ -3696,7 +3706,7 @@ char *smc_merge_provider_descriptor_operations(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_dialects(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_dialects(SmcHandle handle);
 
 /**
  * Get the `profiles` field from a `MergeProviderDescriptor`.
@@ -3705,7 +3715,7 @@ char *smc_merge_provider_descriptor_dialects(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_profiles(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_profiles(SmcHandle handle);
 
 /**
  * Get the `capabilities` field from a `MergeProviderDescriptor`.
@@ -3714,7 +3724,7 @@ char *smc_merge_provider_descriptor_profiles(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_capabilities(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_capabilities(SmcHandle handle);
 
 /**
  * Get the `preservation_guarantees` field from a `MergeProviderDescriptor`.
@@ -3723,14 +3733,14 @@ char *smc_merge_provider_descriptor_capabilities(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_preservation_guarantees(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_preservation_guarantees(SmcHandle handle);
 
 /**
  * Get the `priority` field from a `MergeProviderDescriptor`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_merge_provider_descriptor_priority(SMCAlefHandle handle);
+int32_t smc_merge_provider_descriptor_priority(SmcHandle handle);
 
 /**
  * Get the `parser_requirements` field from a `MergeProviderDescriptor`.
@@ -3739,7 +3749,7 @@ int32_t smc_merge_provider_descriptor_priority(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_provider_descriptor_parser_requirements(SMCAlefHandle handle);
+SmcHandle smc_merge_provider_descriptor_parser_requirements(SmcHandle handle);
 
 /**
  * Get the `allowed_delegation_targets` field from a `MergeProviderDescriptor`.
@@ -3748,7 +3758,7 @@ SMCAlefHandle smc_merge_provider_descriptor_parser_requirements(SMCAlefHandle ha
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_allowed_delegation_targets(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_allowed_delegation_targets(SmcHandle handle);
 
 /**
  * Get the `runtime` field from a `MergeProviderDescriptor`.
@@ -3757,7 +3767,7 @@ char *smc_merge_provider_descriptor_allowed_delegation_targets(SMCAlefHandle han
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_runtime(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_runtime(SmcHandle handle);
 
 /**
  * Get the `package` field from a `MergeProviderDescriptor`.
@@ -3766,7 +3776,7 @@ char *smc_merge_provider_descriptor_runtime(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_package(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_package(SmcHandle handle);
 
 /**
  * Get the `package_version` field from a `MergeProviderDescriptor`.
@@ -3775,7 +3785,7 @@ char *smc_merge_provider_descriptor_package(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_package_version(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_package_version(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `MergeProviderDescriptor`.
@@ -3784,7 +3794,7 @@ char *smc_merge_provider_descriptor_package_version(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_metadata(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_metadata(SmcHandle handle);
 
 /**
  * Get the `extensions` field from a `MergeProviderDescriptor`.
@@ -3793,14 +3803,14 @@ char *smc_merge_provider_descriptor_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_descriptor_extensions(SMCAlefHandle handle);
+char *smc_merge_provider_descriptor_extensions(SmcHandle handle);
 
 /**
  * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_merge_provider_descriptor_extensions_len(SMCAlefHandle handle);
+uintptr_t smc_merge_provider_descriptor_extensions_len(SmcHandle handle);
 
 /**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
@@ -3810,7 +3820,7 @@ uintptr_t smc_merge_provider_descriptor_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_provider_descriptor_extensions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_merge_provider_descriptor_extensions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `MergeProviderInventory` from a JSON string. Returns null on failure.
@@ -3818,7 +3828,7 @@ SMCAlefHandle smc_merge_provider_descriptor_extensions_get(SMCAlefHandle handle,
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_merge_provider_inventory_free`.
  */
-SMCAlefHandle smc_merge_provider_inventory_from_json(const char *json);
+SmcHandle smc_merge_provider_inventory_from_json(const char *json);
 
 /**
  * Serialize a `MergeProviderInventory` to a JSON string. Returns null on failure.
@@ -3826,14 +3836,14 @@ SMCAlefHandle smc_merge_provider_inventory_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_provider_inventory_to_json(SMCAlefHandle handle);
+char *smc_merge_provider_inventory_to_json(SmcHandle handle);
 
 /**
  * Free a `MergeProviderInventory` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_provider_inventory_free(SMCAlefHandle handle);
+void smc_merge_provider_inventory_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `MergeProviderInventory`.
@@ -3842,14 +3852,14 @@ void smc_merge_provider_inventory_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_inventory_schema(SMCAlefHandle handle);
+char *smc_merge_provider_inventory_schema(SmcHandle handle);
 
 /**
  * Get the `generation` field from a `MergeProviderInventory`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_merge_provider_inventory_generation(SMCAlefHandle handle);
+uint64_t smc_merge_provider_inventory_generation(SmcHandle handle);
 
 /**
  * Get the `descriptor_digest` field from a `MergeProviderInventory`.
@@ -3858,7 +3868,7 @@ uint64_t smc_merge_provider_inventory_generation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_inventory_descriptor_digest(SMCAlefHandle handle);
+char *smc_merge_provider_inventory_descriptor_digest(SmcHandle handle);
 
 /**
  * Get the `providers` field from a `MergeProviderInventory`.
@@ -3867,14 +3877,14 @@ char *smc_merge_provider_inventory_descriptor_digest(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_inventory_providers(SMCAlefHandle handle);
+char *smc_merge_provider_inventory_providers(SmcHandle handle);
 
 /**
  * Number of elements in the `providers` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_merge_provider_inventory_providers_len(SMCAlefHandle handle);
+uintptr_t smc_merge_provider_inventory_providers_len(SmcHandle handle);
 
 /**
  * Get one element of the `providers` list as an owned `MergeProviderDescriptor` handle.
@@ -3884,7 +3894,7 @@ uintptr_t smc_merge_provider_inventory_providers_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_provider_inventory_providers_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_merge_provider_inventory_providers_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `MergeProviderSelection` from a JSON string. Returns null on failure.
@@ -3892,7 +3902,7 @@ SMCAlefHandle smc_merge_provider_inventory_providers_get(SMCAlefHandle handle, u
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_merge_provider_selection_free`.
  */
-SMCAlefHandle smc_merge_provider_selection_from_json(const char *json);
+SmcHandle smc_merge_provider_selection_from_json(const char *json);
 
 /**
  * Serialize a `MergeProviderSelection` to a JSON string. Returns null on failure.
@@ -3900,14 +3910,14 @@ SMCAlefHandle smc_merge_provider_selection_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_provider_selection_to_json(SMCAlefHandle handle);
+char *smc_merge_provider_selection_to_json(SmcHandle handle);
 
 /**
  * Free a `MergeProviderSelection` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_provider_selection_free(SMCAlefHandle handle);
+void smc_merge_provider_selection_free(SmcHandle handle);
 
 /**
  * Get the `provider_id` field from a `MergeProviderSelection`.
@@ -3916,7 +3926,7 @@ void smc_merge_provider_selection_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_selection_provider_id(SMCAlefHandle handle);
+char *smc_merge_provider_selection_provider_id(SmcHandle handle);
 
 /**
  * Get the `family` field from a `MergeProviderSelection`.
@@ -3925,7 +3935,7 @@ char *smc_merge_provider_selection_provider_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_selection_family(SMCAlefHandle handle);
+char *smc_merge_provider_selection_family(SmcHandle handle);
 
 /**
  * Get the `dialect` field from a `MergeProviderSelection`.
@@ -3934,7 +3944,7 @@ char *smc_merge_provider_selection_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_selection_dialect(SMCAlefHandle handle);
+char *smc_merge_provider_selection_dialect(SmcHandle handle);
 
 /**
  * Get the `profile_id` field from a `MergeProviderSelection`.
@@ -3943,7 +3953,7 @@ char *smc_merge_provider_selection_dialect(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_selection_profile_id(SMCAlefHandle handle);
+char *smc_merge_provider_selection_profile_id(SmcHandle handle);
 
 /**
  * Get the `required_capabilities` field from a `MergeProviderSelection`.
@@ -3952,7 +3962,7 @@ char *smc_merge_provider_selection_profile_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_selection_required_capabilities(SMCAlefHandle handle);
+char *smc_merge_provider_selection_required_capabilities(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `MergeProviderSelection`.
@@ -3961,7 +3971,7 @@ char *smc_merge_provider_selection_required_capabilities(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_provider_selection_extra(SMCAlefHandle handle);
+char *smc_merge_provider_selection_extra(SmcHandle handle);
 
 /**
  * Create a `MergeSelectionCandidate` from a JSON string. Returns null on failure.
@@ -3969,7 +3979,7 @@ char *smc_merge_provider_selection_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_merge_selection_candidate_free`.
  */
-SMCAlefHandle smc_merge_selection_candidate_from_json(const char *json);
+SmcHandle smc_merge_selection_candidate_from_json(const char *json);
 
 /**
  * Serialize a `MergeSelectionCandidate` to a JSON string. Returns null on failure.
@@ -3977,14 +3987,14 @@ SMCAlefHandle smc_merge_selection_candidate_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_selection_candidate_to_json(SMCAlefHandle handle);
+char *smc_merge_selection_candidate_to_json(SmcHandle handle);
 
 /**
  * Free a `MergeSelectionCandidate` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_selection_candidate_free(SMCAlefHandle handle);
+void smc_merge_selection_candidate_free(SmcHandle handle);
 
 /**
  * Get the `provider_id` field from a `MergeSelectionCandidate`.
@@ -3993,7 +4003,7 @@ void smc_merge_selection_candidate_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_candidate_provider_id(SMCAlefHandle handle);
+char *smc_merge_selection_candidate_provider_id(SmcHandle handle);
 
 /**
  * Get the `role` field from a `MergeSelectionCandidate`.
@@ -4002,21 +4012,21 @@ char *smc_merge_selection_candidate_provider_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_selection_candidate_role(SMCAlefHandle handle);
+SmcHandle smc_merge_selection_candidate_role(SmcHandle handle);
 
 /**
  * Get the `priority` field from a `MergeSelectionCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_merge_selection_candidate_priority(SMCAlefHandle handle);
+int32_t smc_merge_selection_candidate_priority(SmcHandle handle);
 
 /**
  * Get the `explicit_match` field from a `MergeSelectionCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_merge_selection_candidate_explicit_match(SMCAlefHandle handle);
+int32_t smc_merge_selection_candidate_explicit_match(SmcHandle handle);
 
 /**
  * Get the `rejections` field from a `MergeSelectionCandidate`.
@@ -4025,7 +4035,7 @@ int32_t smc_merge_selection_candidate_explicit_match(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_candidate_rejections(SMCAlefHandle handle);
+char *smc_merge_selection_candidate_rejections(SmcHandle handle);
 
 /**
  * Get the `parser_report` field from a `MergeSelectionCandidate`.
@@ -4034,14 +4044,14 @@ char *smc_merge_selection_candidate_rejections(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_selection_candidate_parser_report(SMCAlefHandle handle);
+SmcHandle smc_merge_selection_candidate_parser_report(SmcHandle handle);
 
 /**
  * Get the `selected` field from a `MergeSelectionCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_merge_selection_candidate_selected(SMCAlefHandle handle);
+int32_t smc_merge_selection_candidate_selected(SmcHandle handle);
 
 /**
  * Create a `MergeSelectionReport` from a JSON string. Returns null on failure.
@@ -4049,7 +4059,7 @@ int32_t smc_merge_selection_candidate_selected(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_merge_selection_report_free`.
  */
-SMCAlefHandle smc_merge_selection_report_from_json(const char *json);
+SmcHandle smc_merge_selection_report_from_json(const char *json);
 
 /**
  * Serialize a `MergeSelectionReport` to a JSON string. Returns null on failure.
@@ -4057,14 +4067,14 @@ SMCAlefHandle smc_merge_selection_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_selection_report_to_json(SMCAlefHandle handle);
+char *smc_merge_selection_report_to_json(SmcHandle handle);
 
 /**
  * Free a `MergeSelectionReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_selection_report_free(SMCAlefHandle handle);
+void smc_merge_selection_report_free(SmcHandle handle);
 
 /**
  * Get the `requested` field from a `MergeSelectionReport`.
@@ -4073,14 +4083,14 @@ void smc_merge_selection_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_selection_report_requested(SMCAlefHandle handle);
+SmcHandle smc_merge_selection_report_requested(SmcHandle handle);
 
 /**
  * Get the `provider_generation` field from a `MergeSelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_merge_selection_report_provider_generation(SMCAlefHandle handle);
+uint64_t smc_merge_selection_report_provider_generation(SmcHandle handle);
 
 /**
  * Get the `provider_digest` field from a `MergeSelectionReport`.
@@ -4089,14 +4099,14 @@ uint64_t smc_merge_selection_report_provider_generation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_report_provider_digest(SMCAlefHandle handle);
+char *smc_merge_selection_report_provider_digest(SmcHandle handle);
 
 /**
  * Get the `parser_generation` field from a `MergeSelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_merge_selection_report_parser_generation(SMCAlefHandle handle);
+uint64_t smc_merge_selection_report_parser_generation(SmcHandle handle);
 
 /**
  * Get the `parser_digest` field from a `MergeSelectionReport`.
@@ -4105,7 +4115,7 @@ uint64_t smc_merge_selection_report_parser_generation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_report_parser_digest(SMCAlefHandle handle);
+char *smc_merge_selection_report_parser_digest(SmcHandle handle);
 
 /**
  * Get the `candidates` field from a `MergeSelectionReport`.
@@ -4114,14 +4124,14 @@ char *smc_merge_selection_report_parser_digest(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_report_candidates(SMCAlefHandle handle);
+char *smc_merge_selection_report_candidates(SmcHandle handle);
 
 /**
  * Number of elements in the `candidates` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_merge_selection_report_candidates_len(SMCAlefHandle handle);
+uintptr_t smc_merge_selection_report_candidates_len(SmcHandle handle);
 
 /**
  * Get one element of the `candidates` list as an owned `MergeSelectionCandidate` handle.
@@ -4131,7 +4141,7 @@ uintptr_t smc_merge_selection_report_candidates_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_selection_report_candidates_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_merge_selection_report_candidates_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `selected_provider` field from a `MergeSelectionReport`.
@@ -4140,7 +4150,7 @@ SMCAlefHandle smc_merge_selection_report_candidates_get(SMCAlefHandle handle, ui
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_report_selected_provider(SMCAlefHandle handle);
+char *smc_merge_selection_report_selected_provider(SmcHandle handle);
 
 /**
  * Get the `rejections` field from a `MergeSelectionReport`.
@@ -4149,7 +4159,7 @@ char *smc_merge_selection_report_selected_provider(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_report_rejections(SMCAlefHandle handle);
+char *smc_merge_selection_report_rejections(SmcHandle handle);
 
 /**
  * Create a `MergeSelectionRequest` from a JSON string. Returns null on failure.
@@ -4157,7 +4167,7 @@ char *smc_merge_selection_report_rejections(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_merge_selection_request_free`.
  */
-SMCAlefHandle smc_merge_selection_request_from_json(const char *json);
+SmcHandle smc_merge_selection_request_from_json(const char *json);
 
 /**
  * Serialize a `MergeSelectionRequest` to a JSON string. Returns null on failure.
@@ -4165,14 +4175,14 @@ SMCAlefHandle smc_merge_selection_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_selection_request_to_json(SMCAlefHandle handle);
+char *smc_merge_selection_request_to_json(SmcHandle handle);
 
 /**
  * Free a `MergeSelectionRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_selection_request_free(SMCAlefHandle handle);
+void smc_merge_selection_request_free(SmcHandle handle);
 
 /**
  * Get the `provider_id` field from a `MergeSelectionRequest`.
@@ -4181,7 +4191,7 @@ void smc_merge_selection_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_request_provider_id(SMCAlefHandle handle);
+char *smc_merge_selection_request_provider_id(SmcHandle handle);
 
 /**
  * Get the `family` field from a `MergeSelectionRequest`.
@@ -4190,7 +4200,7 @@ char *smc_merge_selection_request_provider_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_request_family(SMCAlefHandle handle);
+char *smc_merge_selection_request_family(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `MergeSelectionRequest`.
@@ -4199,7 +4209,7 @@ char *smc_merge_selection_request_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_request_operation(SMCAlefHandle handle);
+char *smc_merge_selection_request_operation(SmcHandle handle);
 
 /**
  * Get the `dialect` field from a `MergeSelectionRequest`.
@@ -4208,7 +4218,7 @@ char *smc_merge_selection_request_operation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_request_dialect(SMCAlefHandle handle);
+char *smc_merge_selection_request_dialect(SmcHandle handle);
 
 /**
  * Get the `profile` field from a `MergeSelectionRequest`.
@@ -4217,7 +4227,7 @@ char *smc_merge_selection_request_dialect(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_request_profile(SMCAlefHandle handle);
+char *smc_merge_selection_request_profile(SmcHandle handle);
 
 /**
  * Get the `required_capabilities` field from a `MergeSelectionRequest`.
@@ -4226,7 +4236,7 @@ char *smc_merge_selection_request_profile(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_request_required_capabilities(SMCAlefHandle handle);
+char *smc_merge_selection_request_required_capabilities(SmcHandle handle);
 
 /**
  * Get the `required_preservation` field from a `MergeSelectionRequest`.
@@ -4235,7 +4245,7 @@ char *smc_merge_selection_request_required_capabilities(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_merge_selection_request_required_preservation(SMCAlefHandle handle);
+char *smc_merge_selection_request_required_preservation(SmcHandle handle);
 
 /**
  * Get the `parser` field from a `MergeSelectionRequest`.
@@ -4244,7 +4254,7 @@ char *smc_merge_selection_request_required_preservation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_merge_selection_request_parser(SMCAlefHandle handle);
+SmcHandle smc_merge_selection_request_parser(SmcHandle handle);
 
 /**
  * Create a `NativeAnalysisRejection` from a JSON string. Returns null on failure.
@@ -4252,7 +4262,7 @@ SMCAlefHandle smc_merge_selection_request_parser(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_native_analysis_rejection_free`.
  */
-SMCAlefHandle smc_native_analysis_rejection_from_json(const char *json);
+SmcHandle smc_native_analysis_rejection_from_json(const char *json);
 
 /**
  * Serialize a `NativeAnalysisRejection` to a JSON string. Returns null on failure.
@@ -4260,14 +4270,14 @@ SMCAlefHandle smc_native_analysis_rejection_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_native_analysis_rejection_to_json(SMCAlefHandle handle);
+char *smc_native_analysis_rejection_to_json(SmcHandle handle);
 
 /**
  * Free a `NativeAnalysisRejection` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_native_analysis_rejection_free(SMCAlefHandle handle);
+void smc_native_analysis_rejection_free(SmcHandle handle);
 
 /**
  * Get the `code` field from a `NativeAnalysisRejection`.
@@ -4276,7 +4286,7 @@ void smc_native_analysis_rejection_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_analysis_rejection_code(SMCAlefHandle handle);
+char *smc_native_analysis_rejection_code(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `NativeAnalysisRejection`.
@@ -4285,7 +4295,7 @@ char *smc_native_analysis_rejection_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_analysis_rejection_source_id(SMCAlefHandle handle);
+char *smc_native_analysis_rejection_source_id(SmcHandle handle);
 
 /**
  * Get the `source_role` field from a `NativeAnalysisRejection`.
@@ -4294,7 +4304,7 @@ char *smc_native_analysis_rejection_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_analysis_rejection_source_role(SMCAlefHandle handle);
+SmcHandle smc_native_analysis_rejection_source_role(SmcHandle handle);
 
 /**
  * Get the `message` field from a `NativeAnalysisRejection`.
@@ -4303,7 +4313,7 @@ SMCAlefHandle smc_native_analysis_rejection_source_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_analysis_rejection_message(SMCAlefHandle handle);
+char *smc_native_analysis_rejection_message(SmcHandle handle);
 
 /**
  * Create a `NativeDiffRequest` from a JSON string. Returns null on failure.
@@ -4311,7 +4321,7 @@ char *smc_native_analysis_rejection_message(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_native_diff_request_free`.
  */
-SMCAlefHandle smc_native_diff_request_from_json(const char *json);
+SmcHandle smc_native_diff_request_from_json(const char *json);
 
 /**
  * Serialize a `NativeDiffRequest` to a JSON string. Returns null on failure.
@@ -4319,14 +4329,14 @@ SMCAlefHandle smc_native_diff_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_native_diff_request_to_json(SMCAlefHandle handle);
+char *smc_native_diff_request_to_json(SmcHandle handle);
 
 /**
  * Free a `NativeDiffRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_native_diff_request_free(SMCAlefHandle handle);
+void smc_native_diff_request_free(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `NativeDiffRequest`.
@@ -4335,7 +4345,7 @@ void smc_native_diff_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_request_request_id(SMCAlefHandle handle);
+char *smc_native_diff_request_request_id(SmcHandle handle);
 
 /**
  * Get the `profile_id` field from a `NativeDiffRequest`.
@@ -4344,7 +4354,7 @@ char *smc_native_diff_request_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_request_profile_id(SMCAlefHandle handle);
+char *smc_native_diff_request_profile_id(SmcHandle handle);
 
 /**
  * Get the `parses` field from a `NativeDiffRequest`.
@@ -4353,14 +4363,14 @@ char *smc_native_diff_request_profile_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_request_parses(SMCAlefHandle handle);
+char *smc_native_diff_request_parses(SmcHandle handle);
 
 /**
  * Number of elements in the `parses` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_diff_request_parses_len(SMCAlefHandle handle);
+uintptr_t smc_native_diff_request_parses_len(SmcHandle handle);
 
 /**
  * Get one element of the `parses` list as an owned `ParseRequest` handle.
@@ -4370,7 +4380,7 @@ uintptr_t smc_native_diff_request_parses_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_request_parses_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_diff_request_parses_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `NativeDiffResult` from a JSON string. Returns null on failure.
@@ -4378,7 +4388,7 @@ SMCAlefHandle smc_native_diff_request_parses_get(SMCAlefHandle handle, uintptr_t
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_native_diff_result_free`.
  */
-SMCAlefHandle smc_native_diff_result_from_json(const char *json);
+SmcHandle smc_native_diff_result_from_json(const char *json);
 
 /**
  * Serialize a `NativeDiffResult` to a JSON string. Returns null on failure.
@@ -4386,14 +4396,14 @@ SMCAlefHandle smc_native_diff_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_native_diff_result_to_json(SMCAlefHandle handle);
+char *smc_native_diff_result_to_json(SmcHandle handle);
 
 /**
  * Free a `NativeDiffResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_native_diff_result_free(SMCAlefHandle handle);
+void smc_native_diff_result_free(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `NativeDiffResult`.
@@ -4402,7 +4412,7 @@ void smc_native_diff_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_result_request_id(SMCAlefHandle handle);
+char *smc_native_diff_result_request_id(SmcHandle handle);
 
 /**
  * Get the `profile_id` field from a `NativeDiffResult`.
@@ -4411,14 +4421,14 @@ char *smc_native_diff_result_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_result_profile_id(SMCAlefHandle handle);
+char *smc_native_diff_result_profile_id(SmcHandle handle);
 
 /**
  * Get the `ok` field from a `NativeDiffResult`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_native_diff_result_ok(SMCAlefHandle handle);
+int32_t smc_native_diff_result_ok(SmcHandle handle);
 
 /**
  * Get the `sources` field from a `NativeDiffResult`.
@@ -4427,14 +4437,14 @@ int32_t smc_native_diff_result_ok(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_result_sources(SMCAlefHandle handle);
+char *smc_native_diff_result_sources(SmcHandle handle);
 
 /**
  * Number of elements in the `sources` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_diff_result_sources_len(SMCAlefHandle handle);
+uintptr_t smc_native_diff_result_sources_len(SmcHandle handle);
 
 /**
  * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
@@ -4444,7 +4454,7 @@ uintptr_t smc_native_diff_result_sources_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_sources_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_diff_result_sources_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `diff` field from a `NativeDiffResult`.
@@ -4453,7 +4463,7 @@ SMCAlefHandle smc_native_diff_result_sources_get(SMCAlefHandle handle, uintptr_t
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_diff(SMCAlefHandle handle);
+SmcHandle smc_native_diff_result_diff(SmcHandle handle);
 
 /**
  * Get the `diagnostics` field from a `NativeDiffResult`.
@@ -4462,14 +4472,14 @@ SMCAlefHandle smc_native_diff_result_diff(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_result_diagnostics(SMCAlefHandle handle);
+char *smc_native_diff_result_diagnostics(SmcHandle handle);
 
 /**
  * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_diff_result_diagnostics_len(SMCAlefHandle handle);
+uintptr_t smc_native_diff_result_diagnostics_len(SmcHandle handle);
 
 /**
  * Get one element of the `diagnostics` list as an owned `Diagnostic` handle.
@@ -4479,7 +4489,7 @@ uintptr_t smc_native_diff_result_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_diff_result_diagnostics_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `input_parses` field from a `NativeDiffResult`.
@@ -4488,14 +4498,14 @@ SMCAlefHandle smc_native_diff_result_diagnostics_get(SMCAlefHandle handle, uintp
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_result_input_parses(SMCAlefHandle handle);
+char *smc_native_diff_result_input_parses(SmcHandle handle);
 
 /**
  * Number of elements in the `input_parses` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_diff_result_input_parses_len(SMCAlefHandle handle);
+uintptr_t smc_native_diff_result_input_parses_len(SmcHandle handle);
 
 /**
  * Get one element of the `input_parses` list as an owned `CoreParseResult` handle.
@@ -4505,7 +4515,7 @@ uintptr_t smc_native_diff_result_input_parses_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_input_parses_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_diff_result_input_parses_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `input_failure` field from a `NativeDiffResult`.
@@ -4514,7 +4524,7 @@ SMCAlefHandle smc_native_diff_result_input_parses_get(SMCAlefHandle handle, uint
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_input_failure(SMCAlefHandle handle);
+SmcHandle smc_native_diff_result_input_failure(SmcHandle handle);
 
 /**
  * Get the `analysis_rejections` field from a `NativeDiffResult`.
@@ -4523,14 +4533,14 @@ SMCAlefHandle smc_native_diff_result_input_failure(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_diff_result_analysis_rejections(SMCAlefHandle handle);
+char *smc_native_diff_result_analysis_rejections(SmcHandle handle);
 
 /**
  * Number of elements in the `analysis_rejections` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_diff_result_analysis_rejections_len(SMCAlefHandle handle);
+uintptr_t smc_native_diff_result_analysis_rejections_len(SmcHandle handle);
 
 /**
  * Get one element of the `analysis_rejections` list as an owned `NativeAnalysisRejection` handle.
@@ -4540,7 +4550,7 @@ uintptr_t smc_native_diff_result_analysis_rejections_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_diff_result_analysis_rejections_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_diff_result_analysis_rejections_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `NativeExtension` from a JSON string. Returns null on failure.
@@ -4548,7 +4558,7 @@ SMCAlefHandle smc_native_diff_result_analysis_rejections_get(SMCAlefHandle handl
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_native_extension_free`.
  */
-SMCAlefHandle smc_native_extension_from_json(const char *json);
+SmcHandle smc_native_extension_from_json(const char *json);
 
 /**
  * Serialize a `NativeExtension` to a JSON string. Returns null on failure.
@@ -4556,14 +4566,14 @@ SMCAlefHandle smc_native_extension_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_native_extension_to_json(SMCAlefHandle handle);
+char *smc_native_extension_to_json(SmcHandle handle);
 
 /**
  * Free a `NativeExtension` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_native_extension_free(SMCAlefHandle handle);
+void smc_native_extension_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `NativeExtension`.
@@ -4572,7 +4582,7 @@ void smc_native_extension_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_extension_schema(SMCAlefHandle handle);
+char *smc_native_extension_schema(SmcHandle handle);
 
 /**
  * Get the `namespace` field from a `NativeExtension`.
@@ -4581,7 +4591,7 @@ char *smc_native_extension_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_extension_namespace(SMCAlefHandle handle);
+char *smc_native_extension_namespace(SmcHandle handle);
 
 /**
  * Get the `capabilities` field from a `NativeExtension`.
@@ -4590,7 +4600,7 @@ char *smc_native_extension_namespace(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_extension_capabilities(SMCAlefHandle handle);
+char *smc_native_extension_capabilities(SmcHandle handle);
 
 /**
  * Get the `payload` field from a `NativeExtension`.
@@ -4599,7 +4609,7 @@ char *smc_native_extension_capabilities(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_extension_payload(SMCAlefHandle handle);
+char *smc_native_extension_payload(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `NativeExtension`.
@@ -4608,7 +4618,7 @@ char *smc_native_extension_payload(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_extension_extra(SMCAlefHandle handle);
+char *smc_native_extension_extra(SmcHandle handle);
 
 /**
  * Create a `NativeMergeProfile` from a JSON string. Returns null on failure.
@@ -4616,7 +4626,7 @@ char *smc_native_extension_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_native_merge_profile_free`.
  */
-SMCAlefHandle smc_native_merge_profile_from_json(const char *json);
+SmcHandle smc_native_merge_profile_from_json(const char *json);
 
 /**
  * Serialize a `NativeMergeProfile` to a JSON string. Returns null on failure.
@@ -4624,14 +4634,14 @@ SMCAlefHandle smc_native_merge_profile_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_native_merge_profile_to_json(SMCAlefHandle handle);
+char *smc_native_merge_profile_to_json(SmcHandle handle);
 
 /**
  * Free a `NativeMergeProfile` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_native_merge_profile_free(SMCAlefHandle handle);
+void smc_native_merge_profile_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `NativeMergeProfile`.
@@ -4640,7 +4650,7 @@ void smc_native_merge_profile_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_id(SMCAlefHandle handle);
+char *smc_native_merge_profile_id(SmcHandle handle);
 
 /**
  * Get the `family` field from a `NativeMergeProfile`.
@@ -4649,7 +4659,7 @@ char *smc_native_merge_profile_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_family(SMCAlefHandle handle);
+char *smc_native_merge_profile_family(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `NativeMergeProfile`.
@@ -4658,7 +4668,7 @@ char *smc_native_merge_profile_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_operation(SMCAlefHandle handle);
+char *smc_native_merge_profile_operation(SmcHandle handle);
 
 /**
  * Get the `entry_point` field from a `NativeMergeProfile`.
@@ -4667,7 +4677,7 @@ char *smc_native_merge_profile_operation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_entry_point(SMCAlefHandle handle);
+char *smc_native_merge_profile_entry_point(SmcHandle handle);
 
 /**
  * Get the `analysis_crate` field from a `NativeMergeProfile`.
@@ -4676,7 +4686,7 @@ char *smc_native_merge_profile_entry_point(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_analysis_crate(SMCAlefHandle handle);
+char *smc_native_merge_profile_analysis_crate(SmcHandle handle);
 
 /**
  * Get the `merge_crate` field from a `NativeMergeProfile`.
@@ -4685,7 +4695,7 @@ char *smc_native_merge_profile_analysis_crate(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_merge_crate(SMCAlefHandle handle);
+char *smc_native_merge_profile_merge_crate(SmcHandle handle);
 
 /**
  * Get the `semantic_runtime` field from a `NativeMergeProfile`.
@@ -4694,7 +4704,7 @@ char *smc_native_merge_profile_merge_crate(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_semantic_runtime(SMCAlefHandle handle);
+char *smc_native_merge_profile_semantic_runtime(SmcHandle handle);
 
 /**
  * Get the `parse_contract` field from a `NativeMergeProfile`.
@@ -4703,7 +4713,7 @@ char *smc_native_merge_profile_semantic_runtime(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_parse_contract(SMCAlefHandle handle);
+char *smc_native_merge_profile_parse_contract(SmcHandle handle);
 
 /**
  * Get the `native_extension` field from a `NativeMergeProfile`.
@@ -4712,7 +4722,7 @@ char *smc_native_merge_profile_parse_contract(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_native_extension(SMCAlefHandle handle);
+char *smc_native_merge_profile_native_extension(SmcHandle handle);
 
 /**
  * Get the `syntax_scope` field from a `NativeMergeProfile`.
@@ -4721,7 +4731,7 @@ char *smc_native_merge_profile_native_extension(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_syntax_scope(SMCAlefHandle handle);
+char *smc_native_merge_profile_syntax_scope(SmcHandle handle);
 
 /**
  * Get the `limitations` field from a `NativeMergeProfile`.
@@ -4730,21 +4740,21 @@ char *smc_native_merge_profile_syntax_scope(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_profile_limitations(SMCAlefHandle handle);
+char *smc_native_merge_profile_limitations(SmcHandle handle);
 
 /**
  * Get the `experimental` field from a `NativeMergeProfile`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_native_merge_profile_experimental(SMCAlefHandle handle);
+int32_t smc_native_merge_profile_experimental(SmcHandle handle);
 
 /**
  * Get the `approved_as_default` field from a `NativeMergeProfile`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_native_merge_profile_approved_as_default(SMCAlefHandle handle);
+int32_t smc_native_merge_profile_approved_as_default(SmcHandle handle);
 
 /**
  * Create a `NativeMergeResult` from a JSON string. Returns null on failure.
@@ -4752,7 +4762,7 @@ int32_t smc_native_merge_profile_approved_as_default(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_native_merge_result_free`.
  */
-SMCAlefHandle smc_native_merge_result_from_json(const char *json);
+SmcHandle smc_native_merge_result_from_json(const char *json);
 
 /**
  * Serialize a `NativeMergeResult` to a JSON string. Returns null on failure.
@@ -4760,14 +4770,14 @@ SMCAlefHandle smc_native_merge_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_native_merge_result_to_json(SMCAlefHandle handle);
+char *smc_native_merge_result_to_json(SmcHandle handle);
 
 /**
  * Free a `NativeMergeResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_native_merge_result_free(SMCAlefHandle handle);
+void smc_native_merge_result_free(SmcHandle handle);
 
 /**
  * Get the `profile_id` field from a `NativeMergeResult`.
@@ -4776,7 +4786,7 @@ void smc_native_merge_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_profile_id(SMCAlefHandle handle);
+char *smc_native_merge_result_profile_id(SmcHandle handle);
 
 /**
  * Get the `outcome` field from a `NativeMergeResult`.
@@ -4785,7 +4795,7 @@ char *smc_native_merge_result_profile_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_outcome(SMCAlefHandle handle);
+SmcHandle smc_native_merge_result_outcome(SmcHandle handle);
 
 /**
  * Get the `diagnostics` field from a `NativeMergeResult`.
@@ -4794,14 +4804,14 @@ SMCAlefHandle smc_native_merge_result_outcome(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_diagnostics(SMCAlefHandle handle);
+char *smc_native_merge_result_diagnostics(SmcHandle handle);
 
 /**
  * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_merge_result_diagnostics_len(SMCAlefHandle handle);
+uintptr_t smc_native_merge_result_diagnostics_len(SmcHandle handle);
 
 /**
  * Get one element of the `diagnostics` list as an owned `Diagnostic` handle.
@@ -4811,7 +4821,7 @@ uintptr_t smc_native_merge_result_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_merge_result_diagnostics_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `conflicts` field from a `NativeMergeResult`.
@@ -4820,14 +4830,14 @@ SMCAlefHandle smc_native_merge_result_diagnostics_get(SMCAlefHandle handle, uint
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_conflicts(SMCAlefHandle handle);
+char *smc_native_merge_result_conflicts(SmcHandle handle);
 
 /**
  * Number of elements in the `conflicts` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_merge_result_conflicts_len(SMCAlefHandle handle);
+uintptr_t smc_native_merge_result_conflicts_len(SmcHandle handle);
 
 /**
  * Get one element of the `conflicts` list as an owned `MergeConflict` handle.
@@ -4837,7 +4847,7 @@ uintptr_t smc_native_merge_result_conflicts_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_conflicts_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_merge_result_conflicts_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `output` field from a `NativeMergeResult`.
@@ -4846,7 +4856,7 @@ SMCAlefHandle smc_native_merge_result_conflicts_get(SMCAlefHandle handle, uintpt
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_output(SMCAlefHandle handle);
+char *smc_native_merge_result_output(SmcHandle handle);
 
 /**
  * Get the `policies` field from a `NativeMergeResult`.
@@ -4855,14 +4865,14 @@ char *smc_native_merge_result_output(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_policies(SMCAlefHandle handle);
+char *smc_native_merge_result_policies(SmcHandle handle);
 
 /**
  * Number of elements in the `policies` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_merge_result_policies_len(SMCAlefHandle handle);
+uintptr_t smc_native_merge_result_policies_len(SmcHandle handle);
 
 /**
  * Get one element of the `policies` list as an owned `PolicyReference` handle.
@@ -4872,7 +4882,7 @@ uintptr_t smc_native_merge_result_policies_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_policies_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_merge_result_policies_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `rejected_parse` field from a `NativeMergeResult`.
@@ -4881,7 +4891,7 @@ SMCAlefHandle smc_native_merge_result_policies_get(SMCAlefHandle handle, uintptr
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_rejected_parse(SMCAlefHandle handle);
+SmcHandle smc_native_merge_result_rejected_parse(SmcHandle handle);
 
 /**
  * Get the `input_parses` field from a `NativeMergeResult`.
@@ -4890,14 +4900,14 @@ SMCAlefHandle smc_native_merge_result_rejected_parse(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_input_parses(SMCAlefHandle handle);
+char *smc_native_merge_result_input_parses(SmcHandle handle);
 
 /**
  * Number of elements in the `input_parses` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_merge_result_input_parses_len(SMCAlefHandle handle);
+uintptr_t smc_native_merge_result_input_parses_len(SmcHandle handle);
 
 /**
  * Get one element of the `input_parses` list as an owned `CoreParseResult` handle.
@@ -4907,7 +4917,7 @@ uintptr_t smc_native_merge_result_input_parses_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_input_parses_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_merge_result_input_parses_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `output_parse` field from a `NativeMergeResult`.
@@ -4916,7 +4926,7 @@ SMCAlefHandle smc_native_merge_result_input_parses_get(SMCAlefHandle handle, uin
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_output_parse(SMCAlefHandle handle);
+SmcHandle smc_native_merge_result_output_parse(SmcHandle handle);
 
 /**
  * Get the `verification_failure` field from a `NativeMergeResult`.
@@ -4925,7 +4935,7 @@ SMCAlefHandle smc_native_merge_result_output_parse(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_verification_failure(SMCAlefHandle handle);
+SmcHandle smc_native_merge_result_verification_failure(SmcHandle handle);
 
 /**
  * Get the `input_failure` field from a `NativeMergeResult`.
@@ -4934,7 +4944,7 @@ SMCAlefHandle smc_native_merge_result_verification_failure(SMCAlefHandle handle)
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_input_failure(SMCAlefHandle handle);
+SmcHandle smc_native_merge_result_input_failure(SmcHandle handle);
 
 /**
  * Get the `analysis_rejections` field from a `NativeMergeResult`.
@@ -4943,14 +4953,14 @@ SMCAlefHandle smc_native_merge_result_input_failure(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_analysis_rejections(SMCAlefHandle handle);
+char *smc_native_merge_result_analysis_rejections(SmcHandle handle);
 
 /**
  * Number of elements in the `analysis_rejections` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_merge_result_analysis_rejections_len(SMCAlefHandle handle);
+uintptr_t smc_native_merge_result_analysis_rejections_len(SmcHandle handle);
 
 /**
  * Get one element of the `analysis_rejections` list as an owned `NativeAnalysisRejection` handle.
@@ -4960,8 +4970,7 @@ uintptr_t smc_native_merge_result_analysis_rejections_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_analysis_rejections_get(SMCAlefHandle handle,
-                                                              uintptr_t index);
+SmcHandle smc_native_merge_result_analysis_rejections_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `sources` field from a `NativeMergeResult`.
@@ -4970,14 +4979,14 @@ SMCAlefHandle smc_native_merge_result_analysis_rejections_get(SMCAlefHandle hand
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_sources(SMCAlefHandle handle);
+char *smc_native_merge_result_sources(SmcHandle handle);
 
 /**
  * Number of elements in the `sources` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_merge_result_sources_len(SMCAlefHandle handle);
+uintptr_t smc_native_merge_result_sources_len(SmcHandle handle);
 
 /**
  * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
@@ -4987,7 +4996,7 @@ uintptr_t smc_native_merge_result_sources_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_sources_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_merge_result_sources_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `output_source` field from a `NativeMergeResult`.
@@ -4996,7 +5005,7 @@ SMCAlefHandle smc_native_merge_result_sources_get(SMCAlefHandle handle, uintptr_
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_output_source(SMCAlefHandle handle);
+SmcHandle smc_native_merge_result_output_source(SmcHandle handle);
 
 /**
  * Get the `source_segments` field from a `NativeMergeResult`.
@@ -5005,14 +5014,14 @@ SMCAlefHandle smc_native_merge_result_output_source(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_native_merge_result_source_segments(SMCAlefHandle handle);
+char *smc_native_merge_result_source_segments(SmcHandle handle);
 
 /**
  * Number of elements in the `source_segments` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_native_merge_result_source_segments_len(SMCAlefHandle handle);
+uintptr_t smc_native_merge_result_source_segments_len(SmcHandle handle);
 
 /**
  * Get one element of the `source_segments` list as an owned `RetainedSourceSegment` handle.
@@ -5022,28 +5031,28 @@ uintptr_t smc_native_merge_result_source_segments_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_native_merge_result_source_segments_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_native_merge_result_source_segments_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Free a `OperationControl` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_control_free(SMCAlefHandle handle);
+void smc_operation_control_free(SmcHandle handle);
 
-SMCAlefHandle smc_operation_control_new(void);
-
-/**
- * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
- * be freed with the appropriate free function.
- */
-void smc_operation_control_cancel(SMCAlefHandle this_);
+SmcHandle smc_operation_control_new(void);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-int32_t smc_operation_control_is_cancelled(SMCAlefHandle this_);
+void smc_operation_control_cancel(SmcHandle this_);
+
+/**
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
+ */
+int32_t smc_operation_control_is_cancelled(SmcHandle this_);
 
 /**
  * Create a `OperationParserSelection` from a JSON string. Returns null on failure.
@@ -5051,7 +5060,7 @@ int32_t smc_operation_control_is_cancelled(SMCAlefHandle this_);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_operation_parser_selection_free`.
  */
-SMCAlefHandle smc_operation_parser_selection_from_json(const char *json);
+SmcHandle smc_operation_parser_selection_from_json(const char *json);
 
 /**
  * Serialize a `OperationParserSelection` to a JSON string. Returns null on failure.
@@ -5059,14 +5068,14 @@ SMCAlefHandle smc_operation_parser_selection_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_parser_selection_to_json(SMCAlefHandle handle);
+char *smc_operation_parser_selection_to_json(SmcHandle handle);
 
 /**
  * Free a `OperationParserSelection` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_parser_selection_free(SMCAlefHandle handle);
+void smc_operation_parser_selection_free(SmcHandle handle);
 
 /**
  * Get the `backend` field from a `OperationParserSelection`.
@@ -5075,7 +5084,7 @@ void smc_operation_parser_selection_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_parser_selection_backend(SMCAlefHandle handle);
+char *smc_operation_parser_selection_backend(SmcHandle handle);
 
 /**
  * Get the `preference` field from a `OperationParserSelection`.
@@ -5084,7 +5093,7 @@ char *smc_operation_parser_selection_backend(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_parser_selection_preference(SMCAlefHandle handle);
+char *smc_operation_parser_selection_preference(SmcHandle handle);
 
 /**
  * Get the `required_capabilities` field from a `OperationParserSelection`.
@@ -5093,7 +5102,7 @@ char *smc_operation_parser_selection_preference(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_parser_selection_required_capabilities(SMCAlefHandle handle);
+char *smc_operation_parser_selection_required_capabilities(SmcHandle handle);
 
 /**
  * Get the `profile_id` field from a `OperationParserSelection`.
@@ -5102,7 +5111,7 @@ char *smc_operation_parser_selection_required_capabilities(SMCAlefHandle handle)
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_parser_selection_profile_id(SMCAlefHandle handle);
+char *smc_operation_parser_selection_profile_id(SmcHandle handle);
 
 /**
  * Get the `language_version` field from a `OperationParserSelection`.
@@ -5111,7 +5120,7 @@ char *smc_operation_parser_selection_profile_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_parser_selection_language_version(SMCAlefHandle handle);
+char *smc_operation_parser_selection_language_version(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `OperationParserSelection`.
@@ -5120,7 +5129,7 @@ char *smc_operation_parser_selection_language_version(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_parser_selection_extra(SMCAlefHandle handle);
+char *smc_operation_parser_selection_extra(SmcHandle handle);
 
 /**
  * Create a `OperationProfileCatalog` from a JSON string. Returns null on failure.
@@ -5128,7 +5137,7 @@ char *smc_operation_parser_selection_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_operation_profile_catalog_free`.
  */
-SMCAlefHandle smc_operation_profile_catalog_from_json(const char *json);
+SmcHandle smc_operation_profile_catalog_from_json(const char *json);
 
 /**
  * Serialize a `OperationProfileCatalog` to a JSON string. Returns null on failure.
@@ -5136,14 +5145,14 @@ SMCAlefHandle smc_operation_profile_catalog_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_profile_catalog_to_json(SMCAlefHandle handle);
+char *smc_operation_profile_catalog_to_json(SmcHandle handle);
 
 /**
  * Free a `OperationProfileCatalog` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_profile_catalog_free(SMCAlefHandle handle);
+void smc_operation_profile_catalog_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `OperationProfileCatalog`.
@@ -5152,7 +5161,7 @@ void smc_operation_profile_catalog_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_catalog_schema(SMCAlefHandle handle);
+char *smc_operation_profile_catalog_schema(SmcHandle handle);
 
 /**
  * Get the `profiles` field from a `OperationProfileCatalog`.
@@ -5161,14 +5170,14 @@ char *smc_operation_profile_catalog_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_catalog_profiles(SMCAlefHandle handle);
+char *smc_operation_profile_catalog_profiles(SmcHandle handle);
 
 /**
  * Number of elements in the `profiles` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_operation_profile_catalog_profiles_len(SMCAlefHandle handle);
+uintptr_t smc_operation_profile_catalog_profiles_len(SmcHandle handle);
 
 /**
  * Get one element of the `profiles` list as an owned `OperationProfileDeclaration` handle.
@@ -5178,7 +5187,7 @@ uintptr_t smc_operation_profile_catalog_profiles_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_profile_catalog_profiles_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_operation_profile_catalog_profiles_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `OperationProfileDeclaration` from a JSON string. Returns null on failure.
@@ -5186,7 +5195,7 @@ SMCAlefHandle smc_operation_profile_catalog_profiles_get(SMCAlefHandle handle, u
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_operation_profile_declaration_free`.
  */
-SMCAlefHandle smc_operation_profile_declaration_from_json(const char *json);
+SmcHandle smc_operation_profile_declaration_from_json(const char *json);
 
 /**
  * Serialize a `OperationProfileDeclaration` to a JSON string. Returns null on failure.
@@ -5194,14 +5203,14 @@ SMCAlefHandle smc_operation_profile_declaration_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_profile_declaration_to_json(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_to_json(SmcHandle handle);
 
 /**
  * Free a `OperationProfileDeclaration` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_profile_declaration_free(SMCAlefHandle handle);
+void smc_operation_profile_declaration_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `OperationProfileDeclaration`.
@@ -5210,7 +5219,7 @@ void smc_operation_profile_declaration_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_id(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_id(SmcHandle handle);
 
 /**
  * Get the `provider_id` field from a `OperationProfileDeclaration`.
@@ -5219,7 +5228,7 @@ char *smc_operation_profile_declaration_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_provider_id(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_provider_id(SmcHandle handle);
 
 /**
  * Get the `family` field from a `OperationProfileDeclaration`.
@@ -5228,7 +5237,7 @@ char *smc_operation_profile_declaration_provider_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_family(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_family(SmcHandle handle);
 
 /**
  * Get the `explicit_dialects` field from a `OperationProfileDeclaration`.
@@ -5237,7 +5246,7 @@ char *smc_operation_profile_declaration_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_explicit_dialects(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_explicit_dialects(SmcHandle handle);
 
 /**
  * Get the `operations` field from a `OperationProfileDeclaration`.
@@ -5246,7 +5255,7 @@ char *smc_operation_profile_declaration_explicit_dialects(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_operations(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_operations(SmcHandle handle);
 
 /**
  * Get the `semantic_runtime` field from a `OperationProfileDeclaration`.
@@ -5255,7 +5264,7 @@ char *smc_operation_profile_declaration_operations(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_semantic_runtime(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_semantic_runtime(SmcHandle handle);
 
 /**
  * Get the `parser_contract` field from a `OperationProfileDeclaration`.
@@ -5264,7 +5273,7 @@ char *smc_operation_profile_declaration_semantic_runtime(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_parser_contract(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_parser_contract(SmcHandle handle);
 
 /**
  * Get the `required_native_extension` field from a `OperationProfileDeclaration`.
@@ -5273,14 +5282,14 @@ char *smc_operation_profile_declaration_parser_contract(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_required_native_extension(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_required_native_extension(SmcHandle handle);
 
 /**
  * Get the `parser_available` field from a `OperationProfileDeclaration`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_profile_declaration_parser_available(SMCAlefHandle handle);
+int32_t smc_operation_profile_declaration_parser_available(SmcHandle handle);
 
 /**
  * Report whether the `parser_available` field on a `OperationProfileDeclaration` is `Some`.
@@ -5293,7 +5302,7 @@ int32_t smc_operation_profile_declaration_parser_available(SMCAlefHandle handle)
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_profile_declaration_has_parser_available(SMCAlefHandle handle);
+int32_t smc_operation_profile_declaration_has_parser_available(SmcHandle handle);
 
 /**
  * Get the `syntax_scope` field from a `OperationProfileDeclaration`.
@@ -5302,7 +5311,7 @@ int32_t smc_operation_profile_declaration_has_parser_available(SMCAlefHandle han
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_syntax_scope(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_syntax_scope(SmcHandle handle);
 
 /**
  * Get the `limitations` field from a `OperationProfileDeclaration`.
@@ -5311,21 +5320,21 @@ char *smc_operation_profile_declaration_syntax_scope(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_profile_declaration_limitations(SMCAlefHandle handle);
+char *smc_operation_profile_declaration_limitations(SmcHandle handle);
 
 /**
  * Get the `experimental` field from a `OperationProfileDeclaration`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_profile_declaration_experimental(SMCAlefHandle handle);
+int32_t smc_operation_profile_declaration_experimental(SmcHandle handle);
 
 /**
  * Get the `approved_as_default` field from a `OperationProfileDeclaration`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_profile_declaration_approved_as_default(SMCAlefHandle handle);
+int32_t smc_operation_profile_declaration_approved_as_default(SmcHandle handle);
 
 /**
  * Create a `OperationRequest` from a JSON string. Returns null on failure.
@@ -5333,7 +5342,7 @@ int32_t smc_operation_profile_declaration_approved_as_default(SMCAlefHandle hand
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_operation_request_free`.
  */
-SMCAlefHandle smc_operation_request_from_json(const char *json);
+SmcHandle smc_operation_request_from_json(const char *json);
 
 /**
  * Serialize a `OperationRequest` to a JSON string. Returns null on failure.
@@ -5341,14 +5350,14 @@ SMCAlefHandle smc_operation_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_request_to_json(SMCAlefHandle handle);
+char *smc_operation_request_to_json(SmcHandle handle);
 
 /**
  * Free a `OperationRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_request_free(SMCAlefHandle handle);
+void smc_operation_request_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `OperationRequest`.
@@ -5357,7 +5366,7 @@ void smc_operation_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_request_schema(SMCAlefHandle handle);
+char *smc_operation_request_schema(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `OperationRequest`.
@@ -5366,7 +5375,7 @@ char *smc_operation_request_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_request_request_id(SMCAlefHandle handle);
+char *smc_operation_request_request_id(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `OperationRequest`.
@@ -5375,7 +5384,7 @@ char *smc_operation_request_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_request_operation(SMCAlefHandle handle);
+SmcHandle smc_operation_request_operation(SmcHandle handle);
 
 /**
  * Get the `provider_selection` field from a `OperationRequest`.
@@ -5384,7 +5393,7 @@ SMCAlefHandle smc_operation_request_operation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_request_provider_selection(SMCAlefHandle handle);
+SmcHandle smc_operation_request_provider_selection(SmcHandle handle);
 
 /**
  * Get the `parser_selection` field from a `OperationRequest`.
@@ -5393,7 +5402,7 @@ SMCAlefHandle smc_operation_request_provider_selection(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_request_parser_selection(SMCAlefHandle handle);
+SmcHandle smc_operation_request_parser_selection(SmcHandle handle);
 
 /**
  * Get the `sources` field from a `OperationRequest`.
@@ -5402,7 +5411,7 @@ SMCAlefHandle smc_operation_request_parser_selection(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_request_sources(SMCAlefHandle handle);
+char *smc_operation_request_sources(SmcHandle handle);
 
 /**
  * Get the `path_name` field from a `OperationRequest`.
@@ -5411,7 +5420,7 @@ char *smc_operation_request_sources(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_request_path_name(SMCAlefHandle handle);
+char *smc_operation_request_path_name(SmcHandle handle);
 
 /**
  * Get the `extensions` field from a `OperationRequest`.
@@ -5420,14 +5429,14 @@ char *smc_operation_request_path_name(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_request_extensions(SMCAlefHandle handle);
+char *smc_operation_request_extensions(SmcHandle handle);
 
 /**
  * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_operation_request_extensions_len(SMCAlefHandle handle);
+uintptr_t smc_operation_request_extensions_len(SmcHandle handle);
 
 /**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
@@ -5437,7 +5446,7 @@ uintptr_t smc_operation_request_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_request_extensions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_operation_request_extensions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `OperationRequest`.
@@ -5446,7 +5455,7 @@ SMCAlefHandle smc_operation_request_extensions_get(SMCAlefHandle handle, uintptr
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_request_metadata(SMCAlefHandle handle);
+char *smc_operation_request_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `OperationRequest`.
@@ -5455,7 +5464,7 @@ char *smc_operation_request_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_request_extra(SMCAlefHandle handle);
+char *smc_operation_request_extra(SmcHandle handle);
 
 /**
  * Create a `OperationResult` from a JSON string. Returns null on failure.
@@ -5463,7 +5472,7 @@ char *smc_operation_request_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_operation_result_free`.
  */
-SMCAlefHandle smc_operation_result_from_json(const char *json);
+SmcHandle smc_operation_result_from_json(const char *json);
 
 /**
  * Serialize a `OperationResult` to a JSON string. Returns null on failure.
@@ -5471,14 +5480,14 @@ SMCAlefHandle smc_operation_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_result_to_json(SMCAlefHandle handle);
+char *smc_operation_result_to_json(SmcHandle handle);
 
 /**
  * Free a `OperationResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_result_free(SMCAlefHandle handle);
+void smc_operation_result_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `OperationResult`.
@@ -5487,7 +5496,7 @@ void smc_operation_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_schema(SMCAlefHandle handle);
+char *smc_operation_result_schema(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `OperationResult`.
@@ -5496,7 +5505,7 @@ char *smc_operation_result_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_request_id(SMCAlefHandle handle);
+char *smc_operation_result_request_id(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `OperationResult`.
@@ -5505,14 +5514,14 @@ char *smc_operation_result_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_operation(SMCAlefHandle handle);
+SmcHandle smc_operation_result_operation(SmcHandle handle);
 
 /**
  * Get the `ok` field from a `OperationResult`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_result_ok(SMCAlefHandle handle);
+int32_t smc_operation_result_ok(SmcHandle handle);
 
 /**
  * Get the `provider` field from a `OperationResult`.
@@ -5521,7 +5530,7 @@ int32_t smc_operation_result_ok(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_provider(SMCAlefHandle handle);
+SmcHandle smc_operation_result_provider(SmcHandle handle);
 
 /**
  * Get the `profile` field from a `OperationResult`.
@@ -5530,7 +5539,7 @@ SMCAlefHandle smc_operation_result_provider(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_profile(SMCAlefHandle handle);
+SmcHandle smc_operation_result_profile(SmcHandle handle);
 
 /**
  * Get the `diagnostics` field from a `OperationResult`.
@@ -5539,7 +5548,7 @@ SMCAlefHandle smc_operation_result_profile(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_diagnostics(SMCAlefHandle handle);
+char *smc_operation_result_diagnostics(SmcHandle handle);
 
 /**
  * Get the `changes` field from a `OperationResult`.
@@ -5548,14 +5557,14 @@ char *smc_operation_result_diagnostics(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_changes(SMCAlefHandle handle);
+char *smc_operation_result_changes(SmcHandle handle);
 
 /**
  * Number of elements in the `changes` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_operation_result_changes_len(SMCAlefHandle handle);
+uintptr_t smc_operation_result_changes_len(SmcHandle handle);
 
 /**
  * Get one element of the `changes` list as an owned `ResultChange` handle.
@@ -5565,7 +5574,7 @@ uintptr_t smc_operation_result_changes_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_changes_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_operation_result_changes_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `conflicts` field from a `OperationResult`.
@@ -5574,7 +5583,7 @@ SMCAlefHandle smc_operation_result_changes_get(SMCAlefHandle handle, uintptr_t i
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_conflicts(SMCAlefHandle handle);
+char *smc_operation_result_conflicts(SmcHandle handle);
 
 /**
  * Get the `fallbacks` field from a `OperationResult`.
@@ -5583,7 +5592,7 @@ char *smc_operation_result_conflicts(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_fallbacks(SMCAlefHandle handle);
+char *smc_operation_result_fallbacks(SmcHandle handle);
 
 /**
  * Get the `render_report` field from a `OperationResult`.
@@ -5592,7 +5601,7 @@ char *smc_operation_result_fallbacks(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_render_report(SMCAlefHandle handle);
+char *smc_operation_result_render_report(SmcHandle handle);
 
 /**
  * Get the `verification` field from a `OperationResult`.
@@ -5601,7 +5610,7 @@ char *smc_operation_result_render_report(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_verification(SMCAlefHandle handle);
+SmcHandle smc_operation_result_verification(SmcHandle handle);
 
 /**
  * Get the `analysis` field from a `OperationResult`.
@@ -5610,7 +5619,7 @@ SMCAlefHandle smc_operation_result_verification(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_analysis(SMCAlefHandle handle);
+SmcHandle smc_operation_result_analysis(SmcHandle handle);
 
 /**
  * Get the `diff` field from a `OperationResult`.
@@ -5619,7 +5628,7 @@ SMCAlefHandle smc_operation_result_analysis(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_diff(SMCAlefHandle handle);
+SmcHandle smc_operation_result_diff(SmcHandle handle);
 
 /**
  * Get the `output` field from a `OperationResult`.
@@ -5628,7 +5637,7 @@ SMCAlefHandle smc_operation_result_diff(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_output(SMCAlefHandle handle);
+char *smc_operation_result_output(SmcHandle handle);
 
 /**
  * Get the `conflicted_output` field from a `OperationResult`.
@@ -5637,7 +5646,7 @@ char *smc_operation_result_output(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_conflicted_output(SMCAlefHandle handle);
+char *smc_operation_result_conflicted_output(SmcHandle handle);
 
 /**
  * Get the `extensions` field from a `OperationResult`.
@@ -5646,14 +5655,14 @@ char *smc_operation_result_conflicted_output(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_extensions(SMCAlefHandle handle);
+char *smc_operation_result_extensions(SmcHandle handle);
 
 /**
  * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_operation_result_extensions_len(SMCAlefHandle handle);
+uintptr_t smc_operation_result_extensions_len(SmcHandle handle);
 
 /**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
@@ -5663,7 +5672,7 @@ uintptr_t smc_operation_result_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_result_extensions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_operation_result_extensions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `OperationResult`.
@@ -5672,7 +5681,7 @@ SMCAlefHandle smc_operation_result_extensions_get(SMCAlefHandle handle, uintptr_
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_metadata(SMCAlefHandle handle);
+char *smc_operation_result_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `OperationResult`.
@@ -5681,7 +5690,7 @@ char *smc_operation_result_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_result_extra(SMCAlefHandle handle);
+char *smc_operation_result_extra(SmcHandle handle);
 
 /**
  * Create a `OperationSource` from a JSON string. Returns null on failure.
@@ -5689,7 +5698,7 @@ char *smc_operation_result_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_operation_source_free`.
  */
-SMCAlefHandle smc_operation_source_from_json(const char *json);
+SmcHandle smc_operation_source_from_json(const char *json);
 
 /**
  * Serialize a `OperationSource` to a JSON string. Returns null on failure.
@@ -5697,14 +5706,14 @@ SMCAlefHandle smc_operation_source_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_source_to_json(SMCAlefHandle handle);
+char *smc_operation_source_to_json(SmcHandle handle);
 
 /**
  * Free a `OperationSource` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_source_free(SMCAlefHandle handle);
+void smc_operation_source_free(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `OperationSource`.
@@ -5713,7 +5722,7 @@ void smc_operation_source_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_source_source_id(SMCAlefHandle handle);
+char *smc_operation_source_source_id(SmcHandle handle);
 
 /**
  * Get the `role` field from a `OperationSource`.
@@ -5722,14 +5731,14 @@ char *smc_operation_source_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_source_role(SMCAlefHandle handle);
+SmcHandle smc_operation_source_role(SmcHandle handle);
 
 /**
  * Get the `byte_length` field from a `OperationSource`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_operation_source_byte_length(SMCAlefHandle handle);
+uint64_t smc_operation_source_byte_length(SmcHandle handle);
 
 /**
  * Get the `sha256` field from a `OperationSource`.
@@ -5738,7 +5747,7 @@ uint64_t smc_operation_source_byte_length(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_source_sha256(SMCAlefHandle handle);
+char *smc_operation_source_sha256(SmcHandle handle);
 
 /**
  * Get the `encoding` field from a `OperationSource`.
@@ -5747,7 +5756,7 @@ char *smc_operation_source_sha256(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_source_encoding(SMCAlefHandle handle);
+char *smc_operation_source_encoding(SmcHandle handle);
 
 /**
  * Get the `content` field from a `OperationSource`.
@@ -5756,7 +5765,7 @@ char *smc_operation_source_encoding(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_source_content(SMCAlefHandle handle);
+char *smc_operation_source_content(SmcHandle handle);
 
 /**
  * Get the `bytes` field from a `OperationSource`.
@@ -5765,7 +5774,7 @@ char *smc_operation_source_content(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint8_t *smc_operation_source_bytes(SMCAlefHandle handle, uintptr_t *out_len);
+uint8_t *smc_operation_source_bytes(SmcHandle handle, uintptr_t *out_len);
 
 /**
  * Get the `reference` field from a `OperationSource`.
@@ -5774,14 +5783,14 @@ uint8_t *smc_operation_source_bytes(SMCAlefHandle handle, uintptr_t *out_len);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_source_reference(SMCAlefHandle handle);
+char *smc_operation_source_reference(SmcHandle handle);
 
 /**
  * Get the `bom` field from a `OperationSource`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_source_bom(SMCAlefHandle handle);
+int32_t smc_operation_source_bom(SmcHandle handle);
 
 /**
  * Report whether the `bom` field on a `OperationSource` is `Some`.
@@ -5794,7 +5803,7 @@ int32_t smc_operation_source_bom(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_source_has_bom(SMCAlefHandle handle);
+int32_t smc_operation_source_has_bom(SmcHandle handle);
 
 /**
  * Get the `line_endings` field from a `OperationSource`.
@@ -5803,14 +5812,14 @@ int32_t smc_operation_source_has_bom(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_operation_source_line_endings(SMCAlefHandle handle);
+SmcHandle smc_operation_source_line_endings(SmcHandle handle);
 
 /**
  * Get the `final_newline` field from a `OperationSource`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_source_final_newline(SMCAlefHandle handle);
+int32_t smc_operation_source_final_newline(SmcHandle handle);
 
 /**
  * Report whether the `final_newline` field on a `OperationSource` is `Some`.
@@ -5823,7 +5832,7 @@ int32_t smc_operation_source_final_newline(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_operation_source_has_final_newline(SMCAlefHandle handle);
+int32_t smc_operation_source_has_final_newline(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `OperationSource`.
@@ -5832,7 +5841,7 @@ int32_t smc_operation_source_has_final_newline(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_operation_source_extra(SMCAlefHandle handle);
+char *smc_operation_source_extra(SmcHandle handle);
 
 /**
  * Create a `OwnedSourceRegion` from a JSON string. Returns null on failure.
@@ -5840,7 +5849,7 @@ char *smc_operation_source_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_owned_source_region_free`.
  */
-SMCAlefHandle smc_owned_source_region_from_json(const char *json);
+SmcHandle smc_owned_source_region_from_json(const char *json);
 
 /**
  * Serialize a `OwnedSourceRegion` to a JSON string. Returns null on failure.
@@ -5848,14 +5857,14 @@ SMCAlefHandle smc_owned_source_region_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_owned_source_region_to_json(SMCAlefHandle handle);
+char *smc_owned_source_region_to_json(SmcHandle handle);
 
 /**
  * Free a `OwnedSourceRegion` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_owned_source_region_free(SMCAlefHandle handle);
+void smc_owned_source_region_free(SmcHandle handle);
 
 /**
  * Get the `node_id` field from a `OwnedSourceRegion`.
@@ -5864,7 +5873,7 @@ void smc_owned_source_region_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owned_source_region_node_id(SMCAlefHandle handle);
+char *smc_owned_source_region_node_id(SmcHandle handle);
 
 /**
  * Get the `region_kind` field from a `OwnedSourceRegion`.
@@ -5873,35 +5882,35 @@ char *smc_owned_source_region_node_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owned_source_region_region_kind(SMCAlefHandle handle);
+char *smc_owned_source_region_region_kind(SmcHandle handle);
 
 /**
  * Get the `start_byte` field from a `OwnedSourceRegion`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_owned_source_region_start_byte(SMCAlefHandle handle);
+uintptr_t smc_owned_source_region_start_byte(SmcHandle handle);
 
 /**
  * Get the `end_byte` field from a `OwnedSourceRegion`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_owned_source_region_end_byte(SMCAlefHandle handle);
+uintptr_t smc_owned_source_region_end_byte(SmcHandle handle);
 
 /**
  * Get the `start_line` field from a `OwnedSourceRegion`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_owned_source_region_start_line(SMCAlefHandle handle);
+uintptr_t smc_owned_source_region_start_line(SmcHandle handle);
 
 /**
  * Get the `end_line` field from a `OwnedSourceRegion`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_owned_source_region_end_line(SMCAlefHandle handle);
+uintptr_t smc_owned_source_region_end_line(SmcHandle handle);
 
 /**
  * Create a `OwnerChange` from a JSON string. Returns null on failure.
@@ -5909,7 +5918,7 @@ uintptr_t smc_owned_source_region_end_line(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_owner_change_free`.
  */
-SMCAlefHandle smc_owner_change_from_json(const char *json);
+SmcHandle smc_owner_change_from_json(const char *json);
 
 /**
  * Serialize a `OwnerChange` to a JSON string. Returns null on failure.
@@ -5917,14 +5926,14 @@ SMCAlefHandle smc_owner_change_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_owner_change_to_json(SMCAlefHandle handle);
+char *smc_owner_change_to_json(SmcHandle handle);
 
 /**
  * Free a `OwnerChange` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_owner_change_free(SMCAlefHandle handle);
+void smc_owner_change_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `OwnerChange`.
@@ -5933,7 +5942,7 @@ void smc_owner_change_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_change_id(SMCAlefHandle handle);
+char *smc_owner_change_id(SmcHandle handle);
 
 /**
  * Get the `owner_id` field from a `OwnerChange`.
@@ -5942,7 +5951,7 @@ char *smc_owner_change_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_change_owner_id(SMCAlefHandle handle);
+char *smc_owner_change_owner_id(SmcHandle handle);
 
 /**
  * Get the `before_path` field from a `OwnerChange`.
@@ -5951,7 +5960,7 @@ char *smc_owner_change_owner_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_change_before_path(SMCAlefHandle handle);
+char *smc_owner_change_before_path(SmcHandle handle);
 
 /**
  * Get the `after_path` field from a `OwnerChange`.
@@ -5960,7 +5969,7 @@ char *smc_owner_change_before_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_change_after_path(SMCAlefHandle handle);
+char *smc_owner_change_after_path(SmcHandle handle);
 
 /**
  * Get the `kind` field from a `OwnerChange`.
@@ -5969,7 +5978,7 @@ char *smc_owner_change_after_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_change_kind(SMCAlefHandle handle);
+SmcHandle smc_owner_change_kind(SmcHandle handle);
 
 /**
  * Get the `before` field from a `OwnerChange`.
@@ -5978,7 +5987,7 @@ SMCAlefHandle smc_owner_change_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_change_before(SMCAlefHandle handle);
+SmcHandle smc_owner_change_before(SmcHandle handle);
 
 /**
  * Get the `after` field from a `OwnerChange`.
@@ -5987,7 +5996,7 @@ SMCAlefHandle smc_owner_change_before(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_change_after(SMCAlefHandle handle);
+SmcHandle smc_owner_change_after(SmcHandle handle);
 
 /**
  * Create a `OwnerDiff` from a JSON string. Returns null on failure.
@@ -5995,7 +6004,7 @@ SMCAlefHandle smc_owner_change_after(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_owner_diff_free`.
  */
-SMCAlefHandle smc_owner_diff_from_json(const char *json);
+SmcHandle smc_owner_diff_from_json(const char *json);
 
 /**
  * Serialize a `OwnerDiff` to a JSON string. Returns null on failure.
@@ -6003,14 +6012,14 @@ SMCAlefHandle smc_owner_diff_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_owner_diff_to_json(SMCAlefHandle handle);
+char *smc_owner_diff_to_json(SmcHandle handle);
 
 /**
  * Free a `OwnerDiff` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_owner_diff_free(SMCAlefHandle handle);
+void smc_owner_diff_free(SmcHandle handle);
 
 /**
  * Get the `sources` field from a `OwnerDiff`.
@@ -6019,14 +6028,14 @@ void smc_owner_diff_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_diff_sources(SMCAlefHandle handle);
+char *smc_owner_diff_sources(SmcHandle handle);
 
 /**
  * Number of elements in the `sources` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_owner_diff_sources_len(SMCAlefHandle handle);
+uintptr_t smc_owner_diff_sources_len(SmcHandle handle);
 
 /**
  * Get one element of the `sources` list as an owned `SourceDescriptor` handle.
@@ -6036,7 +6045,7 @@ uintptr_t smc_owner_diff_sources_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_diff_sources_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_owner_diff_sources_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `changes` field from a `OwnerDiff`.
@@ -6045,14 +6054,14 @@ SMCAlefHandle smc_owner_diff_sources_get(SMCAlefHandle handle, uintptr_t index);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_diff_changes(SMCAlefHandle handle);
+char *smc_owner_diff_changes(SmcHandle handle);
 
 /**
  * Number of elements in the `changes` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_owner_diff_changes_len(SMCAlefHandle handle);
+uintptr_t smc_owner_diff_changes_len(SmcHandle handle);
 
 /**
  * Get one element of the `changes` list as an owned `OwnerChange` handle.
@@ -6062,7 +6071,7 @@ uintptr_t smc_owner_diff_changes_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_diff_changes_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_owner_diff_changes_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `before_owner_order` field from a `OwnerDiff`.
@@ -6071,7 +6080,7 @@ SMCAlefHandle smc_owner_diff_changes_get(SMCAlefHandle handle, uintptr_t index);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_diff_before_owner_order(SMCAlefHandle handle);
+char *smc_owner_diff_before_owner_order(SmcHandle handle);
 
 /**
  * Get the `after_owner_order` field from a `OwnerDiff`.
@@ -6080,7 +6089,7 @@ char *smc_owner_diff_before_owner_order(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_diff_after_owner_order(SMCAlefHandle handle);
+char *smc_owner_diff_after_owner_order(SmcHandle handle);
 
 /**
  * Get the `before_layout` field from a `OwnerDiff`.
@@ -6089,14 +6098,14 @@ char *smc_owner_diff_after_owner_order(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_diff_before_layout(SMCAlefHandle handle);
+char *smc_owner_diff_before_layout(SmcHandle handle);
 
 /**
  * Number of elements in the `before_layout` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_owner_diff_before_layout_len(SMCAlefHandle handle);
+uintptr_t smc_owner_diff_before_layout_len(SmcHandle handle);
 
 /**
  * Get one element of the `before_layout` list as an owned `DiffSourceRegion` handle.
@@ -6106,7 +6115,7 @@ uintptr_t smc_owner_diff_before_layout_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_diff_before_layout_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_owner_diff_before_layout_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `after_layout` field from a `OwnerDiff`.
@@ -6115,14 +6124,14 @@ SMCAlefHandle smc_owner_diff_before_layout_get(SMCAlefHandle handle, uintptr_t i
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_owner_diff_after_layout(SMCAlefHandle handle);
+char *smc_owner_diff_after_layout(SmcHandle handle);
 
 /**
  * Number of elements in the `after_layout` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_owner_diff_after_layout_len(SMCAlefHandle handle);
+uintptr_t smc_owner_diff_after_layout_len(SmcHandle handle);
 
 /**
  * Get one element of the `after_layout` list as an owned `DiffSourceRegion` handle.
@@ -6132,7 +6141,7 @@ uintptr_t smc_owner_diff_after_layout_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_owner_diff_after_layout_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_owner_diff_after_layout_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ParseBatchRequest` from a JSON string. Returns null on failure.
@@ -6140,7 +6149,7 @@ SMCAlefHandle smc_owner_diff_after_layout_get(SMCAlefHandle handle, uintptr_t in
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_batch_request_free`.
  */
-SMCAlefHandle smc_parse_batch_request_from_json(const char *json);
+SmcHandle smc_parse_batch_request_from_json(const char *json);
 
 /**
  * Serialize a `ParseBatchRequest` to a JSON string. Returns null on failure.
@@ -6148,14 +6157,14 @@ SMCAlefHandle smc_parse_batch_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_batch_request_to_json(SMCAlefHandle handle);
+char *smc_parse_batch_request_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseBatchRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_batch_request_free(SMCAlefHandle handle);
+void smc_parse_batch_request_free(SmcHandle handle);
 
 /**
  * Get the `items` field from a `ParseBatchRequest`.
@@ -6164,14 +6173,14 @@ void smc_parse_batch_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_batch_request_items(SMCAlefHandle handle);
+char *smc_parse_batch_request_items(SmcHandle handle);
 
 /**
  * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_batch_request_items_len(SMCAlefHandle handle);
+uintptr_t smc_parse_batch_request_items_len(SmcHandle handle);
 
 /**
  * Get one element of the `items` list as an owned `ParseRequest` handle.
@@ -6181,7 +6190,7 @@ uintptr_t smc_parse_batch_request_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parse_batch_request_items_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ParseBatchResult` from a JSON string. Returns null on failure.
@@ -6189,7 +6198,7 @@ SMCAlefHandle smc_parse_batch_request_items_get(SMCAlefHandle handle, uintptr_t 
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_batch_result_free`.
  */
-SMCAlefHandle smc_parse_batch_result_from_json(const char *json);
+SmcHandle smc_parse_batch_result_from_json(const char *json);
 
 /**
  * Serialize a `ParseBatchResult` to a JSON string. Returns null on failure.
@@ -6197,14 +6206,14 @@ SMCAlefHandle smc_parse_batch_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_batch_result_to_json(SMCAlefHandle handle);
+char *smc_parse_batch_result_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseBatchResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_batch_result_free(SMCAlefHandle handle);
+void smc_parse_batch_result_free(SmcHandle handle);
 
 /**
  * Get the `items` field from a `ParseBatchResult`.
@@ -6213,14 +6222,14 @@ void smc_parse_batch_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_batch_result_items(SMCAlefHandle handle);
+char *smc_parse_batch_result_items(SmcHandle handle);
 
 /**
  * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_batch_result_items_len(SMCAlefHandle handle);
+uintptr_t smc_parse_batch_result_items_len(SmcHandle handle);
 
 /**
  * Get one element of the `items` list as an owned `ParseOutput` handle.
@@ -6230,7 +6239,7 @@ uintptr_t smc_parse_batch_result_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parse_batch_result_items_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ParseComment` from a JSON string. Returns null on failure.
@@ -6238,7 +6247,7 @@ SMCAlefHandle smc_parse_batch_result_items_get(SMCAlefHandle handle, uintptr_t i
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_comment_free`.
  */
-SMCAlefHandle smc_parse_comment_from_json(const char *json);
+SmcHandle smc_parse_comment_from_json(const char *json);
 
 /**
  * Serialize a `ParseComment` to a JSON string. Returns null on failure.
@@ -6246,14 +6255,14 @@ SMCAlefHandle smc_parse_comment_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_comment_to_json(SMCAlefHandle handle);
+char *smc_parse_comment_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseComment` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_comment_free(SMCAlefHandle handle);
+void smc_parse_comment_free(SmcHandle handle);
 
 /**
  * Get the `node_id` field from a `ParseComment`.
@@ -6262,7 +6271,7 @@ void smc_parse_comment_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_comment_node_id(SMCAlefHandle handle);
+char *smc_parse_comment_node_id(SmcHandle handle);
 
 /**
  * Get the `native_kind` field from a `ParseComment`.
@@ -6271,7 +6280,7 @@ char *smc_parse_comment_node_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_comment_native_kind(SMCAlefHandle handle);
+char *smc_parse_comment_native_kind(SmcHandle handle);
 
 /**
  * Get the `attachment_hint` field from a `ParseComment`.
@@ -6280,7 +6289,7 @@ char *smc_parse_comment_native_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_comment_attachment_hint(SMCAlefHandle handle);
+SmcHandle smc_parse_comment_attachment_hint(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `ParseComment`.
@@ -6289,7 +6298,7 @@ SMCAlefHandle smc_parse_comment_attachment_hint(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_comment_metadata(SMCAlefHandle handle);
+char *smc_parse_comment_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ParseComment`.
@@ -6298,7 +6307,7 @@ char *smc_parse_comment_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_comment_extra(SMCAlefHandle handle);
+char *smc_parse_comment_extra(SmcHandle handle);
 
 /**
  * Create a `ParseDiagnostic` from a JSON string. Returns null on failure.
@@ -6306,7 +6315,7 @@ char *smc_parse_comment_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_diagnostic_free`.
  */
-SMCAlefHandle smc_parse_diagnostic_from_json(const char *json);
+SmcHandle smc_parse_diagnostic_from_json(const char *json);
 
 /**
  * Serialize a `ParseDiagnostic` to a JSON string. Returns null on failure.
@@ -6314,14 +6323,14 @@ SMCAlefHandle smc_parse_diagnostic_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_diagnostic_to_json(SMCAlefHandle handle);
+char *smc_parse_diagnostic_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseDiagnostic` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_diagnostic_free(SMCAlefHandle handle);
+void smc_parse_diagnostic_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `ParseDiagnostic`.
@@ -6330,7 +6339,7 @@ void smc_parse_diagnostic_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_diagnostic_id(SMCAlefHandle handle);
+char *smc_parse_diagnostic_id(SmcHandle handle);
 
 /**
  * Get the `severity` field from a `ParseDiagnostic`.
@@ -6339,7 +6348,7 @@ char *smc_parse_diagnostic_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_diagnostic_severity(SMCAlefHandle handle);
+SmcHandle smc_parse_diagnostic_severity(SmcHandle handle);
 
 /**
  * Get the `category` field from a `ParseDiagnostic`.
@@ -6348,7 +6357,7 @@ SMCAlefHandle smc_parse_diagnostic_severity(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_diagnostic_category(SMCAlefHandle handle);
+char *smc_parse_diagnostic_category(SmcHandle handle);
 
 /**
  * Get the `code` field from a `ParseDiagnostic`.
@@ -6357,7 +6366,7 @@ char *smc_parse_diagnostic_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_diagnostic_code(SMCAlefHandle handle);
+char *smc_parse_diagnostic_code(SmcHandle handle);
 
 /**
  * Get the `message` field from a `ParseDiagnostic`.
@@ -6366,7 +6375,7 @@ char *smc_parse_diagnostic_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_diagnostic_message(SMCAlefHandle handle);
+char *smc_parse_diagnostic_message(SmcHandle handle);
 
 /**
  * Get the `source_role` field from a `ParseDiagnostic`.
@@ -6375,7 +6384,7 @@ char *smc_parse_diagnostic_message(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_diagnostic_source_role(SMCAlefHandle handle);
+SmcHandle smc_parse_diagnostic_source_role(SmcHandle handle);
 
 /**
  * Get the `span` field from a `ParseDiagnostic`.
@@ -6384,7 +6393,7 @@ SMCAlefHandle smc_parse_diagnostic_source_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_diagnostic_span(SMCAlefHandle handle);
+SmcHandle smc_parse_diagnostic_span(SmcHandle handle);
 
 /**
  * Get the `node_id` field from a `ParseDiagnostic`.
@@ -6393,14 +6402,14 @@ SMCAlefHandle smc_parse_diagnostic_span(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_diagnostic_node_id(SMCAlefHandle handle);
+char *smc_parse_diagnostic_node_id(SmcHandle handle);
 
 /**
  * Get the `blocking` field from a `ParseDiagnostic`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_diagnostic_blocking(SMCAlefHandle handle);
+int32_t smc_parse_diagnostic_blocking(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `ParseDiagnostic`.
@@ -6409,7 +6418,7 @@ int32_t smc_parse_diagnostic_blocking(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_diagnostic_metadata(SMCAlefHandle handle);
+char *smc_parse_diagnostic_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ParseDiagnostic`.
@@ -6418,7 +6427,7 @@ char *smc_parse_diagnostic_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_diagnostic_extra(SMCAlefHandle handle);
+char *smc_parse_diagnostic_extra(SmcHandle handle);
 
 /**
  * Create a `ParseLimits` from a JSON string. Returns null on failure.
@@ -6426,7 +6435,7 @@ char *smc_parse_diagnostic_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_limits_free`.
  */
-SMCAlefHandle smc_parse_limits_from_json(const char *json);
+SmcHandle smc_parse_limits_from_json(const char *json);
 
 /**
  * Serialize a `ParseLimits` to a JSON string. Returns null on failure.
@@ -6434,49 +6443,49 @@ SMCAlefHandle smc_parse_limits_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_limits_to_json(SMCAlefHandle handle);
+char *smc_parse_limits_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseLimits` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_limits_free(SMCAlefHandle handle);
+void smc_parse_limits_free(SmcHandle handle);
 
 /**
  * Get the `max_batch_items` field from a `ParseLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_limits_max_batch_items(SMCAlefHandle handle);
+uintptr_t smc_parse_limits_max_batch_items(SmcHandle handle);
 
 /**
  * Get the `max_input_bytes` field from a `ParseLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_parse_limits_max_input_bytes(SMCAlefHandle handle);
+uint64_t smc_parse_limits_max_input_bytes(SmcHandle handle);
 
 /**
  * Get the `max_nodes` field from a `ParseLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_limits_max_nodes(SMCAlefHandle handle);
+uintptr_t smc_parse_limits_max_nodes(SmcHandle handle);
 
 /**
  * Get the `max_diagnostics` field from a `ParseLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_limits_max_diagnostics(SMCAlefHandle handle);
+uintptr_t smc_parse_limits_max_diagnostics(SmcHandle handle);
 
 /**
  * Get the `timeout_millis` field from a `ParseLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_parse_limits_timeout_millis(SMCAlefHandle handle);
+uint64_t smc_parse_limits_timeout_millis(SmcHandle handle);
 
 /**
  * Report whether the `timeout_millis` field on a `ParseLimits` is `Some`.
@@ -6489,7 +6498,7 @@ uint64_t smc_parse_limits_timeout_millis(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_limits_has_timeout_millis(SMCAlefHandle handle);
+int32_t smc_parse_limits_has_timeout_millis(SmcHandle handle);
 
 /**
  * Create a `ParseNode` from a JSON string. Returns null on failure.
@@ -6497,7 +6506,7 @@ int32_t smc_parse_limits_has_timeout_millis(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_node_free`.
  */
-SMCAlefHandle smc_parse_node_from_json(const char *json);
+SmcHandle smc_parse_node_from_json(const char *json);
 
 /**
  * Serialize a `ParseNode` to a JSON string. Returns null on failure.
@@ -6505,14 +6514,14 @@ SMCAlefHandle smc_parse_node_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_node_to_json(SMCAlefHandle handle);
+char *smc_parse_node_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseNode` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_node_free(SMCAlefHandle handle);
+void smc_parse_node_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `ParseNode`.
@@ -6521,7 +6530,7 @@ void smc_parse_node_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_id(SMCAlefHandle handle);
+char *smc_parse_node_id(SmcHandle handle);
 
 /**
  * Get the `kind` field from a `ParseNode`.
@@ -6530,7 +6539,7 @@ char *smc_parse_node_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_kind(SMCAlefHandle handle);
+char *smc_parse_node_kind(SmcHandle handle);
 
 /**
  * Get the `native_type` field from a `ParseNode`.
@@ -6539,7 +6548,7 @@ char *smc_parse_node_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_native_type(SMCAlefHandle handle);
+char *smc_parse_node_native_type(SmcHandle handle);
 
 /**
  * Get the `role` field from a `ParseNode`.
@@ -6548,28 +6557,28 @@ char *smc_parse_node_native_type(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_node_role(SMCAlefHandle handle);
+SmcHandle smc_parse_node_role(SmcHandle handle);
 
 /**
  * Get the `named` field from a `ParseNode`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_node_named(SMCAlefHandle handle);
+int32_t smc_parse_node_named(SmcHandle handle);
 
 /**
  * Get the `missing` field from a `ParseNode`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_node_missing(SMCAlefHandle handle);
+int32_t smc_parse_node_missing(SmcHandle handle);
 
 /**
  * Get the `has_error` field from a `ParseNode`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_node_has_error(SMCAlefHandle handle);
+int32_t smc_parse_node_has_error(SmcHandle handle);
 
 /**
  * Get the `span` field from a `ParseNode`.
@@ -6578,7 +6587,7 @@ int32_t smc_parse_node_has_error(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_node_span(SMCAlefHandle handle);
+SmcHandle smc_parse_node_span(SmcHandle handle);
 
 /**
  * Get the `parent_id` field from a `ParseNode`.
@@ -6587,7 +6596,7 @@ SMCAlefHandle smc_parse_node_span(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_parent_id(SMCAlefHandle handle);
+char *smc_parse_node_parent_id(SmcHandle handle);
 
 /**
  * Get the `children` field from a `ParseNode`.
@@ -6596,14 +6605,14 @@ char *smc_parse_node_parent_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_children(SMCAlefHandle handle);
+char *smc_parse_node_children(SmcHandle handle);
 
 /**
  * Number of elements in the `children` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_node_children_len(SMCAlefHandle handle);
+uintptr_t smc_parse_node_children_len(SmcHandle handle);
 
 /**
  * Get one element of the `children` list as an owned `ChildEdge` handle.
@@ -6613,7 +6622,7 @@ uintptr_t smc_parse_node_children_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_node_children_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parse_node_children_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `semantic_roles` field from a `ParseNode`.
@@ -6622,7 +6631,7 @@ SMCAlefHandle smc_parse_node_children_get(SMCAlefHandle handle, uintptr_t index)
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_semantic_roles(SMCAlefHandle handle);
+char *smc_parse_node_semantic_roles(SmcHandle handle);
 
 /**
  * Get the `unsupported_features` field from a `ParseNode`.
@@ -6631,7 +6640,7 @@ char *smc_parse_node_semantic_roles(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_unsupported_features(SMCAlefHandle handle);
+char *smc_parse_node_unsupported_features(SmcHandle handle);
 
 /**
  * Get the `extensions` field from a `ParseNode`.
@@ -6640,14 +6649,14 @@ char *smc_parse_node_unsupported_features(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_extensions(SMCAlefHandle handle);
+char *smc_parse_node_extensions(SmcHandle handle);
 
 /**
  * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_node_extensions_len(SMCAlefHandle handle);
+uintptr_t smc_parse_node_extensions_len(SmcHandle handle);
 
 /**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
@@ -6657,7 +6666,7 @@ uintptr_t smc_parse_node_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_node_extensions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parse_node_extensions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `ParseNode`.
@@ -6666,7 +6675,7 @@ SMCAlefHandle smc_parse_node_extensions_get(SMCAlefHandle handle, uintptr_t inde
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_metadata(SMCAlefHandle handle);
+char *smc_parse_node_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ParseNode`.
@@ -6675,7 +6684,7 @@ char *smc_parse_node_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_node_extra(SMCAlefHandle handle);
+char *smc_parse_node_extra(SmcHandle handle);
 
 /**
  * Create a `ParseOptions` from a JSON string. Returns null on failure.
@@ -6683,7 +6692,7 @@ char *smc_parse_node_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_options_free`.
  */
-SMCAlefHandle smc_parse_options_from_json(const char *json);
+SmcHandle smc_parse_options_from_json(const char *json);
 
 /**
  * Serialize a `ParseOptions` to a JSON string. Returns null on failure.
@@ -6691,42 +6700,42 @@ SMCAlefHandle smc_parse_options_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_options_to_json(SMCAlefHandle handle);
+char *smc_parse_options_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseOptions` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_options_free(SMCAlefHandle handle);
+void smc_parse_options_free(SmcHandle handle);
 
 /**
  * Get the `comments` field from a `ParseOptions`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_options_comments(SMCAlefHandle handle);
+int32_t smc_parse_options_comments(SmcHandle handle);
 
 /**
  * Get the `tokens` field from a `ParseOptions`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_options_tokens(SMCAlefHandle handle);
+int32_t smc_parse_options_tokens(SmcHandle handle);
 
 /**
  * Get the `diagnostics` field from a `ParseOptions`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_options_diagnostics(SMCAlefHandle handle);
+int32_t smc_parse_options_diagnostics(SmcHandle handle);
 
 /**
  * Get the `native_extensions` field from a `ParseOptions`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_options_native_extensions(SMCAlefHandle handle);
+int32_t smc_parse_options_native_extensions(SmcHandle handle);
 
 /**
  * Create a `ParseOutput` from a JSON string. Returns null on failure.
@@ -6734,7 +6743,7 @@ int32_t smc_parse_options_native_extensions(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_output_free`.
  */
-SMCAlefHandle smc_parse_output_from_json(const char *json);
+SmcHandle smc_parse_output_from_json(const char *json);
 
 /**
  * Serialize a `ParseOutput` to a JSON string. Returns null on failure.
@@ -6742,14 +6751,14 @@ SMCAlefHandle smc_parse_output_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_output_to_json(SMCAlefHandle handle);
+char *smc_parse_output_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseOutput` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_output_free(SMCAlefHandle handle);
+void smc_parse_output_free(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `ParseOutput`.
@@ -6758,7 +6767,7 @@ void smc_parse_output_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_output_request_id(SMCAlefHandle handle);
+char *smc_parse_output_request_id(SmcHandle handle);
 
 /**
  * Get the `source` field from a `ParseOutput`.
@@ -6767,14 +6776,14 @@ char *smc_parse_output_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_source(SMCAlefHandle handle);
+SmcHandle smc_parse_output_source(SmcHandle handle);
 
 /**
  * Get the `ok` field from a `ParseOutput`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parse_output_ok(SMCAlefHandle handle);
+int32_t smc_parse_output_ok(SmcHandle handle);
 
 /**
  * Get the `root_id` field from a `ParseOutput`.
@@ -6783,7 +6792,7 @@ int32_t smc_parse_output_ok(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_output_root_id(SMCAlefHandle handle);
+char *smc_parse_output_root_id(SmcHandle handle);
 
 /**
  * Get the `nodes` field from a `ParseOutput`.
@@ -6792,14 +6801,14 @@ char *smc_parse_output_root_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_output_nodes(SMCAlefHandle handle);
+char *smc_parse_output_nodes(SmcHandle handle);
 
 /**
  * Number of elements in the `nodes` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_output_nodes_len(SMCAlefHandle handle);
+uintptr_t smc_parse_output_nodes_len(SmcHandle handle);
 
 /**
  * Get one element of the `nodes` list as an owned `ParseNode` handle.
@@ -6809,7 +6818,7 @@ uintptr_t smc_parse_output_nodes_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_nodes_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parse_output_nodes_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `comments` field from a `ParseOutput`.
@@ -6818,14 +6827,14 @@ SMCAlefHandle smc_parse_output_nodes_get(SMCAlefHandle handle, uintptr_t index);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_output_comments(SMCAlefHandle handle);
+char *smc_parse_output_comments(SmcHandle handle);
 
 /**
  * Number of elements in the `comments` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_output_comments_len(SMCAlefHandle handle);
+uintptr_t smc_parse_output_comments_len(SmcHandle handle);
 
 /**
  * Get one element of the `comments` list as an owned `ParseComment` handle.
@@ -6835,7 +6844,7 @@ uintptr_t smc_parse_output_comments_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_comments_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parse_output_comments_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `diagnostics` field from a `ParseOutput`.
@@ -6844,14 +6853,14 @@ SMCAlefHandle smc_parse_output_comments_get(SMCAlefHandle handle, uintptr_t inde
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_output_diagnostics(SMCAlefHandle handle);
+char *smc_parse_output_diagnostics(SmcHandle handle);
 
 /**
  * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_output_diagnostics_len(SMCAlefHandle handle);
+uintptr_t smc_parse_output_diagnostics_len(SmcHandle handle);
 
 /**
  * Get one element of the `diagnostics` list as an owned `ParseDiagnostic` handle.
@@ -6861,7 +6870,7 @@ uintptr_t smc_parse_output_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parse_output_diagnostics_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `extensions` field from a `ParseOutput`.
@@ -6870,14 +6879,14 @@ SMCAlefHandle smc_parse_output_diagnostics_get(SMCAlefHandle handle, uintptr_t i
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_output_extensions(SMCAlefHandle handle);
+char *smc_parse_output_extensions(SmcHandle handle);
 
 /**
  * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parse_output_extensions_len(SMCAlefHandle handle);
+uintptr_t smc_parse_output_extensions_len(SmcHandle handle);
 
 /**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
@@ -6887,7 +6896,7 @@ uintptr_t smc_parse_output_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_output_extensions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parse_output_extensions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `ParseOutput`.
@@ -6896,7 +6905,7 @@ SMCAlefHandle smc_parse_output_extensions_get(SMCAlefHandle handle, uintptr_t in
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_output_metadata(SMCAlefHandle handle);
+char *smc_parse_output_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ParseOutput`.
@@ -6905,7 +6914,7 @@ char *smc_parse_output_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_output_extra(SMCAlefHandle handle);
+char *smc_parse_output_extra(SmcHandle handle);
 
 /**
  * Create a `ParseRequest` from a JSON string. Returns null on failure.
@@ -6913,7 +6922,7 @@ char *smc_parse_output_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parse_request_free`.
  */
-SMCAlefHandle smc_parse_request_from_json(const char *json);
+SmcHandle smc_parse_request_from_json(const char *json);
 
 /**
  * Serialize a `ParseRequest` to a JSON string. Returns null on failure.
@@ -6921,14 +6930,14 @@ SMCAlefHandle smc_parse_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_request_to_json(SMCAlefHandle handle);
+char *smc_parse_request_to_json(SmcHandle handle);
 
 /**
  * Free a `ParseRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_request_free(SMCAlefHandle handle);
+void smc_parse_request_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `ParseRequest`.
@@ -6937,7 +6946,7 @@ void smc_parse_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_request_schema(SMCAlefHandle handle);
+char *smc_parse_request_schema(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `ParseRequest`.
@@ -6946,7 +6955,7 @@ char *smc_parse_request_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_request_request_id(SMCAlefHandle handle);
+char *smc_parse_request_request_id(SmcHandle handle);
 
 /**
  * Get the `source` field from a `ParseRequest`.
@@ -6955,7 +6964,7 @@ char *smc_parse_request_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_request_source(SMCAlefHandle handle);
+SmcHandle smc_parse_request_source(SmcHandle handle);
 
 /**
  * Get the `language` field from a `ParseRequest`.
@@ -6964,7 +6973,7 @@ SMCAlefHandle smc_parse_request_source(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_request_language(SMCAlefHandle handle);
+char *smc_parse_request_language(SmcHandle handle);
 
 /**
  * Get the `dialect` field from a `ParseRequest`.
@@ -6973,7 +6982,7 @@ char *smc_parse_request_language(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_request_dialect(SMCAlefHandle handle);
+char *smc_parse_request_dialect(SmcHandle handle);
 
 /**
  * Get the `selection` field from a `ParseRequest`.
@@ -6982,7 +6991,7 @@ char *smc_parse_request_dialect(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_request_selection(SMCAlefHandle handle);
+SmcHandle smc_parse_request_selection(SmcHandle handle);
 
 /**
  * Get the `options` field from a `ParseRequest`.
@@ -6991,7 +7000,7 @@ SMCAlefHandle smc_parse_request_selection(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parse_request_options(SMCAlefHandle handle);
+SmcHandle smc_parse_request_options(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `ParseRequest`.
@@ -7000,7 +7009,7 @@ SMCAlefHandle smc_parse_request_options(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_request_metadata(SMCAlefHandle handle);
+char *smc_parse_request_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ParseRequest`.
@@ -7009,7 +7018,7 @@ char *smc_parse_request_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parse_request_extra(SMCAlefHandle handle);
+char *smc_parse_request_extra(SmcHandle handle);
 
 /**
  * Create a `ParserCandidate` from a JSON string. Returns null on failure.
@@ -7017,7 +7026,7 @@ char *smc_parse_request_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parser_candidate_free`.
  */
-SMCAlefHandle smc_parser_candidate_from_json(const char *json);
+SmcHandle smc_parser_candidate_from_json(const char *json);
 
 /**
  * Serialize a `ParserCandidate` to a JSON string. Returns null on failure.
@@ -7025,14 +7034,14 @@ SMCAlefHandle smc_parser_candidate_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parser_candidate_to_json(SMCAlefHandle handle);
+char *smc_parser_candidate_to_json(SmcHandle handle);
 
 /**
  * Free a `ParserCandidate` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parser_candidate_free(SMCAlefHandle handle);
+void smc_parser_candidate_free(SmcHandle handle);
 
 /**
  * Get the `backend_id` field from a `ParserCandidate`.
@@ -7041,7 +7050,7 @@ void smc_parser_candidate_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_candidate_backend_id(SMCAlefHandle handle);
+char *smc_parser_candidate_backend_id(SmcHandle handle);
 
 /**
  * Get the `rejections` field from a `ParserCandidate`.
@@ -7050,14 +7059,14 @@ char *smc_parser_candidate_backend_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_candidate_rejections(SMCAlefHandle handle);
+char *smc_parser_candidate_rejections(SmcHandle handle);
 
 /**
  * Get the `available` field from a `ParserCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_candidate_available(SMCAlefHandle handle);
+int32_t smc_parser_candidate_available(SmcHandle handle);
 
 /**
  * Report whether the `available` field on a `ParserCandidate` is `Some`.
@@ -7070,14 +7079,14 @@ int32_t smc_parser_candidate_available(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_candidate_has_available(SMCAlefHandle handle);
+int32_t smc_parser_candidate_has_available(SmcHandle handle);
 
 /**
  * Get the `loadable` field from a `ParserCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_candidate_loadable(SMCAlefHandle handle);
+int32_t smc_parser_candidate_loadable(SmcHandle handle);
 
 /**
  * Report whether the `loadable` field on a `ParserCandidate` is `Some`.
@@ -7090,7 +7099,7 @@ int32_t smc_parser_candidate_loadable(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_candidate_has_loadable(SMCAlefHandle handle);
+int32_t smc_parser_candidate_has_loadable(SmcHandle handle);
 
 /**
  * Get the `probe_fault` field from a `ParserCandidate`.
@@ -7099,14 +7108,14 @@ int32_t smc_parser_candidate_has_loadable(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_candidate_probe_fault(SMCAlefHandle handle);
+char *smc_parser_candidate_probe_fault(SmcHandle handle);
 
 /**
  * Get the `request_preference` field from a `ParserCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_parser_candidate_request_preference(SMCAlefHandle handle);
+uintptr_t smc_parser_candidate_request_preference(SmcHandle handle);
 
 /**
  * Report whether the `request_preference` field on a `ParserCandidate` is `Some`.
@@ -7119,14 +7128,14 @@ uintptr_t smc_parser_candidate_request_preference(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_candidate_has_request_preference(SMCAlefHandle handle);
+int32_t smc_parser_candidate_has_request_preference(SmcHandle handle);
 
 /**
  * Get the `profile_preference` field from a `ParserCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_parser_candidate_profile_preference(SMCAlefHandle handle);
+uintptr_t smc_parser_candidate_profile_preference(SmcHandle handle);
 
 /**
  * Report whether the `profile_preference` field on a `ParserCandidate` is `Some`.
@@ -7139,21 +7148,21 @@ uintptr_t smc_parser_candidate_profile_preference(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_candidate_has_profile_preference(SMCAlefHandle handle);
+int32_t smc_parser_candidate_has_profile_preference(SmcHandle handle);
 
 /**
  * Get the `priority` field from a `ParserCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_candidate_priority(SMCAlefHandle handle);
+int32_t smc_parser_candidate_priority(SmcHandle handle);
 
 /**
  * Get the `selected` field from a `ParserCandidate`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_candidate_selected(SMCAlefHandle handle);
+int32_t smc_parser_candidate_selected(SmcHandle handle);
 
 /**
  * Create a `ParserFailure` from a JSON string. Returns null on failure.
@@ -7161,7 +7170,7 @@ int32_t smc_parser_candidate_selected(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parser_failure_free`.
  */
-SMCAlefHandle smc_parser_failure_from_json(const char *json);
+SmcHandle smc_parser_failure_from_json(const char *json);
 
 /**
  * Serialize a `ParserFailure` to a JSON string. Returns null on failure.
@@ -7169,14 +7178,14 @@ SMCAlefHandle smc_parser_failure_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parser_failure_to_json(SMCAlefHandle handle);
+char *smc_parser_failure_to_json(SmcHandle handle);
 
 /**
  * Free a `ParserFailure` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parser_failure_free(SMCAlefHandle handle);
+void smc_parser_failure_free(SmcHandle handle);
 
 /**
  * Get the `code` field from a `ParserFailure`.
@@ -7185,7 +7194,7 @@ void smc_parser_failure_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_failure_code(SMCAlefHandle handle);
+char *smc_parser_failure_code(SmcHandle handle);
 
 /**
  * Get the `message` field from a `ParserFailure`.
@@ -7194,7 +7203,7 @@ char *smc_parser_failure_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_failure_message(SMCAlefHandle handle);
+char *smc_parser_failure_message(SmcHandle handle);
 
 /**
  * Get the `backend_id` field from a `ParserFailure`.
@@ -7203,7 +7212,7 @@ char *smc_parser_failure_message(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_failure_backend_id(SMCAlefHandle handle);
+char *smc_parser_failure_backend_id(SmcHandle handle);
 
 /**
  * Get the `native_code` field from a `ParserFailure`.
@@ -7212,7 +7221,7 @@ char *smc_parser_failure_backend_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_failure_native_code(SMCAlefHandle handle);
+char *smc_parser_failure_native_code(SmcHandle handle);
 
 /**
  * Get the `native_message` field from a `ParserFailure`.
@@ -7221,7 +7230,7 @@ char *smc_parser_failure_native_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_failure_native_message(SMCAlefHandle handle);
+char *smc_parser_failure_native_message(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `ParserFailure`.
@@ -7230,7 +7239,7 @@ char *smc_parser_failure_native_message(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_failure_source_id(SMCAlefHandle handle);
+char *smc_parser_failure_source_id(SmcHandle handle);
 
 /**
  * Get the `selection` field from a `ParserFailure`.
@@ -7239,7 +7248,7 @@ char *smc_parser_failure_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parser_failure_selection(SMCAlefHandle handle);
+SmcHandle smc_parser_failure_selection(SmcHandle handle);
 
 /**
  * Create a `ParserProbeRequest` from a JSON string. Returns null on failure.
@@ -7247,7 +7256,7 @@ SMCAlefHandle smc_parser_failure_selection(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parser_probe_request_free`.
  */
-SMCAlefHandle smc_parser_probe_request_from_json(const char *json);
+SmcHandle smc_parser_probe_request_from_json(const char *json);
 
 /**
  * Serialize a `ParserProbeRequest` to a JSON string. Returns null on failure.
@@ -7255,14 +7264,14 @@ SMCAlefHandle smc_parser_probe_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parser_probe_request_to_json(SMCAlefHandle handle);
+char *smc_parser_probe_request_to_json(SmcHandle handle);
 
 /**
  * Free a `ParserProbeRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parser_probe_request_free(SMCAlefHandle handle);
+void smc_parser_probe_request_free(SmcHandle handle);
 
 /**
  * Get the `language` field from a `ParserProbeRequest`.
@@ -7271,7 +7280,7 @@ void smc_parser_probe_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_probe_request_language(SMCAlefHandle handle);
+char *smc_parser_probe_request_language(SmcHandle handle);
 
 /**
  * Get the `dialect` field from a `ParserProbeRequest`.
@@ -7280,7 +7289,7 @@ char *smc_parser_probe_request_language(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_probe_request_dialect(SMCAlefHandle handle);
+char *smc_parser_probe_request_dialect(SmcHandle handle);
 
 /**
  * Create a `ParserProbeResult` from a JSON string. Returns null on failure.
@@ -7288,7 +7297,7 @@ char *smc_parser_probe_request_dialect(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parser_probe_result_free`.
  */
-SMCAlefHandle smc_parser_probe_result_from_json(const char *json);
+SmcHandle smc_parser_probe_result_from_json(const char *json);
 
 /**
  * Serialize a `ParserProbeResult` to a JSON string. Returns null on failure.
@@ -7296,28 +7305,28 @@ SMCAlefHandle smc_parser_probe_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parser_probe_result_to_json(SMCAlefHandle handle);
+char *smc_parser_probe_result_to_json(SmcHandle handle);
 
 /**
  * Free a `ParserProbeResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parser_probe_result_free(SMCAlefHandle handle);
+void smc_parser_probe_result_free(SmcHandle handle);
 
 /**
  * Get the `available` field from a `ParserProbeResult`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_probe_result_available(SMCAlefHandle handle);
+int32_t smc_parser_probe_result_available(SmcHandle handle);
 
 /**
  * Get the `loadable` field from a `ParserProbeResult`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_probe_result_loadable(SMCAlefHandle handle);
+int32_t smc_parser_probe_result_loadable(SmcHandle handle);
 
 /**
  * Create a `ParserProviderDescriptor` from a JSON string. Returns null on failure.
@@ -7325,7 +7334,7 @@ int32_t smc_parser_probe_result_loadable(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parser_provider_descriptor_free`.
  */
-SMCAlefHandle smc_parser_provider_descriptor_from_json(const char *json);
+SmcHandle smc_parser_provider_descriptor_from_json(const char *json);
 
 /**
  * Serialize a `ParserProviderDescriptor` to a JSON string. Returns null on failure.
@@ -7333,14 +7342,14 @@ SMCAlefHandle smc_parser_provider_descriptor_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parser_provider_descriptor_to_json(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_to_json(SmcHandle handle);
 
 /**
  * Free a `ParserProviderDescriptor` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parser_provider_descriptor_free(SMCAlefHandle handle);
+void smc_parser_provider_descriptor_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `ParserProviderDescriptor`.
@@ -7349,7 +7358,7 @@ void smc_parser_provider_descriptor_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_id(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_id(SmcHandle handle);
 
 /**
  * Get the `family` field from a `ParserProviderDescriptor`.
@@ -7358,7 +7367,7 @@ char *smc_parser_provider_descriptor_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_family(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_family(SmcHandle handle);
 
 /**
  * Get the `runtime` field from a `ParserProviderDescriptor`.
@@ -7367,7 +7376,7 @@ char *smc_parser_provider_descriptor_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_runtime(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_runtime(SmcHandle handle);
 
 /**
  * Get the `package` field from a `ParserProviderDescriptor`.
@@ -7376,7 +7385,7 @@ char *smc_parser_provider_descriptor_runtime(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_package(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_package(SmcHandle handle);
 
 /**
  * Get the `package_version` field from a `ParserProviderDescriptor`.
@@ -7385,7 +7394,7 @@ char *smc_parser_provider_descriptor_package(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_package_version(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_package_version(SmcHandle handle);
 
 /**
  * Get the `parser` field from a `ParserProviderDescriptor`.
@@ -7394,7 +7403,7 @@ char *smc_parser_provider_descriptor_package_version(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_parser(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_parser(SmcHandle handle);
 
 /**
  * Get the `parser_version` field from a `ParserProviderDescriptor`.
@@ -7403,7 +7412,7 @@ char *smc_parser_provider_descriptor_parser(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_parser_version(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_parser_version(SmcHandle handle);
 
 /**
  * Get the `grammar` field from a `ParserProviderDescriptor`.
@@ -7412,7 +7421,7 @@ char *smc_parser_provider_descriptor_parser_version(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_grammar(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_grammar(SmcHandle handle);
 
 /**
  * Get the `grammar_version` field from a `ParserProviderDescriptor`.
@@ -7421,7 +7430,7 @@ char *smc_parser_provider_descriptor_grammar(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_grammar_version(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_grammar_version(SmcHandle handle);
 
 /**
  * Get the `languages` field from a `ParserProviderDescriptor`.
@@ -7430,7 +7439,7 @@ char *smc_parser_provider_descriptor_grammar_version(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_languages(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_languages(SmcHandle handle);
 
 /**
  * Get the `dialects` field from a `ParserProviderDescriptor`.
@@ -7439,7 +7448,7 @@ char *smc_parser_provider_descriptor_languages(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_dialects(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_dialects(SmcHandle handle);
 
 /**
  * Get the `contracts` field from a `ParserProviderDescriptor`.
@@ -7448,7 +7457,7 @@ char *smc_parser_provider_descriptor_dialects(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_contracts(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_contracts(SmcHandle handle);
 
 /**
  * Get the `capabilities` field from a `ParserProviderDescriptor`.
@@ -7457,7 +7466,7 @@ char *smc_parser_provider_descriptor_contracts(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_capabilities(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_capabilities(SmcHandle handle);
 
 /**
  * Get the `probe_id` field from a `ParserProviderDescriptor`.
@@ -7466,14 +7475,14 @@ char *smc_parser_provider_descriptor_capabilities(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_probe_id(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_probe_id(SmcHandle handle);
 
 /**
  * Get the `priority` field from a `ParserProviderDescriptor`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_parser_provider_descriptor_priority(SMCAlefHandle handle);
+int32_t smc_parser_provider_descriptor_priority(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `ParserProviderDescriptor`.
@@ -7482,7 +7491,7 @@ int32_t smc_parser_provider_descriptor_priority(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_metadata(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_metadata(SmcHandle handle);
 
 /**
  * Get the `extensions` field from a `ParserProviderDescriptor`.
@@ -7491,14 +7500,14 @@ char *smc_parser_provider_descriptor_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_provider_descriptor_extensions(SMCAlefHandle handle);
+char *smc_parser_provider_descriptor_extensions(SmcHandle handle);
 
 /**
  * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parser_provider_descriptor_extensions_len(SMCAlefHandle handle);
+uintptr_t smc_parser_provider_descriptor_extensions_len(SmcHandle handle);
 
 /**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
@@ -7508,7 +7517,7 @@ uintptr_t smc_parser_provider_descriptor_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parser_provider_descriptor_extensions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parser_provider_descriptor_extensions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ParserRegistryInventory` from a JSON string. Returns null on failure.
@@ -7516,7 +7525,7 @@ SMCAlefHandle smc_parser_provider_descriptor_extensions_get(SMCAlefHandle handle
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parser_registry_inventory_free`.
  */
-SMCAlefHandle smc_parser_registry_inventory_from_json(const char *json);
+SmcHandle smc_parser_registry_inventory_from_json(const char *json);
 
 /**
  * Serialize a `ParserRegistryInventory` to a JSON string. Returns null on failure.
@@ -7524,14 +7533,14 @@ SMCAlefHandle smc_parser_registry_inventory_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parser_registry_inventory_to_json(SMCAlefHandle handle);
+char *smc_parser_registry_inventory_to_json(SmcHandle handle);
 
 /**
  * Free a `ParserRegistryInventory` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parser_registry_inventory_free(SMCAlefHandle handle);
+void smc_parser_registry_inventory_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `ParserRegistryInventory`.
@@ -7540,14 +7549,14 @@ void smc_parser_registry_inventory_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_registry_inventory_schema(SMCAlefHandle handle);
+char *smc_parser_registry_inventory_schema(SmcHandle handle);
 
 /**
  * Get the `generation` field from a `ParserRegistryInventory`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_parser_registry_inventory_generation(SMCAlefHandle handle);
+uint64_t smc_parser_registry_inventory_generation(SmcHandle handle);
 
 /**
  * Get the `descriptor_digest` field from a `ParserRegistryInventory`.
@@ -7556,7 +7565,7 @@ uint64_t smc_parser_registry_inventory_generation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_registry_inventory_descriptor_digest(SMCAlefHandle handle);
+char *smc_parser_registry_inventory_descriptor_digest(SmcHandle handle);
 
 /**
  * Get the `providers` field from a `ParserRegistryInventory`.
@@ -7565,14 +7574,14 @@ char *smc_parser_registry_inventory_descriptor_digest(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_registry_inventory_providers(SMCAlefHandle handle);
+char *smc_parser_registry_inventory_providers(SmcHandle handle);
 
 /**
  * Number of elements in the `providers` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_parser_registry_inventory_providers_len(SMCAlefHandle handle);
+uintptr_t smc_parser_registry_inventory_providers_len(SmcHandle handle);
 
 /**
  * Get one element of the `providers` list as an owned `ParserProviderDescriptor` handle.
@@ -7582,7 +7591,7 @@ uintptr_t smc_parser_registry_inventory_providers_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parser_registry_inventory_providers_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_parser_registry_inventory_providers_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ParserSelection` from a JSON string. Returns null on failure.
@@ -7590,7 +7599,7 @@ SMCAlefHandle smc_parser_registry_inventory_providers_get(SMCAlefHandle handle, 
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parser_selection_free`.
  */
-SMCAlefHandle smc_parser_selection_from_json(const char *json);
+SmcHandle smc_parser_selection_from_json(const char *json);
 
 /**
  * Serialize a `ParserSelection` to a JSON string. Returns null on failure.
@@ -7598,14 +7607,14 @@ SMCAlefHandle smc_parser_selection_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parser_selection_to_json(SMCAlefHandle handle);
+char *smc_parser_selection_to_json(SmcHandle handle);
 
 /**
  * Free a `ParserSelection` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parser_selection_free(SMCAlefHandle handle);
+void smc_parser_selection_free(SmcHandle handle);
 
 /**
  * Get the `backend_id` field from a `ParserSelection`.
@@ -7614,7 +7623,7 @@ void smc_parser_selection_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_selection_backend_id(SMCAlefHandle handle);
+char *smc_parser_selection_backend_id(SmcHandle handle);
 
 /**
  * Get the `preference` field from a `ParserSelection`.
@@ -7623,7 +7632,7 @@ char *smc_parser_selection_backend_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_selection_preference(SMCAlefHandle handle);
+char *smc_parser_selection_preference(SmcHandle handle);
 
 /**
  * Get the `required_capabilities` field from a `ParserSelection`.
@@ -7632,7 +7641,7 @@ char *smc_parser_selection_preference(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_selection_required_capabilities(SMCAlefHandle handle);
+char *smc_parser_selection_required_capabilities(SmcHandle handle);
 
 /**
  * Create a `ParserSelectionRequest` from a JSON string. Returns null on failure.
@@ -7640,7 +7649,7 @@ char *smc_parser_selection_required_capabilities(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_parser_selection_request_free`.
  */
-SMCAlefHandle smc_parser_selection_request_from_json(const char *json);
+SmcHandle smc_parser_selection_request_from_json(const char *json);
 
 /**
  * Serialize a `ParserSelectionRequest` to a JSON string. Returns null on failure.
@@ -7648,14 +7657,14 @@ SMCAlefHandle smc_parser_selection_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parser_selection_request_to_json(SMCAlefHandle handle);
+char *smc_parser_selection_request_to_json(SmcHandle handle);
 
 /**
  * Free a `ParserSelectionRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parser_selection_request_free(SMCAlefHandle handle);
+void smc_parser_selection_request_free(SmcHandle handle);
 
 /**
  * Get the `language` field from a `ParserSelectionRequest`.
@@ -7664,7 +7673,7 @@ void smc_parser_selection_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_selection_request_language(SMCAlefHandle handle);
+char *smc_parser_selection_request_language(SmcHandle handle);
 
 /**
  * Get the `dialect` field from a `ParserSelectionRequest`.
@@ -7673,7 +7682,7 @@ char *smc_parser_selection_request_language(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_parser_selection_request_dialect(SMCAlefHandle handle);
+char *smc_parser_selection_request_dialect(SmcHandle handle);
 
 /**
  * Get the `selection` field from a `ParserSelectionRequest`.
@@ -7682,7 +7691,7 @@ char *smc_parser_selection_request_dialect(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parser_selection_request_selection(SMCAlefHandle handle);
+SmcHandle smc_parser_selection_request_selection(SmcHandle handle);
 
 /**
  * Get the `options` field from a `ParserSelectionRequest`.
@@ -7691,7 +7700,7 @@ SMCAlefHandle smc_parser_selection_request_selection(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_parser_selection_request_options(SMCAlefHandle handle);
+SmcHandle smc_parser_selection_request_options(SmcHandle handle);
 
 /**
  * Create a `PolicyReference` from a JSON string. Returns null on failure.
@@ -7699,7 +7708,7 @@ SMCAlefHandle smc_parser_selection_request_options(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_policy_reference_free`.
  */
-SMCAlefHandle smc_policy_reference_from_json(const char *json);
+SmcHandle smc_policy_reference_from_json(const char *json);
 
 /**
  * Serialize a `PolicyReference` to a JSON string. Returns null on failure.
@@ -7707,14 +7716,14 @@ SMCAlefHandle smc_policy_reference_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_policy_reference_to_json(SMCAlefHandle handle);
+char *smc_policy_reference_to_json(SmcHandle handle);
 
 /**
  * Free a `PolicyReference` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_policy_reference_free(SMCAlefHandle handle);
+void smc_policy_reference_free(SmcHandle handle);
 
 /**
  * Get the `surface` field from a `PolicyReference`.
@@ -7723,7 +7732,7 @@ void smc_policy_reference_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_policy_reference_surface(SMCAlefHandle handle);
+SmcHandle smc_policy_reference_surface(SmcHandle handle);
 
 /**
  * Get the `name` field from a `PolicyReference`.
@@ -7732,7 +7741,7 @@ SMCAlefHandle smc_policy_reference_surface(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_policy_reference_name(SMCAlefHandle handle);
+char *smc_policy_reference_name(SmcHandle handle);
 
 /**
  * Create a `PortableConflict` from a JSON string. Returns null on failure.
@@ -7740,7 +7749,7 @@ char *smc_policy_reference_name(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_portable_conflict_free`.
  */
-SMCAlefHandle smc_portable_conflict_from_json(const char *json);
+SmcHandle smc_portable_conflict_from_json(const char *json);
 
 /**
  * Serialize a `PortableConflict` to a JSON string. Returns null on failure.
@@ -7748,14 +7757,14 @@ SMCAlefHandle smc_portable_conflict_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_portable_conflict_to_json(SMCAlefHandle handle);
+char *smc_portable_conflict_to_json(SmcHandle handle);
 
 /**
  * Free a `PortableConflict` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_portable_conflict_free(SMCAlefHandle handle);
+void smc_portable_conflict_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `PortableConflict`.
@@ -7764,7 +7773,7 @@ void smc_portable_conflict_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_schema(SMCAlefHandle handle);
+char *smc_portable_conflict_schema(SmcHandle handle);
 
 /**
  * Get the `id` field from a `PortableConflict`.
@@ -7773,7 +7782,7 @@ char *smc_portable_conflict_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_id(SMCAlefHandle handle);
+char *smc_portable_conflict_id(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `PortableConflict`.
@@ -7782,7 +7791,7 @@ char *smc_portable_conflict_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_operation(SMCAlefHandle handle);
+SmcHandle smc_portable_conflict_operation(SmcHandle handle);
 
 /**
  * Get the `category` field from a `PortableConflict`.
@@ -7791,7 +7800,7 @@ SMCAlefHandle smc_portable_conflict_operation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_category(SMCAlefHandle handle);
+SmcHandle smc_portable_conflict_category(SmcHandle handle);
 
 /**
  * Get the `code` field from a `PortableConflict`.
@@ -7800,7 +7809,7 @@ SMCAlefHandle smc_portable_conflict_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_code(SMCAlefHandle handle);
+char *smc_portable_conflict_code(SmcHandle handle);
 
 /**
  * Get the `message` field from a `PortableConflict`.
@@ -7809,7 +7818,7 @@ char *smc_portable_conflict_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_message(SMCAlefHandle handle);
+char *smc_portable_conflict_message(SmcHandle handle);
 
 /**
  * Get the `subject` field from a `PortableConflict`.
@@ -7818,7 +7827,7 @@ char *smc_portable_conflict_message(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_subject(SMCAlefHandle handle);
+SmcHandle smc_portable_conflict_subject(SmcHandle handle);
 
 /**
  * Get the `roles` field from a `PortableConflict`.
@@ -7827,7 +7836,7 @@ SMCAlefHandle smc_portable_conflict_subject(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_roles(SMCAlefHandle handle);
+char *smc_portable_conflict_roles(SmcHandle handle);
 
 /**
  * Get the `alternatives` field from a `PortableConflict`.
@@ -7836,14 +7845,14 @@ char *smc_portable_conflict_roles(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_alternatives(SMCAlefHandle handle);
+char *smc_portable_conflict_alternatives(SmcHandle handle);
 
 /**
  * Number of elements in the `alternatives` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_portable_conflict_alternatives_len(SMCAlefHandle handle);
+uintptr_t smc_portable_conflict_alternatives_len(SmcHandle handle);
 
 /**
  * Get one element of the `alternatives` list as an owned `ConflictSourceAlternative` handle.
@@ -7853,7 +7862,7 @@ uintptr_t smc_portable_conflict_alternatives_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_alternatives_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_portable_conflict_alternatives_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `classification` field from a `PortableConflict`.
@@ -7862,7 +7871,7 @@ SMCAlefHandle smc_portable_conflict_alternatives_get(SMCAlefHandle handle, uintp
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_classification(SMCAlefHandle handle);
+SmcHandle smc_portable_conflict_classification(SmcHandle handle);
 
 /**
  * Get the `localization` field from a `PortableConflict`.
@@ -7871,7 +7880,7 @@ SMCAlefHandle smc_portable_conflict_classification(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_localization(SMCAlefHandle handle);
+SmcHandle smc_portable_conflict_localization(SmcHandle handle);
 
 /**
  * Get the `resolution` field from a `PortableConflict`.
@@ -7880,7 +7889,7 @@ SMCAlefHandle smc_portable_conflict_localization(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_resolution(SMCAlefHandle handle);
+SmcHandle smc_portable_conflict_resolution(SmcHandle handle);
 
 /**
  * Get the `diagnostic_ids` field from a `PortableConflict`.
@@ -7889,7 +7898,7 @@ SMCAlefHandle smc_portable_conflict_resolution(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_diagnostic_ids(SMCAlefHandle handle);
+char *smc_portable_conflict_diagnostic_ids(SmcHandle handle);
 
 /**
  * Get the `change_ids` field from a `PortableConflict`.
@@ -7898,7 +7907,7 @@ char *smc_portable_conflict_diagnostic_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_change_ids(SMCAlefHandle handle);
+char *smc_portable_conflict_change_ids(SmcHandle handle);
 
 /**
  * Get the `decision_ids` field from a `PortableConflict`.
@@ -7907,7 +7916,7 @@ char *smc_portable_conflict_change_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_decision_ids(SMCAlefHandle handle);
+char *smc_portable_conflict_decision_ids(SmcHandle handle);
 
 /**
  * Get the `render_fragment_ids` field from a `PortableConflict`.
@@ -7916,7 +7925,7 @@ char *smc_portable_conflict_decision_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_render_fragment_ids(SMCAlefHandle handle);
+char *smc_portable_conflict_render_fragment_ids(SmcHandle handle);
 
 /**
  * Get the `extensions` field from a `PortableConflict`.
@@ -7925,14 +7934,14 @@ char *smc_portable_conflict_render_fragment_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_extensions(SMCAlefHandle handle);
+char *smc_portable_conflict_extensions(SmcHandle handle);
 
 /**
  * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_portable_conflict_extensions_len(SMCAlefHandle handle);
+uintptr_t smc_portable_conflict_extensions_len(SmcHandle handle);
 
 /**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
@@ -7942,7 +7951,7 @@ uintptr_t smc_portable_conflict_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_conflict_extensions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_portable_conflict_extensions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `PortableConflict`.
@@ -7951,7 +7960,7 @@ SMCAlefHandle smc_portable_conflict_extensions_get(SMCAlefHandle handle, uintptr
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_metadata(SMCAlefHandle handle);
+char *smc_portable_conflict_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `PortableConflict`.
@@ -7960,7 +7969,7 @@ char *smc_portable_conflict_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_conflict_extra(SMCAlefHandle handle);
+char *smc_portable_conflict_extra(SmcHandle handle);
 
 /**
  * Create a `PortableDiagnostic` from a JSON string. Returns null on failure.
@@ -7968,7 +7977,7 @@ char *smc_portable_conflict_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_portable_diagnostic_free`.
  */
-SMCAlefHandle smc_portable_diagnostic_from_json(const char *json);
+SmcHandle smc_portable_diagnostic_from_json(const char *json);
 
 /**
  * Serialize a `PortableDiagnostic` to a JSON string. Returns null on failure.
@@ -7976,14 +7985,14 @@ SMCAlefHandle smc_portable_diagnostic_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_portable_diagnostic_to_json(SMCAlefHandle handle);
+char *smc_portable_diagnostic_to_json(SmcHandle handle);
 
 /**
  * Free a `PortableDiagnostic` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_portable_diagnostic_free(SMCAlefHandle handle);
+void smc_portable_diagnostic_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `PortableDiagnostic`.
@@ -7992,7 +8001,7 @@ void smc_portable_diagnostic_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_schema(SMCAlefHandle handle);
+char *smc_portable_diagnostic_schema(SmcHandle handle);
 
 /**
  * Get the `id` field from a `PortableDiagnostic`.
@@ -8001,14 +8010,14 @@ char *smc_portable_diagnostic_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_id(SMCAlefHandle handle);
+char *smc_portable_diagnostic_id(SmcHandle handle);
 
 /**
  * Get the `sequence` field from a `PortableDiagnostic`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_portable_diagnostic_sequence(SMCAlefHandle handle);
+uint64_t smc_portable_diagnostic_sequence(SmcHandle handle);
 
 /**
  * Get the `severity` field from a `PortableDiagnostic`.
@@ -8017,7 +8026,7 @@ uint64_t smc_portable_diagnostic_sequence(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_severity(SMCAlefHandle handle);
+SmcHandle smc_portable_diagnostic_severity(SmcHandle handle);
 
 /**
  * Get the `category` field from a `PortableDiagnostic`.
@@ -8026,7 +8035,7 @@ SMCAlefHandle smc_portable_diagnostic_severity(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_category(SMCAlefHandle handle);
+SmcHandle smc_portable_diagnostic_category(SmcHandle handle);
 
 /**
  * Get the `code` field from a `PortableDiagnostic`.
@@ -8035,7 +8044,7 @@ SMCAlefHandle smc_portable_diagnostic_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_code(SMCAlefHandle handle);
+char *smc_portable_diagnostic_code(SmcHandle handle);
 
 /**
  * Get the `message` field from a `PortableDiagnostic`.
@@ -8044,14 +8053,14 @@ char *smc_portable_diagnostic_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_message(SMCAlefHandle handle);
+char *smc_portable_diagnostic_message(SmcHandle handle);
 
 /**
  * Get the `blocking` field from a `PortableDiagnostic`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_portable_diagnostic_blocking(SMCAlefHandle handle);
+int32_t smc_portable_diagnostic_blocking(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `PortableDiagnostic`.
@@ -8060,7 +8069,7 @@ int32_t smc_portable_diagnostic_blocking(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_operation(SMCAlefHandle handle);
+SmcHandle smc_portable_diagnostic_operation(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `PortableDiagnostic`.
@@ -8069,7 +8078,7 @@ SMCAlefHandle smc_portable_diagnostic_operation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_request_id(SMCAlefHandle handle);
+char *smc_portable_diagnostic_request_id(SmcHandle handle);
 
 /**
  * Get the `source_refs` field from a `PortableDiagnostic`.
@@ -8078,14 +8087,14 @@ char *smc_portable_diagnostic_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_source_refs(SMCAlefHandle handle);
+char *smc_portable_diagnostic_source_refs(SmcHandle handle);
 
 /**
  * Number of elements in the `source_refs` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_portable_diagnostic_source_refs_len(SMCAlefHandle handle);
+uintptr_t smc_portable_diagnostic_source_refs_len(SmcHandle handle);
 
 /**
  * Get one element of the `source_refs` list as an owned `DiagnosticSourceRef` handle.
@@ -8095,7 +8104,7 @@ uintptr_t smc_portable_diagnostic_source_refs_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_source_refs_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_portable_diagnostic_source_refs_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `subject_refs` field from a `PortableDiagnostic`.
@@ -8104,14 +8113,14 @@ SMCAlefHandle smc_portable_diagnostic_source_refs_get(SMCAlefHandle handle, uint
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_subject_refs(SMCAlefHandle handle);
+char *smc_portable_diagnostic_subject_refs(SmcHandle handle);
 
 /**
  * Number of elements in the `subject_refs` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_portable_diagnostic_subject_refs_len(SMCAlefHandle handle);
+uintptr_t smc_portable_diagnostic_subject_refs_len(SmcHandle handle);
 
 /**
  * Get one element of the `subject_refs` list as an owned `DiagnosticSubjectRef` handle.
@@ -8121,7 +8130,7 @@ uintptr_t smc_portable_diagnostic_subject_refs_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_subject_refs_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_portable_diagnostic_subject_refs_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `cause_ids` field from a `PortableDiagnostic`.
@@ -8130,7 +8139,7 @@ SMCAlefHandle smc_portable_diagnostic_subject_refs_get(SMCAlefHandle handle, uin
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_cause_ids(SMCAlefHandle handle);
+char *smc_portable_diagnostic_cause_ids(SmcHandle handle);
 
 /**
  * Get the `related_ids` field from a `PortableDiagnostic`.
@@ -8139,7 +8148,7 @@ char *smc_portable_diagnostic_cause_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_related_ids(SMCAlefHandle handle);
+char *smc_portable_diagnostic_related_ids(SmcHandle handle);
 
 /**
  * Get the `origin` field from a `PortableDiagnostic`.
@@ -8148,7 +8157,7 @@ char *smc_portable_diagnostic_related_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_origin(SMCAlefHandle handle);
+SmcHandle smc_portable_diagnostic_origin(SmcHandle handle);
 
 /**
  * Get the `data` field from a `PortableDiagnostic`.
@@ -8157,7 +8166,7 @@ SMCAlefHandle smc_portable_diagnostic_origin(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_data(SMCAlefHandle handle);
+char *smc_portable_diagnostic_data(SmcHandle handle);
 
 /**
  * Get the `extensions` field from a `PortableDiagnostic`.
@@ -8166,14 +8175,14 @@ char *smc_portable_diagnostic_data(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_extensions(SMCAlefHandle handle);
+char *smc_portable_diagnostic_extensions(SmcHandle handle);
 
 /**
  * Number of elements in the `extensions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_portable_diagnostic_extensions_len(SMCAlefHandle handle);
+uintptr_t smc_portable_diagnostic_extensions_len(SmcHandle handle);
 
 /**
  * Get one element of the `extensions` list as an owned `NativeExtension` handle.
@@ -8183,7 +8192,7 @@ uintptr_t smc_portable_diagnostic_extensions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_portable_diagnostic_extensions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_portable_diagnostic_extensions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `metadata` field from a `PortableDiagnostic`.
@@ -8192,7 +8201,7 @@ SMCAlefHandle smc_portable_diagnostic_extensions_get(SMCAlefHandle handle, uintp
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_metadata(SMCAlefHandle handle);
+char *smc_portable_diagnostic_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `PortableDiagnostic`.
@@ -8201,7 +8210,7 @@ char *smc_portable_diagnostic_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_portable_diagnostic_extra(SMCAlefHandle handle);
+char *smc_portable_diagnostic_extra(SmcHandle handle);
 
 /**
  * Create a `PreparedWorkflowBatch` from a JSON string. Returns null on failure.
@@ -8209,7 +8218,7 @@ char *smc_portable_diagnostic_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_prepared_workflow_batch_free`.
  */
-SMCAlefHandle smc_prepared_workflow_batch_from_json(const char *json);
+SmcHandle smc_prepared_workflow_batch_from_json(const char *json);
 
 /**
  * Serialize a `PreparedWorkflowBatch` to a JSON string. Returns null on failure.
@@ -8217,14 +8226,14 @@ SMCAlefHandle smc_prepared_workflow_batch_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_prepared_workflow_batch_to_json(SMCAlefHandle handle);
+char *smc_prepared_workflow_batch_to_json(SmcHandle handle);
 
 /**
  * Free a `PreparedWorkflowBatch` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_prepared_workflow_batch_free(SMCAlefHandle handle);
+void smc_prepared_workflow_batch_free(SmcHandle handle);
 
 /**
  * Get the `items` field from a `PreparedWorkflowBatch`.
@@ -8233,14 +8242,14 @@ void smc_prepared_workflow_batch_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_prepared_workflow_batch_items(SMCAlefHandle handle);
+char *smc_prepared_workflow_batch_items(SmcHandle handle);
 
 /**
  * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_prepared_workflow_batch_items_len(SMCAlefHandle handle);
+uintptr_t smc_prepared_workflow_batch_items_len(SmcHandle handle);
 
 /**
  * Get one element of the `items` list as an owned `PreparedWorkflowOperation` handle.
@@ -8250,7 +8259,7 @@ uintptr_t smc_prepared_workflow_batch_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_prepared_workflow_batch_items_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_prepared_workflow_batch_items_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `PreparedWorkflowOperation` from a JSON string. Returns null on failure.
@@ -8258,7 +8267,7 @@ SMCAlefHandle smc_prepared_workflow_batch_items_get(SMCAlefHandle handle, uintpt
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_prepared_workflow_operation_free`.
  */
-SMCAlefHandle smc_prepared_workflow_operation_from_json(const char *json);
+SmcHandle smc_prepared_workflow_operation_from_json(const char *json);
 
 /**
  * Serialize a `PreparedWorkflowOperation` to a JSON string. Returns null on failure.
@@ -8266,14 +8275,14 @@ SMCAlefHandle smc_prepared_workflow_operation_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_prepared_workflow_operation_to_json(SMCAlefHandle handle);
+char *smc_prepared_workflow_operation_to_json(SmcHandle handle);
 
 /**
  * Free a `PreparedWorkflowOperation` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_prepared_workflow_operation_free(SMCAlefHandle handle);
+void smc_prepared_workflow_operation_free(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `PreparedWorkflowOperation`.
@@ -8282,7 +8291,7 @@ void smc_prepared_workflow_operation_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_prepared_workflow_operation_operation(SMCAlefHandle handle);
+SmcHandle smc_prepared_workflow_operation_operation(SmcHandle handle);
 
 /**
  * Get the `parses` field from a `PreparedWorkflowOperation`.
@@ -8291,14 +8300,14 @@ SMCAlefHandle smc_prepared_workflow_operation_operation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_prepared_workflow_operation_parses(SMCAlefHandle handle);
+char *smc_prepared_workflow_operation_parses(SmcHandle handle);
 
 /**
  * Number of elements in the `parses` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_prepared_workflow_operation_parses_len(SMCAlefHandle handle);
+uintptr_t smc_prepared_workflow_operation_parses_len(SmcHandle handle);
 
 /**
  * Get one element of the `parses` list as an owned `CoreParseResult` handle.
@@ -8308,7 +8317,7 @@ uintptr_t smc_prepared_workflow_operation_parses_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_prepared_workflow_operation_parses_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_prepared_workflow_operation_parses_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `selection` field from a `PreparedWorkflowOperation`.
@@ -8317,7 +8326,7 @@ SMCAlefHandle smc_prepared_workflow_operation_parses_get(SMCAlefHandle handle, u
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_prepared_workflow_operation_selection(SMCAlefHandle handle);
+SmcHandle smc_prepared_workflow_operation_selection(SmcHandle handle);
 
 /**
  * Create a `PreservationProperty` from a JSON string. Returns null on failure.
@@ -8325,7 +8334,7 @@ SMCAlefHandle smc_prepared_workflow_operation_selection(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_preservation_property_free`.
  */
-SMCAlefHandle smc_preservation_property_from_json(const char *json);
+SmcHandle smc_preservation_property_from_json(const char *json);
 
 /**
  * Serialize a `PreservationProperty` to a JSON string. Returns null on failure.
@@ -8333,14 +8342,14 @@ SMCAlefHandle smc_preservation_property_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_preservation_property_to_json(SMCAlefHandle handle);
+char *smc_preservation_property_to_json(SmcHandle handle);
 
 /**
  * Free a `PreservationProperty` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_preservation_property_free(SMCAlefHandle handle);
+void smc_preservation_property_free(SmcHandle handle);
 
 /**
  * Get the `property` field from a `PreservationProperty`.
@@ -8349,14 +8358,14 @@ void smc_preservation_property_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_preservation_property_property(SMCAlefHandle handle);
+char *smc_preservation_property_property(SmcHandle handle);
 
 /**
  * Get the `required` field from a `PreservationProperty`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_preservation_property_required(SMCAlefHandle handle);
+int32_t smc_preservation_property_required(SmcHandle handle);
 
 /**
  * Get the `status` field from a `PreservationProperty`.
@@ -8365,7 +8374,7 @@ int32_t smc_preservation_property_required(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_preservation_property_status(SMCAlefHandle handle);
+char *smc_preservation_property_status(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `PreservationProperty`.
@@ -8374,7 +8383,7 @@ char *smc_preservation_property_status(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_preservation_property_extra(SMCAlefHandle handle);
+char *smc_preservation_property_extra(SmcHandle handle);
 
 /**
  * Create a `ProbeBatchRequest` from a JSON string. Returns null on failure.
@@ -8382,7 +8391,7 @@ char *smc_preservation_property_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_probe_batch_request_free`.
  */
-SMCAlefHandle smc_probe_batch_request_from_json(const char *json);
+SmcHandle smc_probe_batch_request_from_json(const char *json);
 
 /**
  * Serialize a `ProbeBatchRequest` to a JSON string. Returns null on failure.
@@ -8390,14 +8399,14 @@ SMCAlefHandle smc_probe_batch_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_probe_batch_request_to_json(SMCAlefHandle handle);
+char *smc_probe_batch_request_to_json(SmcHandle handle);
 
 /**
  * Free a `ProbeBatchRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_probe_batch_request_free(SMCAlefHandle handle);
+void smc_probe_batch_request_free(SmcHandle handle);
 
 /**
  * Get the `items` field from a `ProbeBatchRequest`.
@@ -8406,14 +8415,14 @@ void smc_probe_batch_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_probe_batch_request_items(SMCAlefHandle handle);
+char *smc_probe_batch_request_items(SmcHandle handle);
 
 /**
  * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_probe_batch_request_items_len(SMCAlefHandle handle);
+uintptr_t smc_probe_batch_request_items_len(SmcHandle handle);
 
 /**
  * Get one element of the `items` list as an owned `ParserProbeRequest` handle.
@@ -8423,7 +8432,7 @@ uintptr_t smc_probe_batch_request_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_probe_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_probe_batch_request_items_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ProbeBatchResult` from a JSON string. Returns null on failure.
@@ -8431,7 +8440,7 @@ SMCAlefHandle smc_probe_batch_request_items_get(SMCAlefHandle handle, uintptr_t 
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_probe_batch_result_free`.
  */
-SMCAlefHandle smc_probe_batch_result_from_json(const char *json);
+SmcHandle smc_probe_batch_result_from_json(const char *json);
 
 /**
  * Serialize a `ProbeBatchResult` to a JSON string. Returns null on failure.
@@ -8439,14 +8448,14 @@ SMCAlefHandle smc_probe_batch_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_probe_batch_result_to_json(SMCAlefHandle handle);
+char *smc_probe_batch_result_to_json(SmcHandle handle);
 
 /**
  * Free a `ProbeBatchResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_probe_batch_result_free(SMCAlefHandle handle);
+void smc_probe_batch_result_free(SmcHandle handle);
 
 /**
  * Get the `items` field from a `ProbeBatchResult`.
@@ -8455,14 +8464,14 @@ void smc_probe_batch_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_probe_batch_result_items(SMCAlefHandle handle);
+char *smc_probe_batch_result_items(SmcHandle handle);
 
 /**
  * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_probe_batch_result_items_len(SMCAlefHandle handle);
+uintptr_t smc_probe_batch_result_items_len(SmcHandle handle);
 
 /**
  * Get one element of the `items` list as an owned `ParserProbeResult` handle.
@@ -8472,7 +8481,7 @@ uintptr_t smc_probe_batch_result_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_probe_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_probe_batch_result_items_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ProcessReport` from a JSON string. Returns null on failure.
@@ -8480,7 +8489,7 @@ SMCAlefHandle smc_probe_batch_result_items_get(SMCAlefHandle handle, uintptr_t i
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_process_report_free`.
  */
-SMCAlefHandle smc_process_report_from_json(const char *json);
+SmcHandle smc_process_report_from_json(const char *json);
 
 /**
  * Serialize a `ProcessReport` to a JSON string. Returns null on failure.
@@ -8488,21 +8497,21 @@ SMCAlefHandle smc_process_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_process_report_to_json(SMCAlefHandle handle);
+char *smc_process_report_to_json(SmcHandle handle);
 
 /**
  * Free a `ProcessReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_process_report_free(SMCAlefHandle handle);
+void smc_process_report_free(SmcHandle handle);
 
 /**
  * Get the `ok` field from a `ProcessReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_process_report_ok(SMCAlefHandle handle);
+int32_t smc_process_report_ok(SmcHandle handle);
 
 /**
  * Get the `language` field from a `ProcessReport`.
@@ -8511,7 +8520,7 @@ int32_t smc_process_report_ok(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_language(SMCAlefHandle handle);
+char *smc_process_report_language(SmcHandle handle);
 
 /**
  * Get the `diagnostics` field from a `ProcessReport`.
@@ -8520,14 +8529,14 @@ char *smc_process_report_language(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_diagnostics(SMCAlefHandle handle);
+char *smc_process_report_diagnostics(SmcHandle handle);
 
 /**
  * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_process_report_diagnostics_len(SMCAlefHandle handle);
+uintptr_t smc_process_report_diagnostics_len(SmcHandle handle);
 
 /**
  * Get one element of the `diagnostics` list as an owned `ProcessReportDiagnostic` handle.
@@ -8537,7 +8546,7 @@ uintptr_t smc_process_report_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_process_report_diagnostics_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `structure` field from a `ProcessReport`.
@@ -8546,14 +8555,14 @@ SMCAlefHandle smc_process_report_diagnostics_get(SMCAlefHandle handle, uintptr_t
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_structure(SMCAlefHandle handle);
+char *smc_process_report_structure(SmcHandle handle);
 
 /**
  * Number of elements in the `structure` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_process_report_structure_len(SMCAlefHandle handle);
+uintptr_t smc_process_report_structure_len(SmcHandle handle);
 
 /**
  * Get one element of the `structure` list as an owned `ProcessReportItem` handle.
@@ -8563,7 +8572,7 @@ uintptr_t smc_process_report_structure_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_structure_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_process_report_structure_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `imports` field from a `ProcessReport`.
@@ -8572,14 +8581,14 @@ SMCAlefHandle smc_process_report_structure_get(SMCAlefHandle handle, uintptr_t i
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_imports(SMCAlefHandle handle);
+char *smc_process_report_imports(SmcHandle handle);
 
 /**
  * Number of elements in the `imports` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_process_report_imports_len(SMCAlefHandle handle);
+uintptr_t smc_process_report_imports_len(SmcHandle handle);
 
 /**
  * Get one element of the `imports` list as an owned `ProcessReportImport` handle.
@@ -8589,7 +8598,7 @@ uintptr_t smc_process_report_imports_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_imports_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_process_report_imports_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `syntax_diagnostics` field from a `ProcessReport`.
@@ -8598,14 +8607,14 @@ SMCAlefHandle smc_process_report_imports_get(SMCAlefHandle handle, uintptr_t ind
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_syntax_diagnostics(SMCAlefHandle handle);
+char *smc_process_report_syntax_diagnostics(SmcHandle handle);
 
 /**
  * Number of elements in the `syntax_diagnostics` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_process_report_syntax_diagnostics_len(SMCAlefHandle handle);
+uintptr_t smc_process_report_syntax_diagnostics_len(SmcHandle handle);
 
 /**
  * Get one element of the `syntax_diagnostics` list as an owned `ProcessReportDiagnostic` handle.
@@ -8615,7 +8624,7 @@ uintptr_t smc_process_report_syntax_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_syntax_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_process_report_syntax_diagnostics_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `ProcessReportDiagnostic` from a JSON string. Returns null on failure.
@@ -8623,7 +8632,7 @@ SMCAlefHandle smc_process_report_syntax_diagnostics_get(SMCAlefHandle handle, ui
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_process_report_diagnostic_free`.
  */
-SMCAlefHandle smc_process_report_diagnostic_from_json(const char *json);
+SmcHandle smc_process_report_diagnostic_from_json(const char *json);
 
 /**
  * Serialize a `ProcessReportDiagnostic` to a JSON string. Returns null on failure.
@@ -8631,14 +8640,14 @@ SMCAlefHandle smc_process_report_diagnostic_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_process_report_diagnostic_to_json(SMCAlefHandle handle);
+char *smc_process_report_diagnostic_to_json(SmcHandle handle);
 
 /**
  * Free a `ProcessReportDiagnostic` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_process_report_diagnostic_free(SMCAlefHandle handle);
+void smc_process_report_diagnostic_free(SmcHandle handle);
 
 /**
  * Get the `severity` field from a `ProcessReportDiagnostic`.
@@ -8647,7 +8656,7 @@ void smc_process_report_diagnostic_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_diagnostic_severity(SMCAlefHandle handle);
+char *smc_process_report_diagnostic_severity(SmcHandle handle);
 
 /**
  * Get the `category` field from a `ProcessReportDiagnostic`.
@@ -8656,7 +8665,7 @@ char *smc_process_report_diagnostic_severity(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_diagnostic_category(SMCAlefHandle handle);
+char *smc_process_report_diagnostic_category(SmcHandle handle);
 
 /**
  * Get the `message` field from a `ProcessReportDiagnostic`.
@@ -8665,7 +8674,7 @@ char *smc_process_report_diagnostic_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_diagnostic_message(SMCAlefHandle handle);
+char *smc_process_report_diagnostic_message(SmcHandle handle);
 
 /**
  * Create a `ProcessReportImport` from a JSON string. Returns null on failure.
@@ -8673,7 +8682,7 @@ char *smc_process_report_diagnostic_message(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_process_report_import_free`.
  */
-SMCAlefHandle smc_process_report_import_from_json(const char *json);
+SmcHandle smc_process_report_import_from_json(const char *json);
 
 /**
  * Serialize a `ProcessReportImport` to a JSON string. Returns null on failure.
@@ -8681,14 +8690,14 @@ SMCAlefHandle smc_process_report_import_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_process_report_import_to_json(SMCAlefHandle handle);
+char *smc_process_report_import_to_json(SmcHandle handle);
 
 /**
  * Free a `ProcessReportImport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_process_report_import_free(SMCAlefHandle handle);
+void smc_process_report_import_free(SmcHandle handle);
 
 /**
  * Get the `source` field from a `ProcessReportImport`.
@@ -8697,7 +8706,7 @@ void smc_process_report_import_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_import_source(SMCAlefHandle handle);
+char *smc_process_report_import_source(SmcHandle handle);
 
 /**
  * Get the `source_kind` field from a `ProcessReportImport`.
@@ -8706,7 +8715,7 @@ char *smc_process_report_import_source(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_import_source_kind(SMCAlefHandle handle);
+char *smc_process_report_import_source_kind(SmcHandle handle);
 
 /**
  * Get the `items` field from a `ProcessReportImport`.
@@ -8715,7 +8724,7 @@ char *smc_process_report_import_source_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_import_items(SMCAlefHandle handle);
+char *smc_process_report_import_items(SmcHandle handle);
 
 /**
  * Get the `span` field from a `ProcessReportImport`.
@@ -8724,7 +8733,7 @@ char *smc_process_report_import_items(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_import_span(SMCAlefHandle handle);
+SmcHandle smc_process_report_import_span(SmcHandle handle);
 
 /**
  * Create a `ProcessReportItem` from a JSON string. Returns null on failure.
@@ -8732,7 +8741,7 @@ SMCAlefHandle smc_process_report_import_span(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_process_report_item_free`.
  */
-SMCAlefHandle smc_process_report_item_from_json(const char *json);
+SmcHandle smc_process_report_item_from_json(const char *json);
 
 /**
  * Serialize a `ProcessReportItem` to a JSON string. Returns null on failure.
@@ -8740,14 +8749,14 @@ SMCAlefHandle smc_process_report_item_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_process_report_item_to_json(SMCAlefHandle handle);
+char *smc_process_report_item_to_json(SmcHandle handle);
 
 /**
  * Free a `ProcessReportItem` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_process_report_item_free(SMCAlefHandle handle);
+void smc_process_report_item_free(SmcHandle handle);
 
 /**
  * Get the `kind` field from a `ProcessReportItem`.
@@ -8756,7 +8765,7 @@ void smc_process_report_item_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_item_kind(SMCAlefHandle handle);
+char *smc_process_report_item_kind(SmcHandle handle);
 
 /**
  * Get the `name` field from a `ProcessReportItem`.
@@ -8765,7 +8774,7 @@ char *smc_process_report_item_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_process_report_item_name(SMCAlefHandle handle);
+char *smc_process_report_item_name(SmcHandle handle);
 
 /**
  * Get the `span` field from a `ProcessReportItem`.
@@ -8774,7 +8783,7 @@ char *smc_process_report_item_name(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_process_report_item_span(SMCAlefHandle handle);
+SmcHandle smc_process_report_item_span(SmcHandle handle);
 
 /**
  * Create a `ProcessReportSpan` from a JSON string. Returns null on failure.
@@ -8782,7 +8791,7 @@ SMCAlefHandle smc_process_report_item_span(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_process_report_span_free`.
  */
-SMCAlefHandle smc_process_report_span_from_json(const char *json);
+SmcHandle smc_process_report_span_from_json(const char *json);
 
 /**
  * Serialize a `ProcessReportSpan` to a JSON string. Returns null on failure.
@@ -8790,56 +8799,56 @@ SMCAlefHandle smc_process_report_span_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_process_report_span_to_json(SMCAlefHandle handle);
+char *smc_process_report_span_to_json(SmcHandle handle);
 
 /**
  * Free a `ProcessReportSpan` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_process_report_span_free(SMCAlefHandle handle);
+void smc_process_report_span_free(SmcHandle handle);
 
 /**
  * Get the `start_byte` field from a `ProcessReportSpan`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_process_report_span_start_byte(SMCAlefHandle handle);
+uint64_t smc_process_report_span_start_byte(SmcHandle handle);
 
 /**
  * Get the `end_byte` field from a `ProcessReportSpan`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_process_report_span_end_byte(SMCAlefHandle handle);
+uint64_t smc_process_report_span_end_byte(SmcHandle handle);
 
 /**
  * Get the `start_row` field from a `ProcessReportSpan`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_process_report_span_start_row(SMCAlefHandle handle);
+uint64_t smc_process_report_span_start_row(SmcHandle handle);
 
 /**
  * Get the `start_col` field from a `ProcessReportSpan`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_process_report_span_start_col(SMCAlefHandle handle);
+uint64_t smc_process_report_span_start_col(SmcHandle handle);
 
 /**
  * Get the `end_row` field from a `ProcessReportSpan`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_process_report_span_end_row(SMCAlefHandle handle);
+uint64_t smc_process_report_span_end_row(SmcHandle handle);
 
 /**
  * Get the `end_col` field from a `ProcessReportSpan`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_process_report_span_end_col(SMCAlefHandle handle);
+uint64_t smc_process_report_span_end_col(SmcHandle handle);
 
 /**
  * Create a `ResultAnalysis` from a JSON string. Returns null on failure.
@@ -8847,7 +8856,7 @@ uint64_t smc_process_report_span_end_col(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_analysis_free`.
  */
-SMCAlefHandle smc_result_analysis_from_json(const char *json);
+SmcHandle smc_result_analysis_from_json(const char *json);
 
 /**
  * Serialize a `ResultAnalysis` to a JSON string. Returns null on failure.
@@ -8855,14 +8864,14 @@ SMCAlefHandle smc_result_analysis_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_analysis_to_json(SMCAlefHandle handle);
+char *smc_result_analysis_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultAnalysis` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_analysis_free(SMCAlefHandle handle);
+void smc_result_analysis_free(SmcHandle handle);
 
 /**
  * Get the `schema` field from a `ResultAnalysis`.
@@ -8871,7 +8880,7 @@ void smc_result_analysis_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_analysis_schema(SMCAlefHandle handle);
+char *smc_result_analysis_schema(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultAnalysis`.
@@ -8880,7 +8889,7 @@ char *smc_result_analysis_schema(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_analysis_extra(SMCAlefHandle handle);
+char *smc_result_analysis_extra(SmcHandle handle);
 
 /**
  * Create a `ResultChange` from a JSON string. Returns null on failure.
@@ -8888,7 +8897,7 @@ char *smc_result_analysis_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_change_free`.
  */
-SMCAlefHandle smc_result_change_from_json(const char *json);
+SmcHandle smc_result_change_from_json(const char *json);
 
 /**
  * Serialize a `ResultChange` to a JSON string. Returns null on failure.
@@ -8896,14 +8905,14 @@ SMCAlefHandle smc_result_change_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_change_to_json(SMCAlefHandle handle);
+char *smc_result_change_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultChange` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_change_free(SMCAlefHandle handle);
+void smc_result_change_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `ResultChange`.
@@ -8912,7 +8921,7 @@ void smc_result_change_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_change_id(SMCAlefHandle handle);
+char *smc_result_change_id(SmcHandle handle);
 
 /**
  * Get the `classification` field from a `ResultChange`.
@@ -8921,7 +8930,7 @@ char *smc_result_change_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_change_classification(SMCAlefHandle handle);
+char *smc_result_change_classification(SmcHandle handle);
 
 /**
  * Get the `subject_ref` field from a `ResultChange`.
@@ -8930,7 +8939,7 @@ char *smc_result_change_classification(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_change_subject_ref(SMCAlefHandle handle);
+char *smc_result_change_subject_ref(SmcHandle handle);
 
 /**
  * Get the `path` field from a `ResultChange`.
@@ -8939,7 +8948,7 @@ char *smc_result_change_subject_ref(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_change_path(SMCAlefHandle handle);
+char *smc_result_change_path(SmcHandle handle);
 
 /**
  * Get the `role_states` field from a `ResultChange`.
@@ -8948,7 +8957,7 @@ char *smc_result_change_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_change_role_states(SMCAlefHandle handle);
+char *smc_result_change_role_states(SmcHandle handle);
 
 /**
  * Get the `source_spans` field from a `ResultChange`.
@@ -8957,7 +8966,7 @@ char *smc_result_change_role_states(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_change_source_spans(SMCAlefHandle handle);
+char *smc_result_change_source_spans(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `ResultChange`.
@@ -8966,7 +8975,7 @@ char *smc_result_change_source_spans(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_change_metadata(SMCAlefHandle handle);
+char *smc_result_change_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultChange`.
@@ -8975,7 +8984,7 @@ char *smc_result_change_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_change_extra(SMCAlefHandle handle);
+char *smc_result_change_extra(SmcHandle handle);
 
 /**
  * Create a `ResultConflict` from a JSON string. Returns null on failure.
@@ -8983,7 +8992,7 @@ char *smc_result_change_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_conflict_free`.
  */
-SMCAlefHandle smc_result_conflict_from_json(const char *json);
+SmcHandle smc_result_conflict_from_json(const char *json);
 
 /**
  * Serialize a `ResultConflict` to a JSON string. Returns null on failure.
@@ -8991,14 +9000,14 @@ SMCAlefHandle smc_result_conflict_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_conflict_to_json(SMCAlefHandle handle);
+char *smc_result_conflict_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultConflict` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_conflict_free(SMCAlefHandle handle);
+void smc_result_conflict_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `ResultConflict`.
@@ -9007,7 +9016,7 @@ void smc_result_conflict_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_id(SMCAlefHandle handle);
+char *smc_result_conflict_id(SmcHandle handle);
 
 /**
  * Get the `category` field from a `ResultConflict`.
@@ -9016,7 +9025,7 @@ char *smc_result_conflict_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_category(SMCAlefHandle handle);
+char *smc_result_conflict_category(SmcHandle handle);
 
 /**
  * Get the `subject_ref` field from a `ResultConflict`.
@@ -9025,7 +9034,7 @@ char *smc_result_conflict_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_subject_ref(SMCAlefHandle handle);
+char *smc_result_conflict_subject_ref(SmcHandle handle);
 
 /**
  * Get the `path` field from a `ResultConflict`.
@@ -9034,7 +9043,7 @@ char *smc_result_conflict_subject_ref(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_path(SMCAlefHandle handle);
+char *smc_result_conflict_path(SmcHandle handle);
 
 /**
  * Get the `roles` field from a `ResultConflict`.
@@ -9043,7 +9052,7 @@ char *smc_result_conflict_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_roles(SMCAlefHandle handle);
+char *smc_result_conflict_roles(SmcHandle handle);
 
 /**
  * Get the `source_regions` field from a `ResultConflict`.
@@ -9052,14 +9061,14 @@ char *smc_result_conflict_roles(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_source_regions(SMCAlefHandle handle);
+char *smc_result_conflict_source_regions(SmcHandle handle);
 
 /**
  * Number of elements in the `source_regions` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_result_conflict_source_regions_len(SMCAlefHandle handle);
+uintptr_t smc_result_conflict_source_regions_len(SmcHandle handle);
 
 /**
  * Get one element of the `source_regions` list as an owned `ResultSourceRegion` handle.
@@ -9069,14 +9078,14 @@ uintptr_t smc_result_conflict_source_regions_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_conflict_source_regions_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_result_conflict_source_regions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `localized` field from a `ResultConflict`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_conflict_localized(SMCAlefHandle handle);
+int32_t smc_result_conflict_localized(SmcHandle handle);
 
 /**
  * Get the `resolution` field from a `ResultConflict`.
@@ -9085,7 +9094,7 @@ int32_t smc_result_conflict_localized(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_resolution(SMCAlefHandle handle);
+char *smc_result_conflict_resolution(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `ResultConflict`.
@@ -9094,7 +9103,7 @@ char *smc_result_conflict_resolution(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_metadata(SMCAlefHandle handle);
+char *smc_result_conflict_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultConflict`.
@@ -9103,7 +9112,7 @@ char *smc_result_conflict_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_conflict_extra(SMCAlefHandle handle);
+char *smc_result_conflict_extra(SmcHandle handle);
 
 /**
  * Create a `ResultDiagnostic` from a JSON string. Returns null on failure.
@@ -9111,7 +9120,7 @@ char *smc_result_conflict_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_diagnostic_free`.
  */
-SMCAlefHandle smc_result_diagnostic_from_json(const char *json);
+SmcHandle smc_result_diagnostic_from_json(const char *json);
 
 /**
  * Serialize a `ResultDiagnostic` to a JSON string. Returns null on failure.
@@ -9119,14 +9128,14 @@ SMCAlefHandle smc_result_diagnostic_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_diagnostic_to_json(SMCAlefHandle handle);
+char *smc_result_diagnostic_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultDiagnostic` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_diagnostic_free(SMCAlefHandle handle);
+void smc_result_diagnostic_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `ResultDiagnostic`.
@@ -9135,7 +9144,7 @@ void smc_result_diagnostic_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diagnostic_id(SMCAlefHandle handle);
+char *smc_result_diagnostic_id(SmcHandle handle);
 
 /**
  * Get the `severity` field from a `ResultDiagnostic`.
@@ -9144,7 +9153,7 @@ char *smc_result_diagnostic_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diagnostic_severity(SMCAlefHandle handle);
+char *smc_result_diagnostic_severity(SmcHandle handle);
 
 /**
  * Get the `category` field from a `ResultDiagnostic`.
@@ -9153,7 +9162,7 @@ char *smc_result_diagnostic_severity(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diagnostic_category(SMCAlefHandle handle);
+char *smc_result_diagnostic_category(SmcHandle handle);
 
 /**
  * Get the `code` field from a `ResultDiagnostic`.
@@ -9162,7 +9171,7 @@ char *smc_result_diagnostic_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diagnostic_code(SMCAlefHandle handle);
+char *smc_result_diagnostic_code(SmcHandle handle);
 
 /**
  * Get the `message` field from a `ResultDiagnostic`.
@@ -9171,14 +9180,14 @@ char *smc_result_diagnostic_code(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diagnostic_message(SMCAlefHandle handle);
+char *smc_result_diagnostic_message(SmcHandle handle);
 
 /**
  * Get the `blocking` field from a `ResultDiagnostic`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_diagnostic_blocking(SMCAlefHandle handle);
+int32_t smc_result_diagnostic_blocking(SmcHandle handle);
 
 /**
  * Get the `source_role` field from a `ResultDiagnostic`.
@@ -9187,7 +9196,7 @@ int32_t smc_result_diagnostic_blocking(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_diagnostic_source_role(SMCAlefHandle handle);
+SmcHandle smc_result_diagnostic_source_role(SmcHandle handle);
 
 /**
  * Get the `span` field from a `ResultDiagnostic`.
@@ -9196,7 +9205,7 @@ SMCAlefHandle smc_result_diagnostic_source_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_diagnostic_span(SMCAlefHandle handle);
+SmcHandle smc_result_diagnostic_span(SmcHandle handle);
 
 /**
  * Get the `metadata` field from a `ResultDiagnostic`.
@@ -9205,7 +9214,7 @@ SMCAlefHandle smc_result_diagnostic_span(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diagnostic_metadata(SMCAlefHandle handle);
+char *smc_result_diagnostic_metadata(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultDiagnostic`.
@@ -9214,7 +9223,7 @@ char *smc_result_diagnostic_metadata(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diagnostic_extra(SMCAlefHandle handle);
+char *smc_result_diagnostic_extra(SmcHandle handle);
 
 /**
  * Create a `ResultDiff` from a JSON string. Returns null on failure.
@@ -9222,7 +9231,7 @@ char *smc_result_diagnostic_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_diff_free`.
  */
-SMCAlefHandle smc_result_diff_from_json(const char *json);
+SmcHandle smc_result_diff_from_json(const char *json);
 
 /**
  * Serialize a `ResultDiff` to a JSON string. Returns null on failure.
@@ -9230,14 +9239,14 @@ SMCAlefHandle smc_result_diff_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_diff_to_json(SMCAlefHandle handle);
+char *smc_result_diff_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultDiff` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_diff_free(SMCAlefHandle handle);
+void smc_result_diff_free(SmcHandle handle);
 
 /**
  * Get the `change_ids` field from a `ResultDiff`.
@@ -9246,7 +9255,7 @@ void smc_result_diff_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diff_change_ids(SMCAlefHandle handle);
+char *smc_result_diff_change_ids(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultDiff`.
@@ -9255,7 +9264,7 @@ char *smc_result_diff_change_ids(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_diff_extra(SMCAlefHandle handle);
+char *smc_result_diff_extra(SmcHandle handle);
 
 /**
  * Create a `ResultParserSelection` from a JSON string. Returns null on failure.
@@ -9263,7 +9272,7 @@ char *smc_result_diff_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_parser_selection_free`.
  */
-SMCAlefHandle smc_result_parser_selection_from_json(const char *json);
+SmcHandle smc_result_parser_selection_from_json(const char *json);
 
 /**
  * Serialize a `ResultParserSelection` to a JSON string. Returns null on failure.
@@ -9271,14 +9280,14 @@ SMCAlefHandle smc_result_parser_selection_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_parser_selection_to_json(SMCAlefHandle handle);
+char *smc_result_parser_selection_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultParserSelection` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_parser_selection_free(SMCAlefHandle handle);
+void smc_result_parser_selection_free(SmcHandle handle);
 
 /**
  * Get the `requested_backend` field from a `ResultParserSelection`.
@@ -9287,7 +9296,7 @@ void smc_result_parser_selection_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_parser_selection_requested_backend(SMCAlefHandle handle);
+char *smc_result_parser_selection_requested_backend(SmcHandle handle);
 
 /**
  * Get the `selected_backend` field from a `ResultParserSelection`.
@@ -9296,7 +9305,7 @@ char *smc_result_parser_selection_requested_backend(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_parser_selection_selected_backend(SMCAlefHandle handle);
+char *smc_result_parser_selection_selected_backend(SmcHandle handle);
 
 /**
  * Get the `selection_mode` field from a `ResultParserSelection`.
@@ -9305,7 +9314,7 @@ char *smc_result_parser_selection_selected_backend(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_parser_selection_selection_mode(SMCAlefHandle handle);
+char *smc_result_parser_selection_selection_mode(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultParserSelection`.
@@ -9314,7 +9323,7 @@ char *smc_result_parser_selection_selection_mode(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_parser_selection_extra(SMCAlefHandle handle);
+char *smc_result_parser_selection_extra(SmcHandle handle);
 
 /**
  * Create a `ResultPoint` from a JSON string. Returns null on failure.
@@ -9322,7 +9331,7 @@ char *smc_result_parser_selection_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_point_free`.
  */
-SMCAlefHandle smc_result_point_from_json(const char *json);
+SmcHandle smc_result_point_from_json(const char *json);
 
 /**
  * Serialize a `ResultPoint` to a JSON string. Returns null on failure.
@@ -9330,28 +9339,28 @@ SMCAlefHandle smc_result_point_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_point_to_json(SMCAlefHandle handle);
+char *smc_result_point_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultPoint` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_point_free(SMCAlefHandle handle);
+void smc_result_point_free(SmcHandle handle);
 
 /**
  * Get the `row` field from a `ResultPoint`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_result_point_row(SMCAlefHandle handle);
+uintptr_t smc_result_point_row(SmcHandle handle);
 
 /**
  * Get the `column` field from a `ResultPoint`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_result_point_column(SMCAlefHandle handle);
+uintptr_t smc_result_point_column(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultPoint`.
@@ -9360,7 +9369,7 @@ uintptr_t smc_result_point_column(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_point_extra(SMCAlefHandle handle);
+char *smc_result_point_extra(SmcHandle handle);
 
 /**
  * Create a `ResultProfile` from a JSON string. Returns null on failure.
@@ -9368,7 +9377,7 @@ char *smc_result_point_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_profile_free`.
  */
-SMCAlefHandle smc_result_profile_from_json(const char *json);
+SmcHandle smc_result_profile_from_json(const char *json);
 
 /**
  * Serialize a `ResultProfile` to a JSON string. Returns null on failure.
@@ -9376,14 +9385,14 @@ SMCAlefHandle smc_result_profile_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_profile_to_json(SMCAlefHandle handle);
+char *smc_result_profile_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultProfile` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_profile_free(SMCAlefHandle handle);
+void smc_result_profile_free(SmcHandle handle);
 
 /**
  * Get the `profile_id` field from a `ResultProfile`.
@@ -9392,7 +9401,7 @@ void smc_result_profile_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_profile_profile_id(SMCAlefHandle handle);
+char *smc_result_profile_profile_id(SmcHandle handle);
 
 /**
  * Get the `parser` field from a `ResultProfile`.
@@ -9401,7 +9410,7 @@ char *smc_result_profile_profile_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_profile_parser(SMCAlefHandle handle);
+SmcHandle smc_result_profile_parser(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultProfile`.
@@ -9410,7 +9419,7 @@ SMCAlefHandle smc_result_profile_parser(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_profile_extra(SMCAlefHandle handle);
+char *smc_result_profile_extra(SmcHandle handle);
 
 /**
  * Create a `ResultProvider` from a JSON string. Returns null on failure.
@@ -9418,7 +9427,7 @@ char *smc_result_profile_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_provider_free`.
  */
-SMCAlefHandle smc_result_provider_from_json(const char *json);
+SmcHandle smc_result_provider_from_json(const char *json);
 
 /**
  * Serialize a `ResultProvider` to a JSON string. Returns null on failure.
@@ -9426,14 +9435,14 @@ SMCAlefHandle smc_result_provider_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_provider_to_json(SMCAlefHandle handle);
+char *smc_result_provider_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultProvider` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_provider_free(SMCAlefHandle handle);
+void smc_result_provider_free(SmcHandle handle);
 
 /**
  * Get the `provider_id` field from a `ResultProvider`.
@@ -9442,7 +9451,7 @@ void smc_result_provider_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_provider_provider_id(SMCAlefHandle handle);
+char *smc_result_provider_provider_id(SmcHandle handle);
 
 /**
  * Get the `family` field from a `ResultProvider`.
@@ -9451,7 +9460,7 @@ char *smc_result_provider_provider_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_provider_family(SMCAlefHandle handle);
+char *smc_result_provider_family(SmcHandle handle);
 
 /**
  * Get the `delegation` field from a `ResultProvider`.
@@ -9460,14 +9469,14 @@ char *smc_result_provider_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_provider_delegation(SMCAlefHandle handle);
+char *smc_result_provider_delegation(SmcHandle handle);
 
 /**
  * Number of elements in the `delegation` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_result_provider_delegation_len(SMCAlefHandle handle);
+uintptr_t smc_result_provider_delegation_len(SmcHandle handle);
 
 /**
  * Get one element of the `delegation` list as an owned `ResultProvider` handle.
@@ -9477,7 +9486,7 @@ uintptr_t smc_result_provider_delegation_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_provider_delegation_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_result_provider_delegation_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `extra` field from a `ResultProvider`.
@@ -9486,7 +9495,7 @@ SMCAlefHandle smc_result_provider_delegation_get(SMCAlefHandle handle, uintptr_t
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_provider_extra(SMCAlefHandle handle);
+char *smc_result_provider_extra(SmcHandle handle);
 
 /**
  * Create a `ResultRange` from a JSON string. Returns null on failure.
@@ -9494,7 +9503,7 @@ char *smc_result_provider_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_range_free`.
  */
-SMCAlefHandle smc_result_range_from_json(const char *json);
+SmcHandle smc_result_range_from_json(const char *json);
 
 /**
  * Serialize a `ResultRange` to a JSON string. Returns null on failure.
@@ -9502,28 +9511,28 @@ SMCAlefHandle smc_result_range_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_range_to_json(SMCAlefHandle handle);
+char *smc_result_range_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultRange` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_range_free(SMCAlefHandle handle);
+void smc_result_range_free(SmcHandle handle);
 
 /**
  * Get the `start_byte` field from a `ResultRange`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_result_range_start_byte(SMCAlefHandle handle);
+uintptr_t smc_result_range_start_byte(SmcHandle handle);
 
 /**
  * Get the `end_byte` field from a `ResultRange`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_result_range_end_byte(SMCAlefHandle handle);
+uintptr_t smc_result_range_end_byte(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultRange`.
@@ -9532,7 +9541,7 @@ uintptr_t smc_result_range_end_byte(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_range_extra(SMCAlefHandle handle);
+char *smc_result_range_extra(SmcHandle handle);
 
 /**
  * Create a `ResultSourceRegion` from a JSON string. Returns null on failure.
@@ -9540,7 +9549,7 @@ char *smc_result_range_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_source_region_free`.
  */
-SMCAlefHandle smc_result_source_region_from_json(const char *json);
+SmcHandle smc_result_source_region_from_json(const char *json);
 
 /**
  * Serialize a `ResultSourceRegion` to a JSON string. Returns null on failure.
@@ -9548,14 +9557,14 @@ SMCAlefHandle smc_result_source_region_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_source_region_to_json(SMCAlefHandle handle);
+char *smc_result_source_region_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultSourceRegion` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_source_region_free(SMCAlefHandle handle);
+void smc_result_source_region_free(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `ResultSourceRegion`.
@@ -9564,7 +9573,7 @@ void smc_result_source_region_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_source_region_source_id(SMCAlefHandle handle);
+char *smc_result_source_region_source_id(SmcHandle handle);
 
 /**
  * Get the `source_role` field from a `ResultSourceRegion`.
@@ -9573,7 +9582,7 @@ char *smc_result_source_region_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_source_region_source_role(SMCAlefHandle handle);
+SmcHandle smc_result_source_region_source_role(SmcHandle handle);
 
 /**
  * Get the `range` field from a `ResultSourceRegion`.
@@ -9582,7 +9591,7 @@ SMCAlefHandle smc_result_source_region_source_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_source_region_range(SMCAlefHandle handle);
+SmcHandle smc_result_source_region_range(SmcHandle handle);
 
 /**
  * Get the `sha256` field from a `ResultSourceRegion`.
@@ -9591,7 +9600,7 @@ SMCAlefHandle smc_result_source_region_range(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_source_region_sha256(SMCAlefHandle handle);
+char *smc_result_source_region_sha256(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultSourceRegion`.
@@ -9600,7 +9609,7 @@ char *smc_result_source_region_sha256(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_source_region_extra(SMCAlefHandle handle);
+char *smc_result_source_region_extra(SmcHandle handle);
 
 /**
  * Create a `ResultSpan` from a JSON string. Returns null on failure.
@@ -9608,7 +9617,7 @@ char *smc_result_source_region_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_span_free`.
  */
-SMCAlefHandle smc_result_span_from_json(const char *json);
+SmcHandle smc_result_span_from_json(const char *json);
 
 /**
  * Serialize a `ResultSpan` to a JSON string. Returns null on failure.
@@ -9616,14 +9625,14 @@ SMCAlefHandle smc_result_span_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_span_to_json(SMCAlefHandle handle);
+char *smc_result_span_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultSpan` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_span_free(SMCAlefHandle handle);
+void smc_result_span_free(SmcHandle handle);
 
 /**
  * Get the `range` field from a `ResultSpan`.
@@ -9632,7 +9641,7 @@ void smc_result_span_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_span_range(SMCAlefHandle handle);
+SmcHandle smc_result_span_range(SmcHandle handle);
 
 /**
  * Get the `start_point` field from a `ResultSpan`.
@@ -9641,7 +9650,7 @@ SMCAlefHandle smc_result_span_range(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_span_start_point(SMCAlefHandle handle);
+SmcHandle smc_result_span_start_point(SmcHandle handle);
 
 /**
  * Get the `end_point` field from a `ResultSpan`.
@@ -9650,7 +9659,7 @@ SMCAlefHandle smc_result_span_start_point(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_span_end_point(SMCAlefHandle handle);
+SmcHandle smc_result_span_end_point(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ResultSpan`.
@@ -9659,7 +9668,7 @@ SMCAlefHandle smc_result_span_end_point(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_span_extra(SMCAlefHandle handle);
+char *smc_result_span_extra(SmcHandle handle);
 
 /**
  * Create a `ResultVerification` from a JSON string. Returns null on failure.
@@ -9667,7 +9676,7 @@ char *smc_result_span_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_result_verification_free`.
  */
-SMCAlefHandle smc_result_verification_from_json(const char *json);
+SmcHandle smc_result_verification_from_json(const char *json);
 
 /**
  * Serialize a `ResultVerification` to a JSON string. Returns null on failure.
@@ -9675,14 +9684,14 @@ SMCAlefHandle smc_result_verification_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_result_verification_to_json(SMCAlefHandle handle);
+char *smc_result_verification_to_json(SmcHandle handle);
 
 /**
  * Free a `ResultVerification` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_result_verification_free(SMCAlefHandle handle);
+void smc_result_verification_free(SmcHandle handle);
 
 /**
  * Get the `consumed_source_roles` field from a `ResultVerification`.
@@ -9691,14 +9700,14 @@ void smc_result_verification_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_verification_consumed_source_roles(SMCAlefHandle handle);
+char *smc_result_verification_consumed_source_roles(SmcHandle handle);
 
 /**
  * Get the `directional_roles_preserved` field from a `ResultVerification`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_directional_roles_preserved(SMCAlefHandle handle);
+int32_t smc_result_verification_directional_roles_preserved(SmcHandle handle);
 
 /**
  * Report whether the `directional_roles_preserved` field on a `ResultVerification` is `Some`.
@@ -9711,14 +9720,14 @@ int32_t smc_result_verification_directional_roles_preserved(SMCAlefHandle handle
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_has_directional_roles_preserved(SMCAlefHandle handle);
+int32_t smc_result_verification_has_directional_roles_preserved(SmcHandle handle);
 
 /**
  * Get the `base_participated` field from a `ResultVerification`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_base_participated(SMCAlefHandle handle);
+int32_t smc_result_verification_base_participated(SmcHandle handle);
 
 /**
  * Report whether the `base_participated` field on a `ResultVerification` is `Some`.
@@ -9731,14 +9740,14 @@ int32_t smc_result_verification_base_participated(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_has_base_participated(SMCAlefHandle handle);
+int32_t smc_result_verification_has_base_participated(SmcHandle handle);
 
 /**
  * Get the `classification_reached` field from a `ResultVerification`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_classification_reached(SMCAlefHandle handle);
+int32_t smc_result_verification_classification_reached(SmcHandle handle);
 
 /**
  * Report whether the `classification_reached` field on a `ResultVerification` is `Some`.
@@ -9751,14 +9760,14 @@ int32_t smc_result_verification_classification_reached(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_has_classification_reached(SMCAlefHandle handle);
+int32_t smc_result_verification_has_classification_reached(SmcHandle handle);
 
 /**
  * Get the `output_reparsed` field from a `ResultVerification`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_output_reparsed(SMCAlefHandle handle);
+int32_t smc_result_verification_output_reparsed(SmcHandle handle);
 
 /**
  * Report whether the `output_reparsed` field on a `ResultVerification` is `Some`.
@@ -9771,14 +9780,14 @@ int32_t smc_result_verification_output_reparsed(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_has_output_reparsed(SMCAlefHandle handle);
+int32_t smc_result_verification_has_output_reparsed(SmcHandle handle);
 
 /**
  * Get the `structural_equivalence` field from a `ResultVerification`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_structural_equivalence(SMCAlefHandle handle);
+int32_t smc_result_verification_structural_equivalence(SmcHandle handle);
 
 /**
  * Report whether the `structural_equivalence` field on a `ResultVerification` is `Some`.
@@ -9791,7 +9800,7 @@ int32_t smc_result_verification_structural_equivalence(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_result_verification_has_structural_equivalence(SMCAlefHandle handle);
+int32_t smc_result_verification_has_structural_equivalence(SmcHandle handle);
 
 /**
  * Get the `preservation` field from a `ResultVerification`.
@@ -9800,14 +9809,14 @@ int32_t smc_result_verification_has_structural_equivalence(SMCAlefHandle handle)
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_verification_preservation(SMCAlefHandle handle);
+char *smc_result_verification_preservation(SmcHandle handle);
 
 /**
  * Number of elements in the `preservation` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_result_verification_preservation_len(SMCAlefHandle handle);
+uintptr_t smc_result_verification_preservation_len(SmcHandle handle);
 
 /**
  * Get one element of the `preservation` list as an owned `PreservationProperty` handle.
@@ -9817,7 +9826,7 @@ uintptr_t smc_result_verification_preservation_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_verification_preservation_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_result_verification_preservation_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `retained_source_regions` field from a `ResultVerification`.
@@ -9826,13 +9835,13 @@ SMCAlefHandle smc_result_verification_preservation_get(SMCAlefHandle handle, uin
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_verification_retained_source_regions(SMCAlefHandle handle);
+char *smc_result_verification_retained_source_regions(SmcHandle handle);
 
 /**
  * Number of elements in the `retained_source_regions` list. Returns 0 for `None` or an invalid
  * handle. # Safety `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_result_verification_retained_source_regions_len(SMCAlefHandle handle);
+uintptr_t smc_result_verification_retained_source_regions_len(SmcHandle handle);
 
 /**
  * Get one element of the `retained_source_regions` list as an owned `ResultSourceRegion` handle.
@@ -9842,8 +9851,7 @@ uintptr_t smc_result_verification_retained_source_regions_len(SMCAlefHandle hand
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_result_verification_retained_source_regions_get(SMCAlefHandle handle,
-                                                                  uintptr_t index);
+SmcHandle smc_result_verification_retained_source_regions_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `extra` field from a `ResultVerification`.
@@ -9852,7 +9860,7 @@ SMCAlefHandle smc_result_verification_retained_source_regions_get(SMCAlefHandle 
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_result_verification_extra(SMCAlefHandle handle);
+char *smc_result_verification_extra(SmcHandle handle);
 
 /**
  * Create a `RetainedSourceSegment` from a JSON string. Returns null on failure.
@@ -9860,7 +9868,7 @@ char *smc_result_verification_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_retained_source_segment_free`.
  */
-SMCAlefHandle smc_retained_source_segment_from_json(const char *json);
+SmcHandle smc_retained_source_segment_from_json(const char *json);
 
 /**
  * Serialize a `RetainedSourceSegment` to a JSON string. Returns null on failure.
@@ -9868,14 +9876,14 @@ SMCAlefHandle smc_retained_source_segment_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_retained_source_segment_to_json(SMCAlefHandle handle);
+char *smc_retained_source_segment_to_json(SmcHandle handle);
 
 /**
  * Free a `RetainedSourceSegment` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_retained_source_segment_free(SMCAlefHandle handle);
+void smc_retained_source_segment_free(SmcHandle handle);
 
 /**
  * Get the `id` field from a `RetainedSourceSegment`.
@@ -9884,7 +9892,7 @@ void smc_retained_source_segment_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_retained_source_segment_id(SMCAlefHandle handle);
+char *smc_retained_source_segment_id(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `RetainedSourceSegment`.
@@ -9893,7 +9901,7 @@ char *smc_retained_source_segment_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_retained_source_segment_source_id(SMCAlefHandle handle);
+char *smc_retained_source_segment_source_id(SmcHandle handle);
 
 /**
  * Get the `source_role` field from a `RetainedSourceSegment`.
@@ -9902,7 +9910,7 @@ char *smc_retained_source_segment_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_retained_source_segment_source_role(SMCAlefHandle handle);
+SmcHandle smc_retained_source_segment_source_role(SmcHandle handle);
 
 /**
  * Get the `source_range` field from a `RetainedSourceSegment`.
@@ -9911,7 +9919,7 @@ SMCAlefHandle smc_retained_source_segment_source_role(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_retained_source_segment_source_range(SMCAlefHandle handle);
+SmcHandle smc_retained_source_segment_source_range(SmcHandle handle);
 
 /**
  * Get the `output_range` field from a `RetainedSourceSegment`.
@@ -9920,7 +9928,7 @@ SMCAlefHandle smc_retained_source_segment_source_range(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_retained_source_segment_output_range(SMCAlefHandle handle);
+SmcHandle smc_retained_source_segment_output_range(SmcHandle handle);
 
 /**
  * Get the `sha256` field from a `RetainedSourceSegment`.
@@ -9929,7 +9937,7 @@ SMCAlefHandle smc_retained_source_segment_output_range(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_retained_source_segment_sha256(SMCAlefHandle handle);
+char *smc_retained_source_segment_sha256(SmcHandle handle);
 
 /**
  * Get the `owner_id` field from a `RetainedSourceSegment`.
@@ -9938,7 +9946,7 @@ char *smc_retained_source_segment_sha256(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_retained_source_segment_owner_id(SMCAlefHandle handle);
+char *smc_retained_source_segment_owner_id(SmcHandle handle);
 
 /**
  * Create a `ReviewDiagnosticDetail` from a JSON string. Returns null on failure.
@@ -9946,7 +9954,7 @@ char *smc_retained_source_segment_owner_id(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_review_diagnostic_detail_free`.
  */
-SMCAlefHandle smc_review_diagnostic_detail_from_json(const char *json);
+SmcHandle smc_review_diagnostic_detail_from_json(const char *json);
 
 /**
  * Serialize a `ReviewDiagnosticDetail` to a JSON string. Returns null on failure.
@@ -9954,14 +9962,14 @@ SMCAlefHandle smc_review_diagnostic_detail_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_review_diagnostic_detail_to_json(SMCAlefHandle handle);
+char *smc_review_diagnostic_detail_to_json(SmcHandle handle);
 
 /**
  * Free a `ReviewDiagnosticDetail` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_review_diagnostic_detail_free(SMCAlefHandle handle);
+void smc_review_diagnostic_detail_free(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `ReviewDiagnosticDetail`.
@@ -9970,7 +9978,7 @@ void smc_review_diagnostic_detail_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_review_diagnostic_detail_request_id(SMCAlefHandle handle);
+char *smc_review_diagnostic_detail_request_id(SmcHandle handle);
 
 /**
  * Get the `action` field from a `ReviewDiagnosticDetail`.
@@ -9979,7 +9987,7 @@ char *smc_review_diagnostic_detail_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_review_diagnostic_detail_action(SMCAlefHandle handle);
+SmcHandle smc_review_diagnostic_detail_action(SmcHandle handle);
 
 /**
  * Get the `reason` field from a `ReviewDiagnosticDetail`.
@@ -9988,7 +9996,7 @@ SMCAlefHandle smc_review_diagnostic_detail_action(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_review_diagnostic_detail_reason(SMCAlefHandle handle);
+SmcHandle smc_review_diagnostic_detail_reason(SmcHandle handle);
 
 /**
  * Get the `payload_kind` field from a `ReviewDiagnosticDetail`.
@@ -9997,7 +10005,7 @@ SMCAlefHandle smc_review_diagnostic_detail_reason(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_review_diagnostic_detail_payload_kind(SMCAlefHandle handle);
+char *smc_review_diagnostic_detail_payload_kind(SmcHandle handle);
 
 /**
  * Get the `expected_family` field from a `ReviewDiagnosticDetail`.
@@ -10006,7 +10014,7 @@ char *smc_review_diagnostic_detail_payload_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_review_diagnostic_detail_expected_family(SMCAlefHandle handle);
+char *smc_review_diagnostic_detail_expected_family(SmcHandle handle);
 
 /**
  * Get the `provided_family` field from a `ReviewDiagnosticDetail`.
@@ -10015,7 +10023,7 @@ char *smc_review_diagnostic_detail_expected_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_review_diagnostic_detail_provided_family(SMCAlefHandle handle);
+char *smc_review_diagnostic_detail_provided_family(SmcHandle handle);
 
 /**
  * Create a `SelectionReport` from a JSON string. Returns null on failure.
@@ -10023,7 +10031,7 @@ char *smc_review_diagnostic_detail_provided_family(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_selection_report_free`.
  */
-SMCAlefHandle smc_selection_report_from_json(const char *json);
+SmcHandle smc_selection_report_from_json(const char *json);
 
 /**
  * Serialize a `SelectionReport` to a JSON string. Returns null on failure.
@@ -10031,14 +10039,14 @@ SMCAlefHandle smc_selection_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_selection_report_to_json(SMCAlefHandle handle);
+char *smc_selection_report_to_json(SmcHandle handle);
 
 /**
  * Free a `SelectionReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_selection_report_free(SMCAlefHandle handle);
+void smc_selection_report_free(SmcHandle handle);
 
 /**
  * Get the `requested` field from a `SelectionReport`.
@@ -10047,14 +10055,14 @@ void smc_selection_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_selection_report_requested(SMCAlefHandle handle);
+SmcHandle smc_selection_report_requested(SmcHandle handle);
 
 /**
  * Get the `generation` field from a `SelectionReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_selection_report_generation(SMCAlefHandle handle);
+uint64_t smc_selection_report_generation(SmcHandle handle);
 
 /**
  * Get the `digest` field from a `SelectionReport`.
@@ -10063,7 +10071,7 @@ uint64_t smc_selection_report_generation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_selection_report_digest(SMCAlefHandle handle);
+char *smc_selection_report_digest(SmcHandle handle);
 
 /**
  * Get the `candidates` field from a `SelectionReport`.
@@ -10072,14 +10080,14 @@ char *smc_selection_report_digest(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_selection_report_candidates(SMCAlefHandle handle);
+char *smc_selection_report_candidates(SmcHandle handle);
 
 /**
  * Number of elements in the `candidates` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_selection_report_candidates_len(SMCAlefHandle handle);
+uintptr_t smc_selection_report_candidates_len(SmcHandle handle);
 
 /**
  * Get one element of the `candidates` list as an owned `ParserCandidate` handle.
@@ -10089,7 +10097,7 @@ uintptr_t smc_selection_report_candidates_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_selection_report_candidates_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_selection_report_candidates_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `selected_backend` field from a `SelectionReport`.
@@ -10098,7 +10106,7 @@ SMCAlefHandle smc_selection_report_candidates_get(SMCAlefHandle handle, uintptr_
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_selection_report_selected_backend(SMCAlefHandle handle);
+char *smc_selection_report_selected_backend(SmcHandle handle);
 
 /**
  * Create a `SessionDiagnostic` from a JSON string. Returns null on failure.
@@ -10106,7 +10114,7 @@ char *smc_selection_report_selected_backend(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_session_diagnostic_free`.
  */
-SMCAlefHandle smc_session_diagnostic_from_json(const char *json);
+SmcHandle smc_session_diagnostic_from_json(const char *json);
 
 /**
  * Serialize a `SessionDiagnostic` to a JSON string. Returns null on failure.
@@ -10114,14 +10122,14 @@ SMCAlefHandle smc_session_diagnostic_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_session_diagnostic_to_json(SMCAlefHandle handle);
+char *smc_session_diagnostic_to_json(SmcHandle handle);
 
 /**
  * Free a `SessionDiagnostic` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_session_diagnostic_free(SMCAlefHandle handle);
+void smc_session_diagnostic_free(SmcHandle handle);
 
 /**
  * Get the `severity` field from a `SessionDiagnostic`.
@@ -10130,7 +10138,7 @@ void smc_session_diagnostic_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_session_diagnostic_severity(SMCAlefHandle handle);
+SmcHandle smc_session_diagnostic_severity(SmcHandle handle);
 
 /**
  * Get the `category` field from a `SessionDiagnostic`.
@@ -10139,7 +10147,7 @@ SMCAlefHandle smc_session_diagnostic_severity(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_session_diagnostic_category(SMCAlefHandle handle);
+SmcHandle smc_session_diagnostic_category(SmcHandle handle);
 
 /**
  * Get the `reason` field from a `SessionDiagnostic`.
@@ -10148,7 +10156,7 @@ SMCAlefHandle smc_session_diagnostic_category(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_session_diagnostic_reason(SMCAlefHandle handle);
+char *smc_session_diagnostic_reason(SmcHandle handle);
 
 /**
  * Get the `path` field from a `SessionDiagnostic`.
@@ -10157,7 +10165,7 @@ char *smc_session_diagnostic_reason(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_session_diagnostic_path(SMCAlefHandle handle);
+char *smc_session_diagnostic_path(SmcHandle handle);
 
 /**
  * Get the `family` field from a `SessionDiagnostic`.
@@ -10166,7 +10174,7 @@ char *smc_session_diagnostic_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_session_diagnostic_family(SMCAlefHandle handle);
+char *smc_session_diagnostic_family(SmcHandle handle);
 
 /**
  * Get the `message` field from a `SessionDiagnostic`.
@@ -10175,7 +10183,7 @@ char *smc_session_diagnostic_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_session_diagnostic_message(SMCAlefHandle handle);
+char *smc_session_diagnostic_message(SmcHandle handle);
 
 /**
  * Create a `SourceDescriptor` from a JSON string. Returns null on failure.
@@ -10183,7 +10191,7 @@ char *smc_session_diagnostic_message(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_source_descriptor_free`.
  */
-SMCAlefHandle smc_source_descriptor_from_json(const char *json);
+SmcHandle smc_source_descriptor_from_json(const char *json);
 
 /**
  * Serialize a `SourceDescriptor` to a JSON string. Returns null on failure.
@@ -10191,14 +10199,14 @@ SMCAlefHandle smc_source_descriptor_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_descriptor_to_json(SMCAlefHandle handle);
+char *smc_source_descriptor_to_json(SmcHandle handle);
 
 /**
  * Free a `SourceDescriptor` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_descriptor_free(SMCAlefHandle handle);
+void smc_source_descriptor_free(SmcHandle handle);
 
 /**
  * Get the `source_id` field from a `SourceDescriptor`.
@@ -10207,7 +10215,7 @@ void smc_source_descriptor_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_source_descriptor_source_id(SMCAlefHandle handle);
+char *smc_source_descriptor_source_id(SmcHandle handle);
 
 /**
  * Get the `role` field from a `SourceDescriptor`.
@@ -10216,14 +10224,14 @@ char *smc_source_descriptor_source_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_descriptor_role(SMCAlefHandle handle);
+SmcHandle smc_source_descriptor_role(SmcHandle handle);
 
 /**
  * Get the `byte_length` field from a `SourceDescriptor`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_source_descriptor_byte_length(SMCAlefHandle handle);
+uint64_t smc_source_descriptor_byte_length(SmcHandle handle);
 
 /**
  * Get the `sha256` field from a `SourceDescriptor`.
@@ -10232,7 +10240,7 @@ uint64_t smc_source_descriptor_byte_length(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_source_descriptor_sha256(SMCAlefHandle handle);
+char *smc_source_descriptor_sha256(SmcHandle handle);
 
 /**
  * Get the `encoding` field from a `SourceDescriptor`.
@@ -10241,14 +10249,14 @@ char *smc_source_descriptor_sha256(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_descriptor_encoding(SMCAlefHandle handle);
+SmcHandle smc_source_descriptor_encoding(SmcHandle handle);
 
 /**
  * Get the `bom` field from a `SourceDescriptor`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_source_descriptor_bom(SMCAlefHandle handle);
+int32_t smc_source_descriptor_bom(SmcHandle handle);
 
 /**
  * Get the `line_endings` field from a `SourceDescriptor`.
@@ -10257,14 +10265,14 @@ int32_t smc_source_descriptor_bom(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_descriptor_line_endings(SMCAlefHandle handle);
+SmcHandle smc_source_descriptor_line_endings(SmcHandle handle);
 
 /**
  * Get the `final_newline` field from a `SourceDescriptor`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_source_descriptor_final_newline(SMCAlefHandle handle);
+int32_t smc_source_descriptor_final_newline(SmcHandle handle);
 
 /**
  * Create a `SourceEditLimits` from a JSON string. Returns null on failure.
@@ -10272,7 +10280,7 @@ int32_t smc_source_descriptor_final_newline(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_source_edit_limits_free`.
  */
-SMCAlefHandle smc_source_edit_limits_from_json(const char *json);
+SmcHandle smc_source_edit_limits_from_json(const char *json);
 
 /**
  * Serialize a `SourceEditLimits` to a JSON string. Returns null on failure.
@@ -10280,35 +10288,35 @@ SMCAlefHandle smc_source_edit_limits_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_edit_limits_to_json(SMCAlefHandle handle);
+char *smc_source_edit_limits_to_json(SmcHandle handle);
 
 /**
  * Free a `SourceEditLimits` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_edit_limits_free(SMCAlefHandle handle);
+void smc_source_edit_limits_free(SmcHandle handle);
 
 /**
  * Get the `max_input_bytes` field from a `SourceEditLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_source_edit_limits_max_input_bytes(SMCAlefHandle handle);
+uint64_t smc_source_edit_limits_max_input_bytes(SmcHandle handle);
 
 /**
  * Get the `max_output_bytes` field from a `SourceEditLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_source_edit_limits_max_output_bytes(SMCAlefHandle handle);
+uint64_t smc_source_edit_limits_max_output_bytes(SmcHandle handle);
 
 /**
  * Get the `max_edits` field from a `SourceEditLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_source_edit_limits_max_edits(SMCAlefHandle handle);
+uintptr_t smc_source_edit_limits_max_edits(SmcHandle handle);
 
 /**
  * Create a `SourceEditRequest` from a JSON string. Returns null on failure.
@@ -10316,7 +10324,7 @@ uintptr_t smc_source_edit_limits_max_edits(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_source_edit_request_free`.
  */
-SMCAlefHandle smc_source_edit_request_from_json(const char *json);
+SmcHandle smc_source_edit_request_from_json(const char *json);
 
 /**
  * Serialize a `SourceEditRequest` to a JSON string. Returns null on failure.
@@ -10324,14 +10332,14 @@ SMCAlefHandle smc_source_edit_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_edit_request_to_json(SMCAlefHandle handle);
+char *smc_source_edit_request_to_json(SmcHandle handle);
 
 /**
  * Free a `SourceEditRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_edit_request_free(SMCAlefHandle handle);
+void smc_source_edit_request_free(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `SourceEditRequest`.
@@ -10340,7 +10348,7 @@ void smc_source_edit_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_source_edit_request_request_id(SMCAlefHandle handle);
+char *smc_source_edit_request_request_id(SmcHandle handle);
 
 /**
  * Get the `source` field from a `SourceEditRequest`.
@@ -10349,7 +10357,7 @@ char *smc_source_edit_request_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_edit_request_source(SMCAlefHandle handle);
+SmcHandle smc_source_edit_request_source(SmcHandle handle);
 
 /**
  * Get the `edits` field from a `SourceEditRequest`.
@@ -10358,14 +10366,14 @@ SMCAlefHandle smc_source_edit_request_source(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_source_edit_request_edits(SMCAlefHandle handle);
+char *smc_source_edit_request_edits(SmcHandle handle);
 
 /**
  * Number of elements in the `edits` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_source_edit_request_edits_len(SMCAlefHandle handle);
+uintptr_t smc_source_edit_request_edits_len(SmcHandle handle);
 
 /**
  * Get one element of the `edits` list as an owned `ExplicitSourceEdit` handle.
@@ -10375,7 +10383,7 @@ uintptr_t smc_source_edit_request_edits_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_edit_request_edits_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_source_edit_request_edits_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `SourceEditResult` from a JSON string. Returns null on failure.
@@ -10383,7 +10391,7 @@ SMCAlefHandle smc_source_edit_request_edits_get(SMCAlefHandle handle, uintptr_t 
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_source_edit_result_free`.
  */
-SMCAlefHandle smc_source_edit_result_from_json(const char *json);
+SmcHandle smc_source_edit_result_from_json(const char *json);
 
 /**
  * Serialize a `SourceEditResult` to a JSON string. Returns null on failure.
@@ -10391,14 +10399,14 @@ SMCAlefHandle smc_source_edit_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_edit_result_to_json(SMCAlefHandle handle);
+char *smc_source_edit_result_to_json(SmcHandle handle);
 
 /**
  * Free a `SourceEditResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_edit_result_free(SMCAlefHandle handle);
+void smc_source_edit_result_free(SmcHandle handle);
 
 /**
  * Get the `request_id` field from a `SourceEditResult`.
@@ -10407,7 +10415,7 @@ void smc_source_edit_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_source_edit_result_request_id(SMCAlefHandle handle);
+char *smc_source_edit_result_request_id(SmcHandle handle);
 
 /**
  * Get the `source` field from a `SourceEditResult`.
@@ -10416,7 +10424,7 @@ char *smc_source_edit_result_request_id(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_edit_result_source(SMCAlefHandle handle);
+SmcHandle smc_source_edit_result_source(SmcHandle handle);
 
 /**
  * Get the `output` field from a `SourceEditResult`.
@@ -10425,14 +10433,14 @@ SMCAlefHandle smc_source_edit_result_source(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_source_edit_result_output(SMCAlefHandle handle);
+char *smc_source_edit_result_output(SmcHandle handle);
 
 /**
  * Get the `edit_count` field from a `SourceEditResult`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_source_edit_result_edit_count(SMCAlefHandle handle);
+uintptr_t smc_source_edit_result_edit_count(SmcHandle handle);
 
 /**
  * Create a `SourceInput` from a JSON string. Returns null on failure.
@@ -10440,7 +10448,7 @@ uintptr_t smc_source_edit_result_edit_count(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_source_input_free`.
  */
-SMCAlefHandle smc_source_input_from_json(const char *json);
+SmcHandle smc_source_input_from_json(const char *json);
 
 /**
  * Serialize a `SourceInput` to a JSON string. Returns null on failure.
@@ -10448,14 +10456,14 @@ SMCAlefHandle smc_source_input_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_input_to_json(SMCAlefHandle handle);
+char *smc_source_input_to_json(SmcHandle handle);
 
 /**
  * Free a `SourceInput` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_input_free(SMCAlefHandle handle);
+void smc_source_input_free(SmcHandle handle);
 
 /**
  * Get the `descriptor` field from a `SourceInput`.
@@ -10464,7 +10472,7 @@ void smc_source_input_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_input_descriptor(SMCAlefHandle handle);
+SmcHandle smc_source_input_descriptor(SmcHandle handle);
 
 /**
  * Get the `bytes` field from a `SourceInput`.
@@ -10473,7 +10481,7 @@ SMCAlefHandle smc_source_input_descriptor(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint8_t *smc_source_input_bytes(SMCAlefHandle handle, uintptr_t *out_len);
+uint8_t *smc_source_input_bytes(SmcHandle handle, uintptr_t *out_len);
 
 /**
  * Create a `SourcePoint` from a JSON string. Returns null on failure.
@@ -10481,7 +10489,7 @@ uint8_t *smc_source_input_bytes(SMCAlefHandle handle, uintptr_t *out_len);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_source_point_free`.
  */
-SMCAlefHandle smc_source_point_from_json(const char *json);
+SmcHandle smc_source_point_from_json(const char *json);
 
 /**
  * Serialize a `SourcePoint` to a JSON string. Returns null on failure.
@@ -10489,28 +10497,28 @@ SMCAlefHandle smc_source_point_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_point_to_json(SMCAlefHandle handle);
+char *smc_source_point_to_json(SmcHandle handle);
 
 /**
  * Free a `SourcePoint` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_point_free(SMCAlefHandle handle);
+void smc_source_point_free(SmcHandle handle);
 
 /**
  * Get the `row` field from a `SourcePoint`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_source_point_row(SMCAlefHandle handle);
+uintptr_t smc_source_point_row(SmcHandle handle);
 
 /**
  * Get the `column` field from a `SourcePoint`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_source_point_column(SMCAlefHandle handle);
+uintptr_t smc_source_point_column(SmcHandle handle);
 
 /**
  * Create a `SourceSpan` from a JSON string. Returns null on failure.
@@ -10518,7 +10526,7 @@ uintptr_t smc_source_point_column(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_source_span_free`.
  */
-SMCAlefHandle smc_source_span_from_json(const char *json);
+SmcHandle smc_source_span_from_json(const char *json);
 
 /**
  * Serialize a `SourceSpan` to a JSON string. Returns null on failure.
@@ -10526,14 +10534,14 @@ SMCAlefHandle smc_source_span_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_span_to_json(SMCAlefHandle handle);
+char *smc_source_span_to_json(SmcHandle handle);
 
 /**
  * Free a `SourceSpan` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_span_free(SMCAlefHandle handle);
+void smc_source_span_free(SmcHandle handle);
 
 /**
  * Get the `range` field from a `SourceSpan`.
@@ -10542,7 +10550,7 @@ void smc_source_span_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_span_range(SMCAlefHandle handle);
+SmcHandle smc_source_span_range(SmcHandle handle);
 
 /**
  * Get the `start_point` field from a `SourceSpan`.
@@ -10551,7 +10559,7 @@ SMCAlefHandle smc_source_span_range(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_span_start_point(SMCAlefHandle handle);
+SmcHandle smc_source_span_start_point(SmcHandle handle);
 
 /**
  * Get the `end_point` field from a `SourceSpan`.
@@ -10560,7 +10568,7 @@ SMCAlefHandle smc_source_span_start_point(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_source_span_end_point(SMCAlefHandle handle);
+SmcHandle smc_source_span_end_point(SmcHandle handle);
 
 /**
  * One-based last source line the span occupies. Grammars whose nodes include
@@ -10569,7 +10577,7 @@ SMCAlefHandle smc_source_span_end_point(SMCAlefHandle handle);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-uintptr_t smc_source_span_last_line(SMCAlefHandle this_);
+uintptr_t smc_source_span_last_line(SmcHandle this_);
 
 /**
  * Create a `TemplateDestinationContext` from a JSON string. Returns null on failure.
@@ -10577,7 +10585,7 @@ uintptr_t smc_source_span_last_line(SMCAlefHandle this_);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_destination_context_free`.
  */
-SMCAlefHandle smc_template_destination_context_from_json(const char *json);
+SmcHandle smc_template_destination_context_from_json(const char *json);
 
 /**
  * Serialize a `TemplateDestinationContext` to a JSON string. Returns null on failure.
@@ -10585,14 +10593,14 @@ SMCAlefHandle smc_template_destination_context_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_destination_context_to_json(SMCAlefHandle handle);
+char *smc_template_destination_context_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateDestinationContext` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_destination_context_free(SMCAlefHandle handle);
+void smc_template_destination_context_free(SmcHandle handle);
 
 /**
  * Get the `project_name` field from a `TemplateDestinationContext`.
@@ -10601,7 +10609,7 @@ void smc_template_destination_context_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_destination_context_project_name(SMCAlefHandle handle);
+char *smc_template_destination_context_project_name(SmcHandle handle);
 
 /**
  * Create a `TemplateDirectoryApplyReport` from a JSON string. Returns null on failure.
@@ -10609,7 +10617,7 @@ char *smc_template_destination_context_project_name(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_directory_apply_report_free`.
  */
-SMCAlefHandle smc_template_directory_apply_report_from_json(const char *json);
+SmcHandle smc_template_directory_apply_report_from_json(const char *json);
 
 /**
  * Serialize a `TemplateDirectoryApplyReport` to a JSON string. Returns null on failure.
@@ -10617,14 +10625,14 @@ SMCAlefHandle smc_template_directory_apply_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_apply_report_to_json(SMCAlefHandle handle);
+char *smc_template_directory_apply_report_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateDirectoryApplyReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_directory_apply_report_free(SMCAlefHandle handle);
+void smc_template_directory_apply_report_free(SmcHandle handle);
 
 /**
  * Get the `entries` field from a `TemplateDirectoryApplyReport`.
@@ -10633,14 +10641,14 @@ void smc_template_directory_apply_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_apply_report_entries(SMCAlefHandle handle);
+char *smc_template_directory_apply_report_entries(SmcHandle handle);
 
 /**
  * Number of elements in the `entries` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_apply_report_entries_len(SMCAlefHandle handle);
+uintptr_t smc_template_directory_apply_report_entries_len(SmcHandle handle);
 
 /**
  * Get one element of the `entries` list as an owned `TemplateDirectoryApplyReportEntry` handle.
@@ -10650,8 +10658,7 @@ uintptr_t smc_template_directory_apply_report_entries_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_apply_report_entries_get(SMCAlefHandle handle,
-                                                              uintptr_t index);
+SmcHandle smc_template_directory_apply_report_entries_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `summary` field from a `TemplateDirectoryApplyReport`.
@@ -10660,7 +10667,7 @@ SMCAlefHandle smc_template_directory_apply_report_entries_get(SMCAlefHandle hand
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_apply_report_summary(SMCAlefHandle handle);
+SmcHandle smc_template_directory_apply_report_summary(SmcHandle handle);
 
 /**
  * Create a `TemplateDirectoryApplyReportEntry` from a JSON string. Returns null on failure.
@@ -10668,7 +10675,7 @@ SMCAlefHandle smc_template_directory_apply_report_summary(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_directory_apply_report_entry_free`.
  */
-SMCAlefHandle smc_template_directory_apply_report_entry_from_json(const char *json);
+SmcHandle smc_template_directory_apply_report_entry_from_json(const char *json);
 
 /**
  * Serialize a `TemplateDirectoryApplyReportEntry` to a JSON string. Returns null on failure.
@@ -10676,14 +10683,14 @@ SMCAlefHandle smc_template_directory_apply_report_entry_from_json(const char *js
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_apply_report_entry_to_json(SMCAlefHandle handle);
+char *smc_template_directory_apply_report_entry_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateDirectoryApplyReportEntry` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_directory_apply_report_entry_free(SMCAlefHandle handle);
+void smc_template_directory_apply_report_entry_free(SmcHandle handle);
 
 /**
  * Get the `template_source_path` field from a `TemplateDirectoryApplyReportEntry`.
@@ -10692,7 +10699,7 @@ void smc_template_directory_apply_report_entry_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_apply_report_entry_template_source_path(SMCAlefHandle handle);
+char *smc_template_directory_apply_report_entry_template_source_path(SmcHandle handle);
 
 /**
  * Get the `logical_destination_path` field from a `TemplateDirectoryApplyReportEntry`.
@@ -10701,7 +10708,7 @@ char *smc_template_directory_apply_report_entry_template_source_path(SMCAlefHand
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_apply_report_entry_logical_destination_path(SMCAlefHandle handle);
+char *smc_template_directory_apply_report_entry_logical_destination_path(SmcHandle handle);
 
 /**
  * Get the `destination_path` field from a `TemplateDirectoryApplyReportEntry`.
@@ -10710,7 +10717,7 @@ char *smc_template_directory_apply_report_entry_logical_destination_path(SMCAlef
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_apply_report_entry_destination_path(SMCAlefHandle handle);
+char *smc_template_directory_apply_report_entry_destination_path(SmcHandle handle);
 
 /**
  * Get the `execution_action` field from a `TemplateDirectoryApplyReportEntry`.
@@ -10719,7 +10726,7 @@ char *smc_template_directory_apply_report_entry_destination_path(SMCAlefHandle h
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_apply_report_entry_execution_action(SMCAlefHandle handle);
+SmcHandle smc_template_directory_apply_report_entry_execution_action(SmcHandle handle);
 
 /**
  * Get the `status` field from a `TemplateDirectoryApplyReportEntry`.
@@ -10728,14 +10735,14 @@ SMCAlefHandle smc_template_directory_apply_report_entry_execution_action(SMCAlef
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_apply_report_entry_status(SMCAlefHandle handle);
+SmcHandle smc_template_directory_apply_report_entry_status(SmcHandle handle);
 
 /**
  * Get the `written` field from a `TemplateDirectoryApplyReportEntry`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_template_directory_apply_report_entry_written(SMCAlefHandle handle);
+int32_t smc_template_directory_apply_report_entry_written(SmcHandle handle);
 
 /**
  * Create a `TemplateDirectoryApplyReportSummary` from a JSON string. Returns null on failure.
@@ -10743,7 +10750,7 @@ int32_t smc_template_directory_apply_report_entry_written(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_directory_apply_report_summary_free`.
  */
-SMCAlefHandle smc_template_directory_apply_report_summary_from_json(const char *json);
+SmcHandle smc_template_directory_apply_report_summary_from_json(const char *json);
 
 /**
  * Serialize a `TemplateDirectoryApplyReportSummary` to a JSON string. Returns null on failure.
@@ -10751,56 +10758,56 @@ SMCAlefHandle smc_template_directory_apply_report_summary_from_json(const char *
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_apply_report_summary_to_json(SMCAlefHandle handle);
+char *smc_template_directory_apply_report_summary_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateDirectoryApplyReportSummary` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_directory_apply_report_summary_free(SMCAlefHandle handle);
+void smc_template_directory_apply_report_summary_free(SmcHandle handle);
 
 /**
  * Get the `created` field from a `TemplateDirectoryApplyReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_apply_report_summary_created(SMCAlefHandle handle);
+uintptr_t smc_template_directory_apply_report_summary_created(SmcHandle handle);
 
 /**
  * Get the `updated` field from a `TemplateDirectoryApplyReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_apply_report_summary_updated(SMCAlefHandle handle);
+uintptr_t smc_template_directory_apply_report_summary_updated(SmcHandle handle);
 
 /**
  * Get the `kept` field from a `TemplateDirectoryApplyReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_apply_report_summary_kept(SMCAlefHandle handle);
+uintptr_t smc_template_directory_apply_report_summary_kept(SmcHandle handle);
 
 /**
  * Get the `blocked` field from a `TemplateDirectoryApplyReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_apply_report_summary_blocked(SMCAlefHandle handle);
+uintptr_t smc_template_directory_apply_report_summary_blocked(SmcHandle handle);
 
 /**
  * Get the `omitted` field from a `TemplateDirectoryApplyReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_apply_report_summary_omitted(SMCAlefHandle handle);
+uintptr_t smc_template_directory_apply_report_summary_omitted(SmcHandle handle);
 
 /**
  * Get the `written` field from a `TemplateDirectoryApplyReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_apply_report_summary_written(SMCAlefHandle handle);
+uintptr_t smc_template_directory_apply_report_summary_written(SmcHandle handle);
 
 /**
  * Create a `TemplateDirectoryPlanReport` from a JSON string. Returns null on failure.
@@ -10808,7 +10815,7 @@ uintptr_t smc_template_directory_apply_report_summary_written(SMCAlefHandle hand
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_directory_plan_report_free`.
  */
-SMCAlefHandle smc_template_directory_plan_report_from_json(const char *json);
+SmcHandle smc_template_directory_plan_report_from_json(const char *json);
 
 /**
  * Serialize a `TemplateDirectoryPlanReport` to a JSON string. Returns null on failure.
@@ -10816,14 +10823,14 @@ SMCAlefHandle smc_template_directory_plan_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_plan_report_to_json(SMCAlefHandle handle);
+char *smc_template_directory_plan_report_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateDirectoryPlanReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_directory_plan_report_free(SMCAlefHandle handle);
+void smc_template_directory_plan_report_free(SmcHandle handle);
 
 /**
  * Get the `entries` field from a `TemplateDirectoryPlanReport`.
@@ -10832,14 +10839,14 @@ void smc_template_directory_plan_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_plan_report_entries(SMCAlefHandle handle);
+char *smc_template_directory_plan_report_entries(SmcHandle handle);
 
 /**
  * Number of elements in the `entries` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_plan_report_entries_len(SMCAlefHandle handle);
+uintptr_t smc_template_directory_plan_report_entries_len(SmcHandle handle);
 
 /**
  * Get one element of the `entries` list as an owned `TemplateDirectoryPlanReportEntry` handle.
@@ -10849,7 +10856,7 @@ uintptr_t smc_template_directory_plan_report_entries_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_plan_report_entries_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_template_directory_plan_report_entries_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `summary` field from a `TemplateDirectoryPlanReport`.
@@ -10858,7 +10865,7 @@ SMCAlefHandle smc_template_directory_plan_report_entries_get(SMCAlefHandle handl
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_plan_report_summary(SMCAlefHandle handle);
+SmcHandle smc_template_directory_plan_report_summary(SmcHandle handle);
 
 /**
  * Create a `TemplateDirectoryPlanReportEntry` from a JSON string. Returns null on failure.
@@ -10866,7 +10873,7 @@ SMCAlefHandle smc_template_directory_plan_report_summary(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_directory_plan_report_entry_free`.
  */
-SMCAlefHandle smc_template_directory_plan_report_entry_from_json(const char *json);
+SmcHandle smc_template_directory_plan_report_entry_from_json(const char *json);
 
 /**
  * Serialize a `TemplateDirectoryPlanReportEntry` to a JSON string. Returns null on failure.
@@ -10874,14 +10881,14 @@ SMCAlefHandle smc_template_directory_plan_report_entry_from_json(const char *jso
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_plan_report_entry_to_json(SMCAlefHandle handle);
+char *smc_template_directory_plan_report_entry_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateDirectoryPlanReportEntry` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_directory_plan_report_entry_free(SMCAlefHandle handle);
+void smc_template_directory_plan_report_entry_free(SmcHandle handle);
 
 /**
  * Get the `template_source_path` field from a `TemplateDirectoryPlanReportEntry`.
@@ -10890,7 +10897,7 @@ void smc_template_directory_plan_report_entry_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_plan_report_entry_template_source_path(SMCAlefHandle handle);
+char *smc_template_directory_plan_report_entry_template_source_path(SmcHandle handle);
 
 /**
  * Get the `logical_destination_path` field from a `TemplateDirectoryPlanReportEntry`.
@@ -10899,7 +10906,7 @@ char *smc_template_directory_plan_report_entry_template_source_path(SMCAlefHandl
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_plan_report_entry_logical_destination_path(SMCAlefHandle handle);
+char *smc_template_directory_plan_report_entry_logical_destination_path(SmcHandle handle);
 
 /**
  * Get the `destination_path` field from a `TemplateDirectoryPlanReportEntry`.
@@ -10908,7 +10915,7 @@ char *smc_template_directory_plan_report_entry_logical_destination_path(SMCAlefH
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_plan_report_entry_destination_path(SMCAlefHandle handle);
+char *smc_template_directory_plan_report_entry_destination_path(SmcHandle handle);
 
 /**
  * Get the `execution_action` field from a `TemplateDirectoryPlanReportEntry`.
@@ -10917,7 +10924,7 @@ char *smc_template_directory_plan_report_entry_destination_path(SMCAlefHandle ha
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_plan_report_entry_execution_action(SMCAlefHandle handle);
+SmcHandle smc_template_directory_plan_report_entry_execution_action(SmcHandle handle);
 
 /**
  * Get the `write_action` field from a `TemplateDirectoryPlanReportEntry`.
@@ -10926,7 +10933,7 @@ SMCAlefHandle smc_template_directory_plan_report_entry_execution_action(SMCAlefH
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_directory_plan_report_entry_write_action(SMCAlefHandle handle);
+char *smc_template_directory_plan_report_entry_write_action(SmcHandle handle);
 
 /**
  * Get the `status` field from a `TemplateDirectoryPlanReportEntry`.
@@ -10935,14 +10942,14 @@ char *smc_template_directory_plan_report_entry_write_action(SMCAlefHandle handle
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_plan_report_entry_status(SMCAlefHandle handle);
+SmcHandle smc_template_directory_plan_report_entry_status(SmcHandle handle);
 
 /**
  * Get the `previewable` field from a `TemplateDirectoryPlanReportEntry`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_template_directory_plan_report_entry_previewable(SMCAlefHandle handle);
+int32_t smc_template_directory_plan_report_entry_previewable(SmcHandle handle);
 
 /**
  * Create a `TemplateDirectoryPlanReportSummary` from a JSON string. Returns null on failure.
@@ -10950,7 +10957,7 @@ int32_t smc_template_directory_plan_report_entry_previewable(SMCAlefHandle handl
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_directory_plan_report_summary_free`.
  */
-SMCAlefHandle smc_template_directory_plan_report_summary_from_json(const char *json);
+SmcHandle smc_template_directory_plan_report_summary_from_json(const char *json);
 
 /**
  * Serialize a `TemplateDirectoryPlanReportSummary` to a JSON string. Returns null on failure.
@@ -10958,49 +10965,49 @@ SMCAlefHandle smc_template_directory_plan_report_summary_from_json(const char *j
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_plan_report_summary_to_json(SMCAlefHandle handle);
+char *smc_template_directory_plan_report_summary_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateDirectoryPlanReportSummary` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_directory_plan_report_summary_free(SMCAlefHandle handle);
+void smc_template_directory_plan_report_summary_free(SmcHandle handle);
 
 /**
  * Get the `create` field from a `TemplateDirectoryPlanReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_plan_report_summary_create(SMCAlefHandle handle);
+uintptr_t smc_template_directory_plan_report_summary_create(SmcHandle handle);
 
 /**
  * Get the `update` field from a `TemplateDirectoryPlanReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_plan_report_summary_update(SMCAlefHandle handle);
+uintptr_t smc_template_directory_plan_report_summary_update(SmcHandle handle);
 
 /**
  * Get the `keep` field from a `TemplateDirectoryPlanReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_plan_report_summary_keep(SMCAlefHandle handle);
+uintptr_t smc_template_directory_plan_report_summary_keep(SmcHandle handle);
 
 /**
  * Get the `blocked` field from a `TemplateDirectoryPlanReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_plan_report_summary_blocked(SMCAlefHandle handle);
+uintptr_t smc_template_directory_plan_report_summary_blocked(SmcHandle handle);
 
 /**
  * Get the `omitted` field from a `TemplateDirectoryPlanReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_directory_plan_report_summary_omitted(SMCAlefHandle handle);
+uintptr_t smc_template_directory_plan_report_summary_omitted(SmcHandle handle);
 
 /**
  * Create a `TemplateDirectoryRunnerReport` from a JSON string. Returns null on failure.
@@ -11008,7 +11015,7 @@ uintptr_t smc_template_directory_plan_report_summary_omitted(SMCAlefHandle handl
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_directory_runner_report_free`.
  */
-SMCAlefHandle smc_template_directory_runner_report_from_json(const char *json);
+SmcHandle smc_template_directory_runner_report_from_json(const char *json);
 
 /**
  * Serialize a `TemplateDirectoryRunnerReport` to a JSON string. Returns null on failure.
@@ -11016,14 +11023,14 @@ SMCAlefHandle smc_template_directory_runner_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_runner_report_to_json(SMCAlefHandle handle);
+char *smc_template_directory_runner_report_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateDirectoryRunnerReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_directory_runner_report_free(SMCAlefHandle handle);
+void smc_template_directory_runner_report_free(SmcHandle handle);
 
 /**
  * Get the `plan_report` field from a `TemplateDirectoryRunnerReport`.
@@ -11032,7 +11039,7 @@ void smc_template_directory_runner_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_runner_report_plan_report(SMCAlefHandle handle);
+SmcHandle smc_template_directory_runner_report_plan_report(SmcHandle handle);
 
 /**
  * Get the `preview` field from a `TemplateDirectoryRunnerReport`.
@@ -11041,7 +11048,7 @@ SMCAlefHandle smc_template_directory_runner_report_plan_report(SMCAlefHandle han
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_runner_report_preview(SMCAlefHandle handle);
+SmcHandle smc_template_directory_runner_report_preview(SmcHandle handle);
 
 /**
  * Get the `run_report` field from a `TemplateDirectoryRunnerReport`.
@@ -11050,7 +11057,7 @@ SMCAlefHandle smc_template_directory_runner_report_preview(SMCAlefHandle handle)
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_runner_report_run_report(SMCAlefHandle handle);
+SmcHandle smc_template_directory_runner_report_run_report(SmcHandle handle);
 
 /**
  * Get the `apply_report` field from a `TemplateDirectoryRunnerReport`.
@@ -11059,7 +11066,7 @@ SMCAlefHandle smc_template_directory_runner_report_run_report(SMCAlefHandle hand
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_directory_runner_report_apply_report(SMCAlefHandle handle);
+SmcHandle smc_template_directory_runner_report_apply_report(SmcHandle handle);
 
 /**
  * Create a `TemplatePreviewResult` from a JSON string. Returns null on failure.
@@ -11067,7 +11074,7 @@ SMCAlefHandle smc_template_directory_runner_report_apply_report(SMCAlefHandle ha
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_preview_result_free`.
  */
-SMCAlefHandle smc_template_preview_result_from_json(const char *json);
+SmcHandle smc_template_preview_result_from_json(const char *json);
 
 /**
  * Serialize a `TemplatePreviewResult` to a JSON string. Returns null on failure.
@@ -11075,14 +11082,14 @@ SMCAlefHandle smc_template_preview_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_preview_result_to_json(SMCAlefHandle handle);
+char *smc_template_preview_result_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplatePreviewResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_preview_result_free(SMCAlefHandle handle);
+void smc_template_preview_result_free(SmcHandle handle);
 
 /**
  * Get the `result_files` field from a `TemplatePreviewResult`.
@@ -11091,7 +11098,7 @@ void smc_template_preview_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_preview_result_result_files(SMCAlefHandle handle);
+char *smc_template_preview_result_result_files(SmcHandle handle);
 
 /**
  * Get the `created_paths` field from a `TemplatePreviewResult`.
@@ -11100,7 +11107,7 @@ char *smc_template_preview_result_result_files(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_preview_result_created_paths(SMCAlefHandle handle);
+char *smc_template_preview_result_created_paths(SmcHandle handle);
 
 /**
  * Get the `updated_paths` field from a `TemplatePreviewResult`.
@@ -11109,7 +11116,7 @@ char *smc_template_preview_result_created_paths(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_preview_result_updated_paths(SMCAlefHandle handle);
+char *smc_template_preview_result_updated_paths(SmcHandle handle);
 
 /**
  * Get the `kept_paths` field from a `TemplatePreviewResult`.
@@ -11118,7 +11125,7 @@ char *smc_template_preview_result_updated_paths(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_preview_result_kept_paths(SMCAlefHandle handle);
+char *smc_template_preview_result_kept_paths(SmcHandle handle);
 
 /**
  * Get the `blocked_paths` field from a `TemplatePreviewResult`.
@@ -11127,7 +11134,7 @@ char *smc_template_preview_result_kept_paths(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_preview_result_blocked_paths(SMCAlefHandle handle);
+char *smc_template_preview_result_blocked_paths(SmcHandle handle);
 
 /**
  * Get the `omitted_paths` field from a `TemplatePreviewResult`.
@@ -11136,7 +11143,7 @@ char *smc_template_preview_result_blocked_paths(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_preview_result_omitted_paths(SMCAlefHandle handle);
+char *smc_template_preview_result_omitted_paths(SmcHandle handle);
 
 /**
  * Create a `TemplateProfileRequest` from a JSON string. Returns null on failure.
@@ -11144,7 +11151,7 @@ char *smc_template_preview_result_omitted_paths(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_profile_request_free`.
  */
-SMCAlefHandle smc_template_profile_request_from_json(const char *json);
+SmcHandle smc_template_profile_request_from_json(const char *json);
 
 /**
  * Serialize a `TemplateProfileRequest` to a JSON string. Returns null on failure.
@@ -11152,14 +11159,14 @@ SMCAlefHandle smc_template_profile_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_profile_request_to_json(SMCAlefHandle handle);
+char *smc_template_profile_request_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateProfileRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_profile_request_free(SMCAlefHandle handle);
+void smc_template_profile_request_free(SmcHandle handle);
 
 /**
  * Get the `profile_name` field from a `TemplateProfileRequest`.
@@ -11168,7 +11175,7 @@ void smc_template_profile_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_profile_request_profile_name(SMCAlefHandle handle);
+char *smc_template_profile_request_profile_name(SmcHandle handle);
 
 /**
  * Get the `profiles` field from a `TemplateProfileRequest`.
@@ -11177,7 +11184,7 @@ char *smc_template_profile_request_profile_name(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_profile_request_profiles(SMCAlefHandle handle);
+char *smc_template_profile_request_profiles(SmcHandle handle);
 
 /**
  * Get the `options` field from a `TemplateProfileRequest`.
@@ -11186,7 +11193,7 @@ char *smc_template_profile_request_profiles(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_profile_request_options(SMCAlefHandle handle);
+SmcHandle smc_template_profile_request_options(SmcHandle handle);
 
 /**
  * Create a `TemplateSessionOptions` from a JSON string. Returns null on failure.
@@ -11194,7 +11201,7 @@ SMCAlefHandle smc_template_profile_request_options(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_session_options_free`.
  */
-SMCAlefHandle smc_template_session_options_from_json(const char *json);
+SmcHandle smc_template_session_options_from_json(const char *json);
 
 /**
  * Serialize a `TemplateSessionOptions` to a JSON string. Returns null on failure.
@@ -11202,14 +11209,14 @@ SMCAlefHandle smc_template_session_options_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_session_options_to_json(SMCAlefHandle handle);
+char *smc_template_session_options_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateSessionOptions` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_session_options_free(SMCAlefHandle handle);
+void smc_template_session_options_free(SmcHandle handle);
 
 /**
  * Get the `mode` field from a `TemplateSessionOptions`.
@@ -11218,7 +11225,7 @@ void smc_template_session_options_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_options_mode(SMCAlefHandle handle);
+SmcHandle smc_template_session_options_mode(SmcHandle handle);
 
 /**
  * Get the `template_root` field from a `TemplateSessionOptions`.
@@ -11227,7 +11234,7 @@ SMCAlefHandle smc_template_session_options_mode(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_session_options_template_root(SMCAlefHandle handle);
+char *smc_template_session_options_template_root(SmcHandle handle);
 
 /**
  * Get the `destination_root` field from a `TemplateSessionOptions`.
@@ -11236,7 +11243,7 @@ char *smc_template_session_options_template_root(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_session_options_destination_root(SMCAlefHandle handle);
+char *smc_template_session_options_destination_root(SmcHandle handle);
 
 /**
  * Get the `context` field from a `TemplateSessionOptions`.
@@ -11245,7 +11252,7 @@ char *smc_template_session_options_destination_root(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_options_context(SMCAlefHandle handle);
+SmcHandle smc_template_session_options_context(SmcHandle handle);
 
 /**
  * Get the `default_strategy` field from a `TemplateSessionOptions`.
@@ -11254,7 +11261,7 @@ SMCAlefHandle smc_template_session_options_context(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_options_default_strategy(SMCAlefHandle handle);
+SmcHandle smc_template_session_options_default_strategy(SmcHandle handle);
 
 /**
  * Get the `overrides` field from a `TemplateSessionOptions`.
@@ -11263,14 +11270,14 @@ SMCAlefHandle smc_template_session_options_default_strategy(SMCAlefHandle handle
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_session_options_overrides(SMCAlefHandle handle);
+char *smc_template_session_options_overrides(SmcHandle handle);
 
 /**
  * Number of elements in the `overrides` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_template_session_options_overrides_len(SMCAlefHandle handle);
+uintptr_t smc_template_session_options_overrides_len(SmcHandle handle);
 
 /**
  * Get one element of the `overrides` list as an owned `TemplateStrategyOverride` handle.
@@ -11280,7 +11287,7 @@ uintptr_t smc_template_session_options_overrides_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_options_overrides_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_template_session_options_overrides_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `replacements` field from a `TemplateSessionOptions`.
@@ -11289,7 +11296,7 @@ SMCAlefHandle smc_template_session_options_overrides_get(SMCAlefHandle handle, u
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_session_options_replacements(SMCAlefHandle handle);
+char *smc_template_session_options_replacements(SmcHandle handle);
 
 /**
  * Get the `allowed_families` field from a `TemplateSessionOptions`.
@@ -11298,7 +11305,7 @@ char *smc_template_session_options_replacements(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_session_options_allowed_families(SMCAlefHandle handle);
+char *smc_template_session_options_allowed_families(SmcHandle handle);
 
 /**
  * Get the `config` field from a `TemplateSessionOptions`.
@@ -11307,7 +11314,7 @@ char *smc_template_session_options_allowed_families(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_options_config(SMCAlefHandle handle);
+SmcHandle smc_template_session_options_config(SmcHandle handle);
 
 /**
  * Create a `TemplateSessionPlanReport` from a JSON string. Returns null on failure.
@@ -11315,7 +11322,7 @@ SMCAlefHandle smc_template_session_options_config(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_session_plan_report_free`.
  */
-SMCAlefHandle smc_template_session_plan_report_from_json(const char *json);
+SmcHandle smc_template_session_plan_report_from_json(const char *json);
 
 /**
  * Serialize a `TemplateSessionPlanReport` to a JSON string. Returns null on failure.
@@ -11323,14 +11330,14 @@ SMCAlefHandle smc_template_session_plan_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_session_plan_report_to_json(SMCAlefHandle handle);
+char *smc_template_session_plan_report_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateSessionPlanReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_session_plan_report_free(SMCAlefHandle handle);
+void smc_template_session_plan_report_free(SmcHandle handle);
 
 /**
  * Get the `mode` field from a `TemplateSessionPlanReport`.
@@ -11339,7 +11346,7 @@ void smc_template_session_plan_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_plan_report_mode(SMCAlefHandle handle);
+SmcHandle smc_template_session_plan_report_mode(SmcHandle handle);
 
 /**
  * Get the `runner_report` field from a `TemplateSessionPlanReport`.
@@ -11348,7 +11355,7 @@ SMCAlefHandle smc_template_session_plan_report_mode(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_plan_report_runner_report(SMCAlefHandle handle);
+SmcHandle smc_template_session_plan_report_runner_report(SmcHandle handle);
 
 /**
  * Create a `TemplateSessionRequestReport` from a JSON string. Returns null on failure.
@@ -11356,7 +11363,7 @@ SMCAlefHandle smc_template_session_plan_report_runner_report(SMCAlefHandle handl
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_session_request_report_free`.
  */
-SMCAlefHandle smc_template_session_request_report_from_json(const char *json);
+SmcHandle smc_template_session_request_report_from_json(const char *json);
 
 /**
  * Serialize a `TemplateSessionRequestReport` to a JSON string. Returns null on failure.
@@ -11364,14 +11371,14 @@ SMCAlefHandle smc_template_session_request_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_session_request_report_to_json(SMCAlefHandle handle);
+char *smc_template_session_request_report_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateSessionRequestReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_session_request_report_free(SMCAlefHandle handle);
+void smc_template_session_request_report_free(SmcHandle handle);
 
 /**
  * Get the `request_kind` field from a `TemplateSessionRequestReport`.
@@ -11380,7 +11387,7 @@ void smc_template_session_request_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_session_request_report_request_kind(SMCAlefHandle handle);
+char *smc_template_session_request_report_request_kind(SmcHandle handle);
 
 /**
  * Get the `profile_name` field from a `TemplateSessionRequestReport`.
@@ -11389,7 +11396,7 @@ char *smc_template_session_request_report_request_kind(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_session_request_report_profile_name(SMCAlefHandle handle);
+char *smc_template_session_request_report_profile_name(SmcHandle handle);
 
 /**
  * Get the `mode` field from a `TemplateSessionRequestReport`.
@@ -11398,14 +11405,14 @@ char *smc_template_session_request_report_profile_name(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_request_report_mode(SMCAlefHandle handle);
+SmcHandle smc_template_session_request_report_mode(SmcHandle handle);
 
 /**
  * Get the `ready` field from a `TemplateSessionRequestReport`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_template_session_request_report_ready(SMCAlefHandle handle);
+int32_t smc_template_session_request_report_ready(SmcHandle handle);
 
 /**
  * Get the `diagnostics` field from a `TemplateSessionRequestReport`.
@@ -11414,14 +11421,14 @@ int32_t smc_template_session_request_report_ready(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_session_request_report_diagnostics(SMCAlefHandle handle);
+char *smc_template_session_request_report_diagnostics(SmcHandle handle);
 
 /**
  * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_template_session_request_report_diagnostics_len(SMCAlefHandle handle);
+uintptr_t smc_template_session_request_report_diagnostics_len(SmcHandle handle);
 
 /**
  * Get one element of the `diagnostics` list as an owned `SessionDiagnostic` handle.
@@ -11431,8 +11438,7 @@ uintptr_t smc_template_session_request_report_diagnostics_len(SMCAlefHandle hand
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_request_report_diagnostics_get(SMCAlefHandle handle,
-                                                                  uintptr_t index);
+SmcHandle smc_template_session_request_report_diagnostics_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `resolved_options` field from a `TemplateSessionRequestReport`.
@@ -11441,7 +11447,7 @@ SMCAlefHandle smc_template_session_request_report_diagnostics_get(SMCAlefHandle 
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_session_request_report_resolved_options(SMCAlefHandle handle);
+SmcHandle smc_template_session_request_report_resolved_options(SmcHandle handle);
 
 /**
  * Create a `TemplateStrategyOverride` from a JSON string. Returns null on failure.
@@ -11449,7 +11455,7 @@ SMCAlefHandle smc_template_session_request_report_resolved_options(SMCAlefHandle
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_strategy_override_free`.
  */
-SMCAlefHandle smc_template_strategy_override_from_json(const char *json);
+SmcHandle smc_template_strategy_override_from_json(const char *json);
 
 /**
  * Serialize a `TemplateStrategyOverride` to a JSON string. Returns null on failure.
@@ -11457,14 +11463,14 @@ SMCAlefHandle smc_template_strategy_override_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_strategy_override_to_json(SMCAlefHandle handle);
+char *smc_template_strategy_override_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateStrategyOverride` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_strategy_override_free(SMCAlefHandle handle);
+void smc_template_strategy_override_free(SmcHandle handle);
 
 /**
  * Get the `path` field from a `TemplateStrategyOverride`.
@@ -11473,7 +11479,7 @@ void smc_template_strategy_override_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_strategy_override_path(SMCAlefHandle handle);
+char *smc_template_strategy_override_path(SmcHandle handle);
 
 /**
  * Get the `strategy` field from a `TemplateStrategyOverride`.
@@ -11482,7 +11488,7 @@ char *smc_template_strategy_override_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_strategy_override_strategy(SMCAlefHandle handle);
+SmcHandle smc_template_strategy_override_strategy(SmcHandle handle);
 
 /**
  * Create a `TemplateTargetClassification` from a JSON string. Returns null on failure.
@@ -11490,7 +11496,7 @@ SMCAlefHandle smc_template_strategy_override_strategy(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_target_classification_free`.
  */
-SMCAlefHandle smc_template_target_classification_from_json(const char *json);
+SmcHandle smc_template_target_classification_from_json(const char *json);
 
 /**
  * Serialize a `TemplateTargetClassification` to a JSON string. Returns null on failure.
@@ -11498,14 +11504,14 @@ SMCAlefHandle smc_template_target_classification_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_target_classification_to_json(SMCAlefHandle handle);
+char *smc_template_target_classification_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateTargetClassification` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_target_classification_free(SMCAlefHandle handle);
+void smc_template_target_classification_free(SmcHandle handle);
 
 /**
  * Get the `destination_path` field from a `TemplateTargetClassification`.
@@ -11514,7 +11520,7 @@ void smc_template_target_classification_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_target_classification_destination_path(SMCAlefHandle handle);
+char *smc_template_target_classification_destination_path(SmcHandle handle);
 
 /**
  * Get the `file_type` field from a `TemplateTargetClassification`.
@@ -11523,7 +11529,7 @@ char *smc_template_target_classification_destination_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_target_classification_file_type(SMCAlefHandle handle);
+char *smc_template_target_classification_file_type(SmcHandle handle);
 
 /**
  * Get the `family` field from a `TemplateTargetClassification`.
@@ -11532,7 +11538,7 @@ char *smc_template_target_classification_file_type(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_target_classification_family(SMCAlefHandle handle);
+char *smc_template_target_classification_family(SmcHandle handle);
 
 /**
  * Get the `dialect` field from a `TemplateTargetClassification`.
@@ -11541,7 +11547,7 @@ char *smc_template_target_classification_family(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_target_classification_dialect(SMCAlefHandle handle);
+char *smc_template_target_classification_dialect(SmcHandle handle);
 
 /**
  * Create a `TemplateTokenConfig` from a JSON string. Returns null on failure.
@@ -11549,7 +11555,7 @@ char *smc_template_target_classification_dialect(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_token_config_free`.
  */
-SMCAlefHandle smc_template_token_config_from_json(const char *json);
+SmcHandle smc_template_token_config_from_json(const char *json);
 
 /**
  * Serialize a `TemplateTokenConfig` to a JSON string. Returns null on failure.
@@ -11557,14 +11563,14 @@ SMCAlefHandle smc_template_token_config_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_token_config_to_json(SMCAlefHandle handle);
+char *smc_template_token_config_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateTokenConfig` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_token_config_free(SMCAlefHandle handle);
+void smc_template_token_config_free(SmcHandle handle);
 
 /**
  * Get the `pre` field from a `TemplateTokenConfig`.
@@ -11573,7 +11579,7 @@ void smc_template_token_config_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_token_config_pre(SMCAlefHandle handle);
+char *smc_template_token_config_pre(SmcHandle handle);
 
 /**
  * Get the `post` field from a `TemplateTokenConfig`.
@@ -11582,7 +11588,7 @@ char *smc_template_token_config_pre(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_token_config_post(SMCAlefHandle handle);
+char *smc_template_token_config_post(SmcHandle handle);
 
 /**
  * Get the `separators` field from a `TemplateTokenConfig`.
@@ -11591,21 +11597,21 @@ char *smc_template_token_config_post(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_token_config_separators(SMCAlefHandle handle);
+char *smc_template_token_config_separators(SmcHandle handle);
 
 /**
  * Get the `min_segments` field from a `TemplateTokenConfig`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_token_config_min_segments(SMCAlefHandle handle);
+uintptr_t smc_template_token_config_min_segments(SmcHandle handle);
 
 /**
  * Get the `max_segments` field from a `TemplateTokenConfig`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_token_config_max_segments(SMCAlefHandle handle);
+uintptr_t smc_template_token_config_max_segments(SmcHandle handle);
 
 /**
  * Report whether the `max_segments` field on a `TemplateTokenConfig` is `Some`.
@@ -11618,7 +11624,7 @@ uintptr_t smc_template_token_config_max_segments(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_template_token_config_has_max_segments(SMCAlefHandle handle);
+int32_t smc_template_token_config_has_max_segments(SmcHandle handle);
 
 /**
  * Get the `segment_pattern` field from a `TemplateTokenConfig`.
@@ -11627,7 +11633,7 @@ int32_t smc_template_token_config_has_max_segments(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_token_config_segment_pattern(SMCAlefHandle handle);
+char *smc_template_token_config_segment_pattern(SmcHandle handle);
 
 /**
  * Create a `TemplateTreeRunReport` from a JSON string. Returns null on failure.
@@ -11635,7 +11641,7 @@ char *smc_template_token_config_segment_pattern(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_tree_run_report_free`.
  */
-SMCAlefHandle smc_template_tree_run_report_from_json(const char *json);
+SmcHandle smc_template_tree_run_report_from_json(const char *json);
 
 /**
  * Serialize a `TemplateTreeRunReport` to a JSON string. Returns null on failure.
@@ -11643,14 +11649,14 @@ SMCAlefHandle smc_template_tree_run_report_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_tree_run_report_to_json(SMCAlefHandle handle);
+char *smc_template_tree_run_report_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateTreeRunReport` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_tree_run_report_free(SMCAlefHandle handle);
+void smc_template_tree_run_report_free(SmcHandle handle);
 
 /**
  * Get the `entries` field from a `TemplateTreeRunReport`.
@@ -11659,14 +11665,14 @@ void smc_template_tree_run_report_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_tree_run_report_entries(SMCAlefHandle handle);
+char *smc_template_tree_run_report_entries(SmcHandle handle);
 
 /**
  * Number of elements in the `entries` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_template_tree_run_report_entries_len(SMCAlefHandle handle);
+uintptr_t smc_template_tree_run_report_entries_len(SmcHandle handle);
 
 /**
  * Get one element of the `entries` list as an owned `TemplateTreeRunReportEntry` handle.
@@ -11676,7 +11682,7 @@ uintptr_t smc_template_tree_run_report_entries_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_tree_run_report_entries_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_template_tree_run_report_entries_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `summary` field from a `TemplateTreeRunReport`.
@@ -11685,7 +11691,7 @@ SMCAlefHandle smc_template_tree_run_report_entries_get(SMCAlefHandle handle, uin
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_tree_run_report_summary(SMCAlefHandle handle);
+SmcHandle smc_template_tree_run_report_summary(SmcHandle handle);
 
 /**
  * Create a `TemplateTreeRunReportEntry` from a JSON string. Returns null on failure.
@@ -11693,7 +11699,7 @@ SMCAlefHandle smc_template_tree_run_report_summary(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_tree_run_report_entry_free`.
  */
-SMCAlefHandle smc_template_tree_run_report_entry_from_json(const char *json);
+SmcHandle smc_template_tree_run_report_entry_from_json(const char *json);
 
 /**
  * Serialize a `TemplateTreeRunReportEntry` to a JSON string. Returns null on failure.
@@ -11701,14 +11707,14 @@ SMCAlefHandle smc_template_tree_run_report_entry_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_tree_run_report_entry_to_json(SMCAlefHandle handle);
+char *smc_template_tree_run_report_entry_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateTreeRunReportEntry` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_tree_run_report_entry_free(SMCAlefHandle handle);
+void smc_template_tree_run_report_entry_free(SmcHandle handle);
 
 /**
  * Get the `template_source_path` field from a `TemplateTreeRunReportEntry`.
@@ -11717,7 +11723,7 @@ void smc_template_tree_run_report_entry_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_tree_run_report_entry_template_source_path(SMCAlefHandle handle);
+char *smc_template_tree_run_report_entry_template_source_path(SmcHandle handle);
 
 /**
  * Get the `logical_destination_path` field from a `TemplateTreeRunReportEntry`.
@@ -11726,7 +11732,7 @@ char *smc_template_tree_run_report_entry_template_source_path(SMCAlefHandle hand
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_tree_run_report_entry_logical_destination_path(SMCAlefHandle handle);
+char *smc_template_tree_run_report_entry_logical_destination_path(SmcHandle handle);
 
 /**
  * Get the `destination_path` field from a `TemplateTreeRunReportEntry`.
@@ -11735,7 +11741,7 @@ char *smc_template_tree_run_report_entry_logical_destination_path(SMCAlefHandle 
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_template_tree_run_report_entry_destination_path(SMCAlefHandle handle);
+char *smc_template_tree_run_report_entry_destination_path(SmcHandle handle);
 
 /**
  * Get the `execution_action` field from a `TemplateTreeRunReportEntry`.
@@ -11744,7 +11750,7 @@ char *smc_template_tree_run_report_entry_destination_path(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_tree_run_report_entry_execution_action(SMCAlefHandle handle);
+SmcHandle smc_template_tree_run_report_entry_execution_action(SmcHandle handle);
 
 /**
  * Get the `status` field from a `TemplateTreeRunReportEntry`.
@@ -11753,7 +11759,7 @@ SMCAlefHandle smc_template_tree_run_report_entry_execution_action(SMCAlefHandle 
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_template_tree_run_report_entry_status(SMCAlefHandle handle);
+SmcHandle smc_template_tree_run_report_entry_status(SmcHandle handle);
 
 /**
  * Create a `TemplateTreeRunReportSummary` from a JSON string. Returns null on failure.
@@ -11761,7 +11767,7 @@ SMCAlefHandle smc_template_tree_run_report_entry_status(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_template_tree_run_report_summary_free`.
  */
-SMCAlefHandle smc_template_tree_run_report_summary_from_json(const char *json);
+SmcHandle smc_template_tree_run_report_summary_from_json(const char *json);
 
 /**
  * Serialize a `TemplateTreeRunReportSummary` to a JSON string. Returns null on failure.
@@ -11769,49 +11775,49 @@ SMCAlefHandle smc_template_tree_run_report_summary_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_tree_run_report_summary_to_json(SMCAlefHandle handle);
+char *smc_template_tree_run_report_summary_to_json(SmcHandle handle);
 
 /**
  * Free a `TemplateTreeRunReportSummary` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_tree_run_report_summary_free(SMCAlefHandle handle);
+void smc_template_tree_run_report_summary_free(SmcHandle handle);
 
 /**
  * Get the `created` field from a `TemplateTreeRunReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_tree_run_report_summary_created(SMCAlefHandle handle);
+uintptr_t smc_template_tree_run_report_summary_created(SmcHandle handle);
 
 /**
  * Get the `updated` field from a `TemplateTreeRunReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_tree_run_report_summary_updated(SMCAlefHandle handle);
+uintptr_t smc_template_tree_run_report_summary_updated(SmcHandle handle);
 
 /**
  * Get the `kept` field from a `TemplateTreeRunReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_tree_run_report_summary_kept(SMCAlefHandle handle);
+uintptr_t smc_template_tree_run_report_summary_kept(SmcHandle handle);
 
 /**
  * Get the `blocked` field from a `TemplateTreeRunReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_tree_run_report_summary_blocked(SMCAlefHandle handle);
+uintptr_t smc_template_tree_run_report_summary_blocked(SmcHandle handle);
 
 /**
  * Get the `omitted` field from a `TemplateTreeRunReportSummary`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_template_tree_run_report_summary_omitted(SMCAlefHandle handle);
+uintptr_t smc_template_tree_run_report_summary_omitted(SmcHandle handle);
 
 /**
  * Create a `ThreeWayMergePolicy` from a JSON string. Returns null on failure.
@@ -11819,7 +11825,7 @@ uintptr_t smc_template_tree_run_report_summary_omitted(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_three_way_merge_policy_free`.
  */
-SMCAlefHandle smc_three_way_merge_policy_from_json(const char *json);
+SmcHandle smc_three_way_merge_policy_from_json(const char *json);
 
 /**
  * Serialize a `ThreeWayMergePolicy` to a JSON string. Returns null on failure.
@@ -11827,14 +11833,14 @@ SMCAlefHandle smc_three_way_merge_policy_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_three_way_merge_policy_to_json(SMCAlefHandle handle);
+char *smc_three_way_merge_policy_to_json(SmcHandle handle);
 
 /**
  * Free a `ThreeWayMergePolicy` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_three_way_merge_policy_free(SMCAlefHandle handle);
+void smc_three_way_merge_policy_free(SmcHandle handle);
 
 /**
  * Get the `render_policy` field from a `ThreeWayMergePolicy`.
@@ -11843,7 +11849,7 @@ void smc_three_way_merge_policy_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_three_way_merge_policy_render_policy(SMCAlefHandle handle);
+char *smc_three_way_merge_policy_render_policy(SmcHandle handle);
 
 /**
  * Get the `fallback_policy` field from a `ThreeWayMergePolicy`.
@@ -11852,14 +11858,14 @@ char *smc_three_way_merge_policy_render_policy(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_three_way_merge_policy_fallback_policy(SMCAlefHandle handle);
+char *smc_three_way_merge_policy_fallback_policy(SmcHandle handle);
 
 /**
  * Get the `conflict_marker_size` field from a `ThreeWayMergePolicy`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_three_way_merge_policy_conflict_marker_size(SMCAlefHandle handle);
+uint64_t smc_three_way_merge_policy_conflict_marker_size(SmcHandle handle);
 
 /**
  * Report whether the `conflict_marker_size` field on a `ThreeWayMergePolicy` is `Some`.
@@ -11872,7 +11878,7 @@ uint64_t smc_three_way_merge_policy_conflict_marker_size(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_three_way_merge_policy_has_conflict_marker_size(SMCAlefHandle handle);
+int32_t smc_three_way_merge_policy_has_conflict_marker_size(SmcHandle handle);
 
 /**
  * Get the `labels` field from a `ThreeWayMergePolicy`.
@@ -11881,7 +11887,7 @@ int32_t smc_three_way_merge_policy_has_conflict_marker_size(SMCAlefHandle handle
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_three_way_merge_policy_labels(SMCAlefHandle handle);
+char *smc_three_way_merge_policy_labels(SmcHandle handle);
 
 /**
  * Get the `extra` field from a `ThreeWayMergePolicy`.
@@ -11890,7 +11896,7 @@ char *smc_three_way_merge_policy_labels(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_three_way_merge_policy_extra(SMCAlefHandle handle);
+char *smc_three_way_merge_policy_extra(SmcHandle handle);
 
 /**
  * Create a `WorkflowBatchRequest` from a JSON string. Returns null on failure.
@@ -11898,7 +11904,7 @@ char *smc_three_way_merge_policy_extra(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_workflow_batch_request_free`.
  */
-SMCAlefHandle smc_workflow_batch_request_from_json(const char *json);
+SmcHandle smc_workflow_batch_request_from_json(const char *json);
 
 /**
  * Serialize a `WorkflowBatchRequest` to a JSON string. Returns null on failure.
@@ -11906,14 +11912,14 @@ SMCAlefHandle smc_workflow_batch_request_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_workflow_batch_request_to_json(SMCAlefHandle handle);
+char *smc_workflow_batch_request_to_json(SmcHandle handle);
 
 /**
  * Free a `WorkflowBatchRequest` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_workflow_batch_request_free(SMCAlefHandle handle);
+void smc_workflow_batch_request_free(SmcHandle handle);
 
 /**
  * Get the `items` field from a `WorkflowBatchRequest`.
@@ -11922,14 +11928,14 @@ void smc_workflow_batch_request_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_workflow_batch_request_items(SMCAlefHandle handle);
+char *smc_workflow_batch_request_items(SmcHandle handle);
 
 /**
  * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_workflow_batch_request_items_len(SMCAlefHandle handle);
+uintptr_t smc_workflow_batch_request_items_len(SmcHandle handle);
 
 /**
  * Get one element of the `items` list as an owned `WorkflowOperation` handle.
@@ -11939,7 +11945,7 @@ uintptr_t smc_workflow_batch_request_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_batch_request_items_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_workflow_batch_request_items_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `WorkflowBatchResult` from a JSON string. Returns null on failure.
@@ -11947,7 +11953,7 @@ SMCAlefHandle smc_workflow_batch_request_items_get(SMCAlefHandle handle, uintptr
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_workflow_batch_result_free`.
  */
-SMCAlefHandle smc_workflow_batch_result_from_json(const char *json);
+SmcHandle smc_workflow_batch_result_from_json(const char *json);
 
 /**
  * Serialize a `WorkflowBatchResult` to a JSON string. Returns null on failure.
@@ -11955,14 +11961,14 @@ SMCAlefHandle smc_workflow_batch_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_workflow_batch_result_to_json(SMCAlefHandle handle);
+char *smc_workflow_batch_result_to_json(SmcHandle handle);
 
 /**
  * Free a `WorkflowBatchResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_workflow_batch_result_free(SMCAlefHandle handle);
+void smc_workflow_batch_result_free(SmcHandle handle);
 
 /**
  * Get the `items` field from a `WorkflowBatchResult`.
@@ -11971,14 +11977,14 @@ void smc_workflow_batch_result_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_workflow_batch_result_items(SMCAlefHandle handle);
+char *smc_workflow_batch_result_items(SmcHandle handle);
 
 /**
  * Number of elements in the `items` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_workflow_batch_result_items_len(SMCAlefHandle handle);
+uintptr_t smc_workflow_batch_result_items_len(SmcHandle handle);
 
 /**
  * Get one element of the `items` list as an owned `OperationResult` handle.
@@ -11988,7 +11994,7 @@ uintptr_t smc_workflow_batch_result_items_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_batch_result_items_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_workflow_batch_result_items_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `WorkflowExecution` from a JSON string. Returns null on failure.
@@ -11996,7 +12002,7 @@ SMCAlefHandle smc_workflow_batch_result_items_get(SMCAlefHandle handle, uintptr_
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_workflow_execution_free`.
  */
-SMCAlefHandle smc_workflow_execution_from_json(const char *json);
+SmcHandle smc_workflow_execution_from_json(const char *json);
 
 /**
  * Serialize a `WorkflowExecution` to a JSON string. Returns null on failure.
@@ -12004,14 +12010,14 @@ SMCAlefHandle smc_workflow_execution_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_workflow_execution_to_json(SMCAlefHandle handle);
+char *smc_workflow_execution_to_json(SmcHandle handle);
 
 /**
  * Free a `WorkflowExecution` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_workflow_execution_free(SMCAlefHandle handle);
+void smc_workflow_execution_free(SmcHandle handle);
 
 /**
  * Get the `provider` field from a `WorkflowExecution`.
@@ -12020,7 +12026,7 @@ void smc_workflow_execution_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_execution_provider(SMCAlefHandle handle);
+SmcHandle smc_workflow_execution_provider(SmcHandle handle);
 
 /**
  * Get the `execution_owner` field from a `WorkflowExecution`.
@@ -12029,14 +12035,14 @@ SMCAlefHandle smc_workflow_execution_provider(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_execution_execution_owner(SMCAlefHandle handle);
+SmcHandle smc_workflow_execution_execution_owner(SmcHandle handle);
 
 /**
  * Get the `approved_as_default` field from a `WorkflowExecution`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_workflow_execution_approved_as_default(SMCAlefHandle handle);
+int32_t smc_workflow_execution_approved_as_default(SmcHandle handle);
 
 /**
  * Get the `selections` field from a `WorkflowExecution`.
@@ -12045,14 +12051,14 @@ int32_t smc_workflow_execution_approved_as_default(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_workflow_execution_selections(SMCAlefHandle handle);
+char *smc_workflow_execution_selections(SmcHandle handle);
 
 /**
  * Number of elements in the `selections` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_workflow_execution_selections_len(SMCAlefHandle handle);
+uintptr_t smc_workflow_execution_selections_len(SmcHandle handle);
 
 /**
  * Get one element of the `selections` list as an owned `MergeSelectionReport` handle.
@@ -12062,7 +12068,7 @@ uintptr_t smc_workflow_execution_selections_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_execution_selections_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_workflow_execution_selections_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `results` field from a `WorkflowExecution`.
@@ -12071,14 +12077,14 @@ SMCAlefHandle smc_workflow_execution_selections_get(SMCAlefHandle handle, uintpt
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_workflow_execution_results(SMCAlefHandle handle);
+char *smc_workflow_execution_results(SmcHandle handle);
 
 /**
  * Number of elements in the `results` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_workflow_execution_results_len(SMCAlefHandle handle);
+uintptr_t smc_workflow_execution_results_len(SmcHandle handle);
 
 /**
  * Get one element of the `results` list as an owned `OperationResult` handle.
@@ -12088,7 +12094,7 @@ uintptr_t smc_workflow_execution_results_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_execution_results_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_workflow_execution_results_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Create a `WorkflowLimits` from a JSON string. Returns null on failure.
@@ -12096,7 +12102,7 @@ SMCAlefHandle smc_workflow_execution_results_get(SMCAlefHandle handle, uintptr_t
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_workflow_limits_free`.
  */
-SMCAlefHandle smc_workflow_limits_from_json(const char *json);
+SmcHandle smc_workflow_limits_from_json(const char *json);
 
 /**
  * Serialize a `WorkflowLimits` to a JSON string. Returns null on failure.
@@ -12104,35 +12110,35 @@ SMCAlefHandle smc_workflow_limits_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_workflow_limits_to_json(SMCAlefHandle handle);
+char *smc_workflow_limits_to_json(SmcHandle handle);
 
 /**
  * Free a `WorkflowLimits` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_workflow_limits_free(SMCAlefHandle handle);
+void smc_workflow_limits_free(SmcHandle handle);
 
 /**
  * Get the `max_operations` field from a `WorkflowLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_workflow_limits_max_operations(SMCAlefHandle handle);
+uintptr_t smc_workflow_limits_max_operations(SmcHandle handle);
 
 /**
  * Get the `max_request_bytes` field from a `WorkflowLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_workflow_limits_max_request_bytes(SMCAlefHandle handle);
+uintptr_t smc_workflow_limits_max_request_bytes(SmcHandle handle);
 
 /**
  * Get the `max_response_bytes` field from a `WorkflowLimits`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uintptr_t smc_workflow_limits_max_response_bytes(SMCAlefHandle handle);
+uintptr_t smc_workflow_limits_max_response_bytes(SmcHandle handle);
 
 /**
  * Get the `parse` field from a `WorkflowLimits`.
@@ -12141,7 +12147,7 @@ uintptr_t smc_workflow_limits_max_response_bytes(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_limits_parse(SMCAlefHandle handle);
+SmcHandle smc_workflow_limits_parse(SmcHandle handle);
 
 /**
  * Create a `WorkflowOperation` from a JSON string. Returns null on failure.
@@ -12149,7 +12155,7 @@ SMCAlefHandle smc_workflow_limits_parse(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_workflow_operation_free`.
  */
-SMCAlefHandle smc_workflow_operation_from_json(const char *json);
+SmcHandle smc_workflow_operation_from_json(const char *json);
 
 /**
  * Serialize a `WorkflowOperation` to a JSON string. Returns null on failure.
@@ -12157,14 +12163,14 @@ SMCAlefHandle smc_workflow_operation_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_workflow_operation_to_json(SMCAlefHandle handle);
+char *smc_workflow_operation_to_json(SmcHandle handle);
 
 /**
  * Free a `WorkflowOperation` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_workflow_operation_free(SMCAlefHandle handle);
+void smc_workflow_operation_free(SmcHandle handle);
 
 /**
  * Get the `operation` field from a `WorkflowOperation`.
@@ -12173,7 +12179,7 @@ void smc_workflow_operation_free(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_operation_operation(SMCAlefHandle handle);
+SmcHandle smc_workflow_operation_operation(SmcHandle handle);
 
 /**
  * Get the `parser_language` field from a `WorkflowOperation`.
@@ -12182,7 +12188,7 @@ SMCAlefHandle smc_workflow_operation_operation(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_workflow_operation_parser_language(SMCAlefHandle handle);
+char *smc_workflow_operation_parser_language(SmcHandle handle);
 
 /**
  * Get the `parser_dialect` field from a `WorkflowOperation`.
@@ -12191,7 +12197,7 @@ char *smc_workflow_operation_parser_language(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_workflow_operation_parser_dialect(SMCAlefHandle handle);
+char *smc_workflow_operation_parser_dialect(SmcHandle handle);
 
 /**
  * Get the `parse_options` field from a `WorkflowOperation`.
@@ -12200,7 +12206,7 @@ char *smc_workflow_operation_parser_dialect(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_workflow_operation_parse_options(SMCAlefHandle handle);
+SmcHandle smc_workflow_operation_parse_options(SmcHandle handle);
 
 /**
  * Create a `WorkflowRegistryExpectation` from a JSON string. Returns null on failure.
@@ -12208,7 +12214,7 @@ SMCAlefHandle smc_workflow_operation_parse_options(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_workflow_registry_expectation_free`.
  */
-SMCAlefHandle smc_workflow_registry_expectation_from_json(const char *json);
+SmcHandle smc_workflow_registry_expectation_from_json(const char *json);
 
 /**
  * Serialize a `WorkflowRegistryExpectation` to a JSON string. Returns null on failure.
@@ -12216,21 +12222,21 @@ SMCAlefHandle smc_workflow_registry_expectation_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_workflow_registry_expectation_to_json(SMCAlefHandle handle);
+char *smc_workflow_registry_expectation_to_json(SmcHandle handle);
 
 /**
  * Free a `WorkflowRegistryExpectation` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_workflow_registry_expectation_free(SMCAlefHandle handle);
+void smc_workflow_registry_expectation_free(SmcHandle handle);
 
 /**
  * Get the `provider_generation` field from a `WorkflowRegistryExpectation`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_workflow_registry_expectation_provider_generation(SMCAlefHandle handle);
+uint64_t smc_workflow_registry_expectation_provider_generation(SmcHandle handle);
 
 /**
  * Get the `provider_digest` field from a `WorkflowRegistryExpectation`.
@@ -12239,14 +12245,14 @@ uint64_t smc_workflow_registry_expectation_provider_generation(SMCAlefHandle han
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_workflow_registry_expectation_provider_digest(SMCAlefHandle handle);
+char *smc_workflow_registry_expectation_provider_digest(SmcHandle handle);
 
 /**
  * Get the `parser_generation` field from a `WorkflowRegistryExpectation`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-uint64_t smc_workflow_registry_expectation_parser_generation(SMCAlefHandle handle);
+uint64_t smc_workflow_registry_expectation_parser_generation(SmcHandle handle);
 
 /**
  * Get the `parser_digest` field from a `WorkflowRegistryExpectation`.
@@ -12255,7 +12261,7 @@ uint64_t smc_workflow_registry_expectation_parser_generation(SMCAlefHandle handl
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_workflow_registry_expectation_parser_digest(SMCAlefHandle handle);
+char *smc_workflow_registry_expectation_parser_digest(SmcHandle handle);
 
 /**
  * Create a `YamlTemplateMergeResult` from a JSON string. Returns null on failure.
@@ -12263,7 +12269,7 @@ char *smc_workflow_registry_expectation_parser_digest(SMCAlefHandle handle);
  * JSON string must be valid UTF-8 and null-terminated.
  * Returned handle must be freed with `smc_yaml_template_merge_result_free`.
  */
-SMCAlefHandle smc_yaml_template_merge_result_from_json(const char *json);
+SmcHandle smc_yaml_template_merge_result_from_json(const char *json);
 
 /**
  * Serialize a `YamlTemplateMergeResult` to a JSON string. Returns null on failure.
@@ -12271,21 +12277,21 @@ SMCAlefHandle smc_yaml_template_merge_result_from_json(const char *json);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_yaml_template_merge_result_to_json(SMCAlefHandle handle);
+char *smc_yaml_template_merge_result_to_json(SmcHandle handle);
 
 /**
  * Free a `YamlTemplateMergeResult` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_yaml_template_merge_result_free(SMCAlefHandle handle);
+void smc_yaml_template_merge_result_free(SmcHandle handle);
 
 /**
  * Get the `ok` field from a `YamlTemplateMergeResult`.
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-int32_t smc_yaml_template_merge_result_ok(SMCAlefHandle handle);
+int32_t smc_yaml_template_merge_result_ok(SmcHandle handle);
 
 /**
  * Get the `diagnostics` field from a `YamlTemplateMergeResult`.
@@ -12294,14 +12300,14 @@ int32_t smc_yaml_template_merge_result_ok(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_yaml_template_merge_result_diagnostics(SMCAlefHandle handle);
+char *smc_yaml_template_merge_result_diagnostics(SmcHandle handle);
 
 /**
  * Number of elements in the `diagnostics` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_yaml_template_merge_result_diagnostics_len(SMCAlefHandle handle);
+uintptr_t smc_yaml_template_merge_result_diagnostics_len(SmcHandle handle);
 
 /**
  * Get one element of the `diagnostics` list as an owned `Diagnostic` handle.
@@ -12311,7 +12317,7 @@ uintptr_t smc_yaml_template_merge_result_diagnostics_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_yaml_template_merge_result_diagnostics_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_yaml_template_merge_result_diagnostics_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Get the `output` field from a `YamlTemplateMergeResult`.
@@ -12320,7 +12326,7 @@ SMCAlefHandle smc_yaml_template_merge_result_diagnostics_get(SMCAlefHandle handl
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_yaml_template_merge_result_output(SMCAlefHandle handle);
+char *smc_yaml_template_merge_result_output(SmcHandle handle);
 
 /**
  * Get the `policies` field from a `YamlTemplateMergeResult`.
@@ -12329,14 +12335,14 @@ char *smc_yaml_template_merge_result_output(SMCAlefHandle handle);
  * # Safety
  * Pointer must be a valid handle returned by this library.
  */
-char *smc_yaml_template_merge_result_policies(SMCAlefHandle handle);
+char *smc_yaml_template_merge_result_policies(SmcHandle handle);
 
 /**
  * Number of elements in the `policies` list. Returns 0 for `None` or an invalid handle.
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-uintptr_t smc_yaml_template_merge_result_policies_len(SMCAlefHandle handle);
+uintptr_t smc_yaml_template_merge_result_policies_len(SmcHandle handle);
 
 /**
  * Get one element of the `policies` list as an owned `PolicyReference` handle.
@@ -12346,7 +12352,7 @@ uintptr_t smc_yaml_template_merge_result_policies_len(SMCAlefHandle handle);
  * # Safety
  * `handle` must be a valid handle returned by this library.
  */
-SMCAlefHandle smc_yaml_template_merge_result_policies_get(SMCAlefHandle handle, uintptr_t index);
+SmcHandle smc_yaml_template_merge_result_policies_get(SmcHandle handle, uintptr_t index);
 
 /**
  * Convert an integer to a `AlternativeState` variant. Returns -1 on invalid input.
@@ -12821,7 +12827,7 @@ int32_t smc_workflow_execution_owner_from_str(const char *name);
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_alternative_state_free(SMCAlefHandle handle);
+void smc_alternative_state_free(SmcHandle handle);
 
 /**
  * Serialize a `AlternativeState` to a JSON string. Returns null on failure.
@@ -12829,7 +12835,7 @@ void smc_alternative_state_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_alternative_state_to_json(SMCAlefHandle handle);
+char *smc_alternative_state_to_json(SmcHandle handle);
 
 /**
  * Render a `AlternativeState` as its string representation
@@ -12839,14 +12845,14 @@ char *smc_alternative_state_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_alternative_state_to_string(SMCAlefHandle handle);
+char *smc_alternative_state_to_string(SmcHandle handle);
 
 /**
  * Free a `AttachmentHint` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_attachment_hint_free(SMCAlefHandle handle);
+void smc_attachment_hint_free(SmcHandle handle);
 
 /**
  * Serialize a `AttachmentHint` to a JSON string. Returns null on failure.
@@ -12854,7 +12860,7 @@ void smc_attachment_hint_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_attachment_hint_to_json(SMCAlefHandle handle);
+char *smc_attachment_hint_to_json(SmcHandle handle);
 
 /**
  * Render a `AttachmentHint` as its string representation
@@ -12864,14 +12870,14 @@ char *smc_attachment_hint_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_attachment_hint_to_string(SMCAlefHandle handle);
+char *smc_attachment_hint_to_string(SmcHandle handle);
 
 /**
  * Free a `ConflictAlternativeState` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_conflict_alternative_state_free(SMCAlefHandle handle);
+void smc_conflict_alternative_state_free(SmcHandle handle);
 
 /**
  * Serialize a `ConflictAlternativeState` to a JSON string. Returns null on failure.
@@ -12879,7 +12885,7 @@ void smc_conflict_alternative_state_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_alternative_state_to_json(SMCAlefHandle handle);
+char *smc_conflict_alternative_state_to_json(SmcHandle handle);
 
 /**
  * Render a `ConflictAlternativeState` as its string representation
@@ -12889,14 +12895,14 @@ char *smc_conflict_alternative_state_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_alternative_state_to_string(SMCAlefHandle handle);
+char *smc_conflict_alternative_state_to_string(SmcHandle handle);
 
 /**
  * Free a `ConflictCategory` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_conflict_category_free(SMCAlefHandle handle);
+void smc_conflict_category_free(SmcHandle handle);
 
 /**
  * Serialize a `ConflictCategory` to a JSON string. Returns null on failure.
@@ -12904,7 +12910,7 @@ void smc_conflict_category_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_category_to_json(SMCAlefHandle handle);
+char *smc_conflict_category_to_json(SmcHandle handle);
 
 /**
  * Render a `ConflictCategory` as its string representation
@@ -12914,14 +12920,14 @@ char *smc_conflict_category_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_conflict_category_to_string(SMCAlefHandle handle);
+char *smc_conflict_category_to_string(SmcHandle handle);
 
 /**
  * Free a `CrisprLimitOperator` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_crispr_limit_operator_free(SMCAlefHandle handle);
+void smc_crispr_limit_operator_free(SmcHandle handle);
 
 /**
  * Serialize a `CrisprLimitOperator` to a JSON string. Returns null on failure.
@@ -12929,7 +12935,7 @@ void smc_crispr_limit_operator_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_limit_operator_to_json(SMCAlefHandle handle);
+char *smc_crispr_limit_operator_to_json(SmcHandle handle);
 
 /**
  * Render a `CrisprLimitOperator` as its string representation
@@ -12939,14 +12945,14 @@ char *smc_crispr_limit_operator_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_crispr_limit_operator_to_string(SMCAlefHandle handle);
+char *smc_crispr_limit_operator_to_string(SmcHandle handle);
 
 /**
  * Free a `DiagnosticCategory` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diagnostic_category_free(SMCAlefHandle handle);
+void smc_diagnostic_category_free(SmcHandle handle);
 
 /**
  * Serialize a `DiagnosticCategory` to a JSON string. Returns null on failure.
@@ -12954,7 +12960,7 @@ void smc_diagnostic_category_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_category_to_json(SMCAlefHandle handle);
+char *smc_diagnostic_category_to_json(SmcHandle handle);
 
 /**
  * Render a `DiagnosticCategory` as its string representation
@@ -12964,14 +12970,14 @@ char *smc_diagnostic_category_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_category_to_string(SMCAlefHandle handle);
+char *smc_diagnostic_category_to_string(SmcHandle handle);
 
 /**
  * Free a `DiagnosticLayer` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diagnostic_layer_free(SMCAlefHandle handle);
+void smc_diagnostic_layer_free(SmcHandle handle);
 
 /**
  * Serialize a `DiagnosticLayer` to a JSON string. Returns null on failure.
@@ -12979,7 +12985,7 @@ void smc_diagnostic_layer_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_layer_to_json(SMCAlefHandle handle);
+char *smc_diagnostic_layer_to_json(SmcHandle handle);
 
 /**
  * Render a `DiagnosticLayer` as its string representation
@@ -12989,14 +12995,14 @@ char *smc_diagnostic_layer_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_layer_to_string(SMCAlefHandle handle);
+char *smc_diagnostic_layer_to_string(SmcHandle handle);
 
 /**
  * Free a `DiagnosticSeverity` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_diagnostic_severity_free(SMCAlefHandle handle);
+void smc_diagnostic_severity_free(SmcHandle handle);
 
 /**
  * Serialize a `DiagnosticSeverity` to a JSON string. Returns null on failure.
@@ -13004,7 +13010,7 @@ void smc_diagnostic_severity_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_severity_to_json(SMCAlefHandle handle);
+char *smc_diagnostic_severity_to_json(SmcHandle handle);
 
 /**
  * Render a `DiagnosticSeverity` as its string representation
@@ -13014,14 +13020,14 @@ char *smc_diagnostic_severity_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_diagnostic_severity_to_string(SMCAlefHandle handle);
+char *smc_diagnostic_severity_to_string(SmcHandle handle);
 
 /**
  * Free a `DirectorySessionMode` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_directory_session_mode_free(SMCAlefHandle handle);
+void smc_directory_session_mode_free(SmcHandle handle);
 
 /**
  * Serialize a `DirectorySessionMode` to a JSON string. Returns null on failure.
@@ -13029,7 +13035,7 @@ void smc_directory_session_mode_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_directory_session_mode_to_json(SMCAlefHandle handle);
+char *smc_directory_session_mode_to_json(SmcHandle handle);
 
 /**
  * Render a `DirectorySessionMode` as its string representation
@@ -13039,14 +13045,14 @@ char *smc_directory_session_mode_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_directory_session_mode_to_string(SMCAlefHandle handle);
+char *smc_directory_session_mode_to_string(SmcHandle handle);
 
 /**
  * Free a `LocalizationStatus` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_localization_status_free(SMCAlefHandle handle);
+void smc_localization_status_free(SmcHandle handle);
 
 /**
  * Serialize a `LocalizationStatus` to a JSON string. Returns null on failure.
@@ -13054,7 +13060,7 @@ void smc_localization_status_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_localization_status_to_json(SMCAlefHandle handle);
+char *smc_localization_status_to_json(SmcHandle handle);
 
 /**
  * Render a `LocalizationStatus` as its string representation
@@ -13064,14 +13070,14 @@ char *smc_localization_status_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_localization_status_to_string(SMCAlefHandle handle);
+char *smc_localization_status_to_string(SmcHandle handle);
 
 /**
  * Free a `MergeProviderRole` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_merge_provider_role_free(SMCAlefHandle handle);
+void smc_merge_provider_role_free(SmcHandle handle);
 
 /**
  * Serialize a `MergeProviderRole` to a JSON string. Returns null on failure.
@@ -13079,7 +13085,7 @@ void smc_merge_provider_role_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_provider_role_to_json(SMCAlefHandle handle);
+char *smc_merge_provider_role_to_json(SmcHandle handle);
 
 /**
  * Render a `MergeProviderRole` as its string representation
@@ -13089,14 +13095,14 @@ char *smc_merge_provider_role_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_merge_provider_role_to_string(SMCAlefHandle handle);
+char *smc_merge_provider_role_to_string(SmcHandle handle);
 
 /**
  * Free a `NodeRole` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_node_role_free(SMCAlefHandle handle);
+void smc_node_role_free(SmcHandle handle);
 
 /**
  * Serialize a `NodeRole` to a JSON string. Returns null on failure.
@@ -13104,7 +13110,7 @@ void smc_node_role_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_node_role_to_json(SMCAlefHandle handle);
+char *smc_node_role_to_json(SmcHandle handle);
 
 /**
  * Render a `NodeRole` as its string representation
@@ -13114,14 +13120,14 @@ char *smc_node_role_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_node_role_to_string(SMCAlefHandle handle);
+char *smc_node_role_to_string(SmcHandle handle);
 
 /**
  * Free a `OperationKind` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_kind_free(SMCAlefHandle handle);
+void smc_operation_kind_free(SmcHandle handle);
 
 /**
  * Serialize a `OperationKind` to a JSON string. Returns null on failure.
@@ -13129,7 +13135,7 @@ void smc_operation_kind_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_kind_to_json(SMCAlefHandle handle);
+char *smc_operation_kind_to_json(SmcHandle handle);
 
 /**
  * Render a `OperationKind` as its string representation
@@ -13139,14 +13145,14 @@ char *smc_operation_kind_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_kind_to_string(SMCAlefHandle handle);
+char *smc_operation_kind_to_string(SmcHandle handle);
 
 /**
  * Free a `OperationPolicy` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_operation_policy_free(SMCAlefHandle handle);
+void smc_operation_policy_free(SmcHandle handle);
 
 /**
  * Serialize a `OperationPolicy` to a JSON string. Returns null on failure.
@@ -13154,7 +13160,7 @@ void smc_operation_policy_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_policy_to_json(SMCAlefHandle handle);
+char *smc_operation_policy_to_json(SmcHandle handle);
 
 /**
  * Render a `OperationPolicy` as its string representation
@@ -13164,14 +13170,14 @@ char *smc_operation_policy_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_operation_policy_to_string(SMCAlefHandle handle);
+char *smc_operation_policy_to_string(SmcHandle handle);
 
 /**
  * Free a `OwnerChangeKind` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_owner_change_kind_free(SMCAlefHandle handle);
+void smc_owner_change_kind_free(SmcHandle handle);
 
 /**
  * Serialize a `OwnerChangeKind` to a JSON string. Returns null on failure.
@@ -13179,7 +13185,7 @@ void smc_owner_change_kind_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_owner_change_kind_to_json(SMCAlefHandle handle);
+char *smc_owner_change_kind_to_json(SmcHandle handle);
 
 /**
  * Render a `OwnerChangeKind` as its string representation
@@ -13189,14 +13195,14 @@ char *smc_owner_change_kind_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_owner_change_kind_to_string(SMCAlefHandle handle);
+char *smc_owner_change_kind_to_string(SmcHandle handle);
 
 /**
  * Free a `ParseSeverity` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_parse_severity_free(SMCAlefHandle handle);
+void smc_parse_severity_free(SmcHandle handle);
 
 /**
  * Serialize a `ParseSeverity` to a JSON string. Returns null on failure.
@@ -13204,7 +13210,7 @@ void smc_parse_severity_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_severity_to_json(SMCAlefHandle handle);
+char *smc_parse_severity_to_json(SmcHandle handle);
 
 /**
  * Render a `ParseSeverity` as its string representation
@@ -13214,14 +13220,14 @@ char *smc_parse_severity_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_parse_severity_to_string(SMCAlefHandle handle);
+char *smc_parse_severity_to_string(SmcHandle handle);
 
 /**
  * Free a `PolicySurface` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_policy_surface_free(SMCAlefHandle handle);
+void smc_policy_surface_free(SmcHandle handle);
 
 /**
  * Serialize a `PolicySurface` to a JSON string. Returns null on failure.
@@ -13229,7 +13235,7 @@ void smc_policy_surface_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_policy_surface_to_json(SMCAlefHandle handle);
+char *smc_policy_surface_to_json(SmcHandle handle);
 
 /**
  * Render a `PolicySurface` as its string representation
@@ -13239,14 +13245,14 @@ char *smc_policy_surface_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_policy_surface_to_string(SMCAlefHandle handle);
+char *smc_policy_surface_to_string(SmcHandle handle);
 
 /**
  * Free a `PortableCategory` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_portable_category_free(SMCAlefHandle handle);
+void smc_portable_category_free(SmcHandle handle);
 
 /**
  * Serialize a `PortableCategory` to a JSON string. Returns null on failure.
@@ -13254,7 +13260,7 @@ void smc_portable_category_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_portable_category_to_json(SMCAlefHandle handle);
+char *smc_portable_category_to_json(SmcHandle handle);
 
 /**
  * Render a `PortableCategory` as its string representation
@@ -13264,14 +13270,14 @@ char *smc_portable_category_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_portable_category_to_string(SMCAlefHandle handle);
+char *smc_portable_category_to_string(SmcHandle handle);
 
 /**
  * Free a `ResolutionStatus` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_resolution_status_free(SMCAlefHandle handle);
+void smc_resolution_status_free(SmcHandle handle);
 
 /**
  * Serialize a `ResolutionStatus` to a JSON string. Returns null on failure.
@@ -13279,7 +13285,7 @@ void smc_resolution_status_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_resolution_status_to_json(SMCAlefHandle handle);
+char *smc_resolution_status_to_json(SmcHandle handle);
 
 /**
  * Render a `ResolutionStatus` as its string representation
@@ -13289,14 +13295,14 @@ char *smc_resolution_status_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_resolution_status_to_string(SMCAlefHandle handle);
+char *smc_resolution_status_to_string(SmcHandle handle);
 
 /**
  * Free a `ResolutionStrategy` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_resolution_strategy_free(SMCAlefHandle handle);
+void smc_resolution_strategy_free(SmcHandle handle);
 
 /**
  * Serialize a `ResolutionStrategy` to a JSON string. Returns null on failure.
@@ -13304,7 +13310,7 @@ void smc_resolution_strategy_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_resolution_strategy_to_json(SMCAlefHandle handle);
+char *smc_resolution_strategy_to_json(SmcHandle handle);
 
 /**
  * Render a `ResolutionStrategy` as its string representation
@@ -13314,14 +13320,14 @@ char *smc_resolution_strategy_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_resolution_strategy_to_string(SMCAlefHandle handle);
+char *smc_resolution_strategy_to_string(SmcHandle handle);
 
 /**
  * Free a `ReviewDecisionAction` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_review_decision_action_free(SMCAlefHandle handle);
+void smc_review_decision_action_free(SmcHandle handle);
 
 /**
  * Serialize a `ReviewDecisionAction` to a JSON string. Returns null on failure.
@@ -13329,7 +13335,7 @@ void smc_review_decision_action_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_review_decision_action_to_json(SMCAlefHandle handle);
+char *smc_review_decision_action_to_json(SmcHandle handle);
 
 /**
  * Render a `ReviewDecisionAction` as its string representation
@@ -13339,14 +13345,14 @@ char *smc_review_decision_action_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_review_decision_action_to_string(SMCAlefHandle handle);
+char *smc_review_decision_action_to_string(SmcHandle handle);
 
 /**
  * Free a `ReviewDiagnosticReason` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_review_diagnostic_reason_free(SMCAlefHandle handle);
+void smc_review_diagnostic_reason_free(SmcHandle handle);
 
 /**
  * Serialize a `ReviewDiagnosticReason` to a JSON string. Returns null on failure.
@@ -13354,7 +13360,7 @@ void smc_review_diagnostic_reason_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_review_diagnostic_reason_to_json(SMCAlefHandle handle);
+char *smc_review_diagnostic_reason_to_json(SmcHandle handle);
 
 /**
  * Render a `ReviewDiagnosticReason` as its string representation
@@ -13364,14 +13370,14 @@ char *smc_review_diagnostic_reason_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_review_diagnostic_reason_to_string(SMCAlefHandle handle);
+char *smc_review_diagnostic_reason_to_string(SmcHandle handle);
 
 /**
  * Free a `SourceEncoding` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_encoding_free(SMCAlefHandle handle);
+void smc_source_encoding_free(SmcHandle handle);
 
 /**
  * Serialize a `SourceEncoding` to a JSON string. Returns null on failure.
@@ -13379,7 +13385,7 @@ void smc_source_encoding_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_encoding_to_json(SMCAlefHandle handle);
+char *smc_source_encoding_to_json(SmcHandle handle);
 
 /**
  * Render a `SourceEncoding` as its string representation
@@ -13389,14 +13395,14 @@ char *smc_source_encoding_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_encoding_to_string(SMCAlefHandle handle);
+char *smc_source_encoding_to_string(SmcHandle handle);
 
 /**
  * Free a `SourceRevision` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_revision_free(SMCAlefHandle handle);
+void smc_source_revision_free(SmcHandle handle);
 
 /**
  * Serialize a `SourceRevision` to a JSON string. Returns null on failure.
@@ -13404,7 +13410,7 @@ void smc_source_revision_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_revision_to_json(SMCAlefHandle handle);
+char *smc_source_revision_to_json(SmcHandle handle);
 
 /**
  * Render a `SourceRevision` as its string representation
@@ -13414,14 +13420,14 @@ char *smc_source_revision_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_revision_to_string(SMCAlefHandle handle);
+char *smc_source_revision_to_string(SmcHandle handle);
 
 /**
  * Free a `SourceRole` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_source_role_free(SMCAlefHandle handle);
+void smc_source_role_free(SmcHandle handle);
 
 /**
  * Serialize a `SourceRole` to a JSON string. Returns null on failure.
@@ -13429,7 +13435,7 @@ void smc_source_role_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_role_to_json(SMCAlefHandle handle);
+char *smc_source_role_to_json(SmcHandle handle);
 
 /**
  * Render a `SourceRole` as its string representation
@@ -13439,14 +13445,14 @@ char *smc_source_role_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_source_role_to_string(SMCAlefHandle handle);
+char *smc_source_role_to_string(SmcHandle handle);
 
 /**
  * Free a `TemplateDirectoryPlanStatus` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_directory_plan_status_free(SMCAlefHandle handle);
+void smc_template_directory_plan_status_free(SmcHandle handle);
 
 /**
  * Serialize a `TemplateDirectoryPlanStatus` to a JSON string. Returns null on failure.
@@ -13454,7 +13460,7 @@ void smc_template_directory_plan_status_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_plan_status_to_json(SMCAlefHandle handle);
+char *smc_template_directory_plan_status_to_json(SmcHandle handle);
 
 /**
  * Render a `TemplateDirectoryPlanStatus` as its string representation
@@ -13464,14 +13470,14 @@ char *smc_template_directory_plan_status_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_directory_plan_status_to_string(SMCAlefHandle handle);
+char *smc_template_directory_plan_status_to_string(SmcHandle handle);
 
 /**
  * Free a `TemplateExecutionAction` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_execution_action_free(SMCAlefHandle handle);
+void smc_template_execution_action_free(SmcHandle handle);
 
 /**
  * Serialize a `TemplateExecutionAction` to a JSON string. Returns null on failure.
@@ -13479,7 +13485,7 @@ void smc_template_execution_action_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_execution_action_to_json(SMCAlefHandle handle);
+char *smc_template_execution_action_to_json(SmcHandle handle);
 
 /**
  * Render a `TemplateExecutionAction` as its string representation
@@ -13489,14 +13495,14 @@ char *smc_template_execution_action_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_execution_action_to_string(SMCAlefHandle handle);
+char *smc_template_execution_action_to_string(SmcHandle handle);
 
 /**
  * Free a `TemplateStrategy` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_strategy_free(SMCAlefHandle handle);
+void smc_template_strategy_free(SmcHandle handle);
 
 /**
  * Serialize a `TemplateStrategy` to a JSON string. Returns null on failure.
@@ -13504,7 +13510,7 @@ void smc_template_strategy_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_strategy_to_json(SMCAlefHandle handle);
+char *smc_template_strategy_to_json(SmcHandle handle);
 
 /**
  * Render a `TemplateStrategy` as its string representation
@@ -13514,14 +13520,14 @@ char *smc_template_strategy_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_strategy_to_string(SMCAlefHandle handle);
+char *smc_template_strategy_to_string(SmcHandle handle);
 
 /**
  * Free a `TemplateTreeRunStatus` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_template_tree_run_status_free(SMCAlefHandle handle);
+void smc_template_tree_run_status_free(SmcHandle handle);
 
 /**
  * Serialize a `TemplateTreeRunStatus` to a JSON string. Returns null on failure.
@@ -13529,7 +13535,7 @@ void smc_template_tree_run_status_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_tree_run_status_to_json(SMCAlefHandle handle);
+char *smc_template_tree_run_status_to_json(SmcHandle handle);
 
 /**
  * Render a `TemplateTreeRunStatus` as its string representation
@@ -13539,14 +13545,14 @@ char *smc_template_tree_run_status_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_template_tree_run_status_to_string(SMCAlefHandle handle);
+char *smc_template_tree_run_status_to_string(SmcHandle handle);
 
 /**
  * Free a `ThreeWayMergeOutcome` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_three_way_merge_outcome_free(SMCAlefHandle handle);
+void smc_three_way_merge_outcome_free(SmcHandle handle);
 
 /**
  * Serialize a `ThreeWayMergeOutcome` to a JSON string. Returns null on failure.
@@ -13554,7 +13560,7 @@ void smc_three_way_merge_outcome_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_three_way_merge_outcome_to_json(SMCAlefHandle handle);
+char *smc_three_way_merge_outcome_to_json(SmcHandle handle);
 
 /**
  * Render a `ThreeWayMergeOutcome` as its string representation
@@ -13564,14 +13570,14 @@ char *smc_three_way_merge_outcome_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_three_way_merge_outcome_to_string(SMCAlefHandle handle);
+char *smc_three_way_merge_outcome_to_string(SmcHandle handle);
 
 /**
  * Free a `WorkflowExecutionOwner` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
  */
-void smc_workflow_execution_owner_free(SMCAlefHandle handle);
+void smc_workflow_execution_owner_free(SmcHandle handle);
 
 /**
  * Serialize a `WorkflowExecutionOwner` to a JSON string. Returns null on failure.
@@ -13579,7 +13585,7 @@ void smc_workflow_execution_owner_free(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_workflow_execution_owner_to_json(SMCAlefHandle handle);
+char *smc_workflow_execution_owner_to_json(SmcHandle handle);
 
 /**
  * Render a `WorkflowExecutionOwner` as its string representation
@@ -13589,7 +13595,7 @@ char *smc_workflow_execution_owner_to_json(SMCAlefHandle handle);
  * `handle` must be a valid, non-zero handle returned by a `smc` function.
  * The returned string must be freed with `smc_free_string`.
  */
-char *smc_workflow_execution_owner_to_string(SMCAlefHandle handle);
+char *smc_workflow_execution_owner_to_string(SmcHandle handle);
 
 /**
  * Apply caller-selected UTF-8 byte edits atomically using the shared renderer.
@@ -13598,7 +13604,7 @@ char *smc_workflow_execution_owner_to_string(SMCAlefHandle handle);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_apply_explicit_source_edits(SMCAlefHandle request, SMCAlefHandle limits);
+SmcHandle smc_apply_explicit_source_edits(SmcHandle request, SmcHandle limits);
 
 /**
  * An empty query list only inventories declarations. Explicit queries may load
@@ -13606,7 +13612,7 @@ SMCAlefHandle smc_apply_explicit_source_edits(SMCAlefHandle request, SMCAlefHand
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_capability_manifest(const char *queries, SMCAlefHandle limits);
+SmcHandle smc_capability_manifest(const char *queries, SmcHandle limits);
 
 /**
  * All observations and declarations use one immutable registry snapshot even
@@ -13614,8 +13620,8 @@ SMCAlefHandle smc_capability_manifest(const char *queries, SMCAlefHandle limits)
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_capability_manifest_controlled(const char *queries, SMCAlefHandle limits,
-                                                 SMCAlefHandle control);
+SmcHandle smc_capability_manifest_controlled(const char *queries, SmcHandle limits,
+                                             SmcHandle control);
 
 /**
  * Classify a destination path by file type, family and dialect.
@@ -13624,32 +13630,31 @@ SMCAlefHandle smc_capability_manifest_controlled(const char *queries, SMCAlefHan
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_classify_template_target(const char *path);
+SmcHandle smc_classify_template_target(const char *path);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_create_operation_control(void);
+SmcHandle smc_create_operation_control(void);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_diff_native_owners(SMCAlefHandle request, SMCAlefHandle limits);
+SmcHandle smc_diff_native_owners(SmcHandle request, SmcHandle limits);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_diff_native_owners_controlled(SMCAlefHandle request, SMCAlefHandle limits,
-                                                SMCAlefHandle control);
+SmcHandle smc_diff_native_owners_controlled(SmcHandle request, SmcHandle limits, SmcHandle control);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_operation(SMCAlefHandle request, SMCAlefHandle limits);
+SmcHandle smc_execute_operation(SmcHandle request, SmcHandle limits);
 
 /**
  * The deadline covers normalization, registry selection, parsing, Rust
@@ -13658,41 +13663,37 @@ SMCAlefHandle smc_execute_operation(SMCAlefHandle request, SMCAlefHandle limits)
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_operation_controlled(SMCAlefHandle request, SMCAlefHandle limits,
-                                               SMCAlefHandle control);
+SmcHandle smc_execute_operation_controlled(SmcHandle request, SmcHandle limits, SmcHandle control);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_workflow_batch(const char *provider_id, SMCAlefHandle request,
-                                         SMCAlefHandle limits);
+SmcHandle smc_execute_workflow_batch(const char *provider_id, SmcHandle request, SmcHandle limits);
 
 /**
  * Reject changed registry state before probes or execution; not full preflight.
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_workflow_batch_at_registry(const char *provider_id, SMCAlefHandle request,
-                                                     SMCAlefHandle expected, SMCAlefHandle limits);
+SmcHandle smc_execute_workflow_batch_at_registry(const char *provider_id, SmcHandle request,
+                                                 SmcHandle expected, SmcHandle limits);
 
 /**
  * Controlled registry-state guard, not authentication or loaded-asset validation.
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_workflow_batch_at_registry_controlled(const char *provider_id,
-                                                                SMCAlefHandle request,
-                                                                SMCAlefHandle expected,
-                                                                SMCAlefHandle limits,
-                                                                SMCAlefHandle control);
+SmcHandle smc_execute_workflow_batch_at_registry_controlled(const char *provider_id,
+                                                            SmcHandle request, SmcHandle expected,
+                                                            SmcHandle limits, SmcHandle control);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_execute_workflow_batch_controlled(const char *provider_id, SMCAlefHandle request,
-                                                    SMCAlefHandle limits, SMCAlefHandle control);
+SmcHandle smc_execute_workflow_batch_controlled(const char *provider_id, SmcHandle request,
+                                                SmcHandle limits, SmcHandle control);
 
 /**
  * Rust derives Python owners from LibCST facts and uses the same shared merge
@@ -13700,14 +13701,14 @@ SMCAlefHandle smc_execute_workflow_batch_controlled(const char *provider_id, SMC
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_python_declarations(const char *requests, SMCAlefHandle limits);
+SmcHandle smc_merge_python_declarations(const char *requests, SmcHandle limits);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_python_declarations_controlled(const char *requests, SMCAlefHandle limits,
-                                                       SMCAlefHandle control);
+SmcHandle smc_merge_python_declarations_controlled(const char *requests, SmcHandle limits,
+                                                   SmcHandle control);
 
 /**
  * Experimental block-mapping profile. Native hosts provide syntax only;
@@ -13716,14 +13717,14 @@ SMCAlefHandle smc_merge_python_declarations_controlled(const char *requests, SMC
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_yaml_mapping(const char *requests, SMCAlefHandle limits);
+SmcHandle smc_merge_yaml_mapping(const char *requests, SmcHandle limits);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_yaml_mapping_controlled(const char *requests, SMCAlefHandle limits,
-                                                SMCAlefHandle control);
+SmcHandle smc_merge_yaml_mapping_controlled(const char *requests, SmcHandle limits,
+                                            SmcHandle control);
 
 /**
  * Directional YAML merge (template into destination) on yaml-merge's
@@ -13733,8 +13734,7 @@ SMCAlefHandle smc_merge_yaml_mapping_controlled(const char *requests, SMCAlefHan
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_merge_yaml_template(const char *template_, const char *destination,
-                                      SMCAlefHandle limits);
+SmcHandle smc_merge_yaml_template(const char *template_, const char *destination, SmcHandle limits);
 
 /**
  * Does not load or probe parsers. A declared profile may be unavailable in a
@@ -13759,13 +13759,13 @@ uintptr_t smc_native_merge_profiles_len(void);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_operation_profile_catalog(void);
+SmcHandle smc_operation_profile_catalog(void);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-char *smc_parse_sources(const char *requests, SMCAlefHandle limits);
+char *smc_parse_sources(const char *requests, SmcHandle limits);
 
 /**
  * Return the byte length of the C string most recently returned by `smc_parse_sources` on this
@@ -13774,14 +13774,13 @@ char *smc_parse_sources(const char *requests, SMCAlefHandle limits);
  * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
  * aligned with `smc_parse_sources`.
  */
-uintptr_t smc_parse_sources_len(const char *_requests, SMCAlefHandle _limits);
+uintptr_t smc_parse_sources_len(const char *_requests, SmcHandle _limits);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-char *smc_parse_sources_controlled(const char *requests, SMCAlefHandle limits,
-                                   SMCAlefHandle control);
+char *smc_parse_sources_controlled(const char *requests, SmcHandle limits, SmcHandle control);
 
 /**
  * Return the byte length of the C string most recently returned by `smc_parse_sources_controlled`
@@ -13790,8 +13789,8 @@ char *smc_parse_sources_controlled(const char *requests, SMCAlefHandle limits,
  * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
  * aligned with `smc_parse_sources_controlled`.
  */
-uintptr_t smc_parse_sources_controlled_len(const char *_requests, SMCAlefHandle _limits,
-                                           SMCAlefHandle _control);
+uintptr_t smc_parse_sources_controlled_len(const char *_requests, SmcHandle _limits,
+                                           SmcHandle _control);
 
 /**
  * Observe registered parser declarations without loading or probing providers.
@@ -13799,7 +13798,7 @@ uintptr_t smc_parse_sources_controlled_len(const char *_requests, SMCAlefHandle 
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_parser_registry_inventory(void);
+SmcHandle smc_parser_registry_inventory(void);
 
 /**
  * Probe source-free eligibility using the same snapshot/selection algorithm as
@@ -13809,14 +13808,14 @@ SMCAlefHandle smc_parser_registry_inventory(void);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_parser_selection_report(SMCAlefHandle request, SMCAlefHandle limits);
+SmcHandle smc_parser_selection_report(SmcHandle request, SmcHandle limits);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_parser_selection_report_controlled(SMCAlefHandle request, SMCAlefHandle limits,
-                                                     SMCAlefHandle control);
+SmcHandle smc_parser_selection_report_controlled(SmcHandle request, SmcHandle limits,
+                                                 SmcHandle control);
 
 /**
  * Read local template/destination directories and return a plan. No apply API
@@ -13825,14 +13824,14 @@ SMCAlefHandle smc_parser_selection_report_controlled(SMCAlefHandle request, SMCA
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_plan_template_directory(SMCAlefHandle options);
+SmcHandle smc_plan_template_directory(SmcHandle options);
 
 /**
  * Extract structure and import records from source with tree-sitter-language-pack.
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_process_source(const char *source, const char *language);
+SmcHandle smc_process_source(const char *source, const char *language);
 
 /**
  * Register a Rust-owned parser restricted to usable local or already-loaded
@@ -13841,7 +13840,7 @@ SMCAlefHandle smc_process_source(const char *source, const char *language);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_register_cached_language_pack_parser(const char *id, const char *language);
+SmcHandle smc_register_cached_language_pack_parser(const char *id, const char *language);
 
 /**
  * Opt into a Rust-owned language-pack parser in TreeHaver's shared registry.
@@ -13850,7 +13849,7 @@ SMCAlefHandle smc_register_cached_language_pack_parser(const char *id, const cha
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_register_language_pack_parser(const char *id, const char *language);
+SmcHandle smc_register_language_pack_parser(const char *id, const char *language);
 
 /**
  * Register the native Rust `syn` parser in the shared parser registry.
@@ -13858,7 +13857,7 @@ SMCAlefHandle smc_register_language_pack_parser(const char *id, const char *lang
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_register_rust_syn_parser(const char *id);
+SmcHandle smc_register_rust_syn_parser(const char *id);
 
 /**
  * Register the native TypeScript/TSX `oxc_parser` provider in the shared parser registry.
@@ -13866,7 +13865,7 @@ SMCAlefHandle smc_register_rust_syn_parser(const char *id);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_register_typescript_oxc_parser(const char *id);
+SmcHandle smc_register_typescript_oxc_parser(const char *id);
 
 /**
  * Historical package responsibilities and coordinates, not supported-runtime
@@ -13874,27 +13873,27 @@ SMCAlefHandle smc_register_typescript_oxc_parser(const char *id);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_report_structural_boundary(void);
+SmcHandle smc_report_structural_boundary(void);
 
 /**
  * Describe destination policy without resolving or mutating a destination.
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_report_structural_destination(SMCAlefHandle request);
+SmcHandle smc_report_structural_destination(SmcHandle request);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_report_structural_limit(SMCAlefHandle request);
+SmcHandle smc_report_structural_limit(SmcHandle request);
 
 /**
  * Describe match vocabulary without matching or selecting any source.
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_report_structural_match(SMCAlefHandle request);
+SmcHandle smc_report_structural_match(SmcHandle request);
 
 /**
  * Describe structural operation profiles in input order using ast-crispr's
@@ -13903,26 +13902,26 @@ SMCAlefHandle smc_report_structural_match(SMCAlefHandle request);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_report_structural_operations(const char *requests);
+SmcHandle smc_report_structural_operations(const char *requests);
 
 /**
  * Describe selection vocabulary without executing a structural selector.
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_report_structural_selection(SMCAlefHandle request);
+SmcHandle smc_report_structural_selection(SmcHandle request);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_report_template_options(SMCAlefHandle options);
+SmcHandle smc_report_template_options(SmcHandle options);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_report_template_profile(SMCAlefHandle request);
+SmcHandle smc_report_template_profile(SmcHandle request);
 
 /**
  * Remove a native or host parser for future operations. Existing snapshots
@@ -13937,7 +13936,7 @@ int32_t smc_unregister_parser_provider(const char *id);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-SMCAlefHandle smc_workflow_registry_inventory(void);
+SmcHandle smc_workflow_registry_inventory(void);
 
 /**
  * Source-free selection observations, not availability or preflight approval.
@@ -13947,7 +13946,7 @@ SMCAlefHandle smc_workflow_registry_inventory(void);
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-char *smc_workflow_selection_reports(const char *queries, SMCAlefHandle limits);
+char *smc_workflow_selection_reports(const char *queries, SmcHandle limits);
 
 /**
  * Return the byte length of the C string most recently returned by `smc_workflow_selection_reports`
@@ -13956,15 +13955,15 @@ char *smc_workflow_selection_reports(const char *queries, SMCAlefHandle limits);
  * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
  * aligned with `smc_workflow_selection_reports`.
  */
-uintptr_t smc_workflow_selection_reports_len(const char *_queries, SMCAlefHandle _limits);
+uintptr_t smc_workflow_selection_reports_len(const char *_queries, SmcHandle _limits);
 
 /**
  * Controlled source-free selection observations, not preflight approval.
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
  * be freed with the appropriate free function.
  */
-char *smc_workflow_selection_reports_controlled(const char *queries, SMCAlefHandle limits,
-                                                SMCAlefHandle control);
+char *smc_workflow_selection_reports_controlled(const char *queries, SmcHandle limits,
+                                                SmcHandle control);
 
 /**
  * Return the byte length of the C string most recently returned by
@@ -13974,8 +13973,8 @@ char *smc_workflow_selection_reports_controlled(const char *queries, SMCAlefHand
  * \note SAFETY: Pointer arguments are ignored and are present only to keep the companion ABI
  * aligned with `smc_workflow_selection_reports_controlled`.
  */
-uintptr_t smc_workflow_selection_reports_controlled_len(const char *_queries, SMCAlefHandle _limits,
-                                                        SMCAlefHandle _control);
+uintptr_t smc_workflow_selection_reports_controlled_len(const char *_queries, SmcHandle _limits,
+                                                        SmcHandle _control);
 
 /**
  * Register a C plugin implementing `ParserHostPlugin` via a vtable.
@@ -13989,12 +13988,16 @@ uintptr_t smc_workflow_selection_reports_controlled_len(const char *_queries, SM
  *
  * # Safety
  *
- * All function pointers in `vtable` must remain valid until the plugin is
+ * `vtable.struct_size` must be `sizeof` the struct the caller filled in. All
+ * function pointers in `vtable` must remain valid until the plugin is
  * unregistered. `user_data` must be safe to use from any thread that calls
  * into the plugin.
+ *
+ * The library takes ownership of `user_data` only when this returns 0. On any
+ * other return `free_user_data` is not called and the caller keeps ownership.
  */
 int32_t smc_register_parser_host_plugin(const char *name,
-                                        const struct SMCSmcParserHostPluginVTable *vtable,
+                                        const struct SmcParserHostPluginVTable *vtable,
                                         const void *user_data, char **out_error);
 
 /**

@@ -10,6 +10,8 @@
 
 ### Changed
 
+- Generate the bindings with alef 1.1.0 (was 1.0.3). **C and Go callers must rebuild against the new header:** the C types lose their doubled prefix (`SMCSmcParserHostPluginVTable` is now `SmcParserHostPluginVTable`, `SMCAlefHandle` is now `SmcHandle`), and each callback table starts with a `struct_size` field that the caller sets to the table's size. The Ruby and Python APIs are unchanged. The Node binding's async functions can take an `AbortSignal`.
+
 ### Deprecated
 
 ### Removed
