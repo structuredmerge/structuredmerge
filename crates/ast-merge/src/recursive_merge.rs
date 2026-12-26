@@ -323,6 +323,33 @@ impl<'a> Walk<'a> {
         self.outcome.pieces.push(MergePiece { revision, range });
     }
 
+    /// A child that began a line in its own revision begins one in the
+    /// output: the line end before it comes along when the output lacks one.
+    fn begin_line(&mut self, revision: SourceRevision, start: usize) {
+        if self.length > 0
+            && start > 0
+            && self.sources.of(revision).as_bytes()[start - 1] == b'\n'
+            && !self.emitted_since(self.length - 1).ends_with('\n')
+        {
+            self.emit(revision, start - 1..start);
+        }
+    }
+
+    /// The text emitted after the output was `length` bytes long.
+    fn emitted_since(&self, length: usize) -> String {
+        let mut wanted = self.length - length;
+        let mut parts = Vec::new();
+        for piece in self.outcome.pieces.iter().rev() {
+            if wanted == 0 {
+                break;
+            }
+            let taken = wanted.min(piece.range.len());
+            parts.push(&self.sources.of(piece.revision)[piece.range.end - taken..piece.range.end]);
+            wanted -= taken;
+        }
+        parts.into_iter().rev().collect()
+    }
+
     fn decide(&mut self, path: &str, level: &str, child: &str, rule: &'static str) {
         self.outcome.decisions.push(MergeDecision {
             path: path.to_string(),
@@ -495,7 +522,31 @@ impl<'a> Walk<'a> {
                             &ours_group.items,
                             &theirs_group.items,
                         );
-                        if let Some((pieces, last, length, conflicts, decisions)) = line
+                        // Nor is a line mixed from two sides without a base:
+                        // it is the preferred side's line, whole.
+                        if let Some((pieces, last, length, _, decisions)) = line.clone()
+                            && two_way
+                        {
+                            let (side, kept) = if matches!(
+                                self.mode,
+                                MergeMode::TwoWay { prefer_template: true, .. }
+                            ) {
+                                (Theirs, theirs)
+                            } else {
+                                (Ours, ours)
+                            };
+                            if self.emitted_since(length) != self.text(side, kept) {
+                                self.outcome.pieces.truncate(pieces);
+                                if let (Some(held), Some(last)) =
+                                    (self.outcome.pieces.last_mut(), last)
+                                {
+                                    *held = last;
+                                }
+                                self.length = length;
+                                self.outcome.decisions.truncate(decisions);
+                                self.prefer(path, level, ours, theirs);
+                            }
+                        } else if let Some((pieces, last, length, conflicts, decisions)) = line
                             && self.outcome.conflicts.len() > conflicts
                         {
                             self.outcome.pieces.truncate(pieces);
@@ -620,7 +671,10 @@ impl<'a> Walk<'a> {
         ours: &[Item<'a>],
         theirs: &[Item<'a>],
     ) {
-        if self.mode != MergeMode::ThreeWay || base.is_empty() {
+        if self.mode != MergeMode::ThreeWay {
+            return self.two_way(path, level, ours, theirs);
+        }
+        if base.is_empty() {
             return self.without_base(path, level, order, ours, theirs);
         }
         // A keyed child both sides added is one child, wherever each side put
@@ -852,8 +906,131 @@ impl<'a> Walk<'a> {
         self.conflict(path, level, MergeConflictKind::InsertInsert, &stand_in, sides);
     }
 
-    /// Children with no base between them: both sides added them, or the
-    /// merge is two-way.
+    /// Merge one child group of a two-way merge. `ours` is the destination
+    /// and `theirs` the template.
+    ///
+    /// The destination's order is kept. A keyed child is paired with the
+    /// child of the same identity wherever the other side has it. Between
+    /// two children both sides hold, unkeyed children that differ are the
+    /// same children changed when there are as many on each side, and are
+    /// otherwise the preferred side's alone. A template-only child follows
+    /// the paired template sibling before it, once the destination has
+    /// reached that sibling and every paired sibling before it.
+    fn two_way(&mut self, path: &str, level: &str, ours: &[Item<'a>], theirs: &[Item<'a>]) {
+        let MergeMode::TwoWay { prefer_template, add_template_only } = self.mode else {
+            return;
+        };
+        let mut pair = matched(ours, theirs);
+        let mut paired = vec![false; theirs.len()];
+        for at in pair.iter().flatten() {
+            paired[*at] = true;
+        }
+        // Whole runs replaced by the preference, on either side.
+        let mut dropped_ours = vec![false; ours.len()];
+        let mut dropped_theirs = vec![false; theirs.len()];
+        let mut replaces = vec![false; theirs.len()];
+        let (mut ours_at, mut theirs_at) = (0, 0);
+        let anchors = pair.clone();
+        loop {
+            let stable = (ours_at..ours.len())
+                .find_map(|index| Some((index, anchors[index].filter(|at| *at >= theirs_at)?)));
+            let (ours_to, theirs_to) = stable.unwrap_or((ours.len(), theirs.len()));
+            let unkeyed = |items: &[Item<'a>], range: Range<usize>| {
+                range.filter(|index| items[*index].id.is_none()).collect::<Vec<_>>()
+            };
+            let ours_run = unkeyed(ours, ours_at..ours_to);
+            let theirs_run = unkeyed(theirs, theirs_at..theirs_to);
+            if ours_run.len() == theirs_run.len() {
+                for (index, at) in ours_run.into_iter().zip(theirs_run) {
+                    pair[index] = Some(at);
+                    paired[at] = true;
+                }
+            } else if !ours_run.is_empty() && !theirs_run.is_empty() {
+                if prefer_template {
+                    ours_run.into_iter().for_each(|index| dropped_ours[index] = true);
+                    theirs_run.into_iter().for_each(|at| replaces[at] = true);
+                } else {
+                    theirs_run.into_iter().for_each(|at| dropped_theirs[at] = true);
+                }
+            }
+            let Some((ours_to, theirs_to)) = stable else { break };
+            (ours_at, theirs_at) = (ours_to + 1, theirs_to + 1);
+        }
+        // A keyed child that moved is still the same child.
+        for (index, item) in ours.iter().enumerate() {
+            if pair[index].is_some() || item.id.is_none() {
+                continue;
+            }
+            let found = theirs.iter().position(|other| other.id == item.id);
+            if let Some(at) = found.filter(|at| !paired[*at]) {
+                pair[index] = Some(at);
+                paired[at] = true;
+            }
+        }
+
+        // Template-only children, grouped under the paired sibling before
+        // them; `None` holds those before the first.
+        let mut groups: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
+        let mut anchor = None;
+        for at in 0..theirs.len() {
+            if paired[at] {
+                anchor = Some(at);
+            } else if !dropped_theirs[at] {
+                match groups.last_mut() {
+                    Some((under, group)) if *under == anchor => group.push(at),
+                    _ => groups.push((anchor, vec![at])),
+                }
+            }
+        }
+        let mut consumed = vec![false; theirs.len()];
+        let mut waiting = 0;
+        let mut next_group = 0;
+        let add = |walk: &mut Self, at: usize| {
+            let item = &theirs[at];
+            if !replaces[at] && !add_template_only {
+                return;
+            }
+            walk.begin_line(SourceRevision::Theirs, item.node.range.start);
+            if replaces[at] {
+                let path = Self::child_path(path, item);
+                walk.decide(&path, level, item.text, "preference_template");
+                walk.emit(SourceRevision::Theirs, item.node.range.clone());
+            } else {
+                walk.child(path, level, None, None, Some(item));
+            }
+        };
+        if let Some((None, group)) = groups.first() {
+            group.iter().for_each(|at| add(self, *at));
+            next_group = 1;
+        }
+        for (index, item) in ours.iter().enumerate() {
+            if dropped_ours[index] {
+                continue;
+            }
+            self.begin_line(SourceRevision::Ours, item.node.range.start);
+            let Some(at) = pair[index] else {
+                self.child(path, level, None, Some(item), None);
+                continue;
+            };
+            self.child(path, level, None, Some(item), Some(&theirs[at]));
+            consumed[at] = true;
+            // The first paired template child the destination has not reached.
+            while waiting < theirs.len() && (!paired[waiting] || consumed[waiting]) {
+                waiting += 1;
+            }
+            while let Some((Some(under), group)) = groups.get(next_group)
+                && *under < waiting
+            {
+                group.iter().for_each(|at| add(self, *at));
+                next_group += 1;
+            }
+        }
+        for (_, group) in &groups[next_group.min(groups.len())..] {
+            group.iter().for_each(|at| add(self, *at));
+        }
+    }
+
+    /// Children with no base between them: both sides added them.
     fn without_base(
         &mut self,
         path: &str,
@@ -871,29 +1048,10 @@ impl<'a> Walk<'a> {
             let (ours_to, theirs_to) = stable.unwrap_or((ours.len(), theirs.len()));
             let (ours_run, theirs_run) = (&ours[ours_at..ours_to], &theirs[theirs_at..theirs_to]);
             let keyed = ours_run.iter().chain(theirs_run).all(|item| item.id.is_some());
-            let pairs = ours_run.len() == theirs_run.len();
-            if ours_run.is_empty() || theirs_run.is_empty() {
-                for item in ours_run {
-                    self.child(path, level, None, Some(item), None);
-                }
-                for item in theirs_run {
-                    self.child(path, level, None, None, Some(item));
-                }
-            } else if self.mode != MergeMode::ThreeWay {
-                if pairs {
-                    for (ours_item, theirs_item) in ours_run.iter().zip(theirs_run) {
-                        self.child(path, level, None, Some(ours_item), Some(theirs_item));
-                    }
-                } else if matches!(self.mode, MergeMode::TwoWay { prefer_template: true, .. }) {
-                    for item in theirs_run {
-                        self.emit(SourceRevision::Theirs, item.node.range.clone());
-                    }
-                } else {
-                    for item in ours_run {
-                        self.emit(Ours, item.node.range.clone());
-                    }
-                }
-            } else if keyed && order == ChildOrder::Unordered {
+            if ours_run.is_empty()
+                || theirs_run.is_empty()
+                || (keyed && order == ChildOrder::Unordered)
+            {
                 for item in ours_run {
                     self.child(path, level, None, Some(item), None);
                 }

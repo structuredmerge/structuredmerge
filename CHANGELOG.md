@@ -12,6 +12,12 @@
 
 ### Changed
 
+- **The recursive walk's two-way mode places and pairs children by rule** (`ast_merge::recursive_merge`, `MergeMode::TwoWay`). No kernel operation uses two-way mode yet; Go `merge2` still runs the owner planner.
+  - A template-only child follows the paired template sibling before it, once the destination has reached that sibling and every paired sibling before it. It used to be dropped whenever the destination also had children of its own in the same stretch.
+  - A keyed child the destination moved is paired with the template's by identity; the destination's order is kept.
+  - A line is never mixed from two sides: it is the preferred side's line, whole.
+  - A child that began a line in its own revision begins one in the output, so a file without a final newline no longer glues two declarations together.
+
 - **Go three-way merge no longer fails when the parser rejects an input** (`kernel.go.owners.v1` `merge3`, `go_merge::merge_go_three_way`, every binding). The three files are merged as text instead, as Git would, and the result says so:
   - one non-blocking `parse_error` warning per rejected input (`parse.rejected_merged_as_text`), and `verification.floor: input_has_no_structure`;
   - a clean result has `render_report.strategy: text-source-plan`, `verification.output_reparsed: false`, no `structural_equivalence` and no `output_parse`. **A caller that needs a parsed output must check `output_reparsed`**; `ok` alone no longer implies it for Go `merge3`;
