@@ -54,7 +54,7 @@ const request = (operation, policy, sources) => {
 };
 
 const families = new Set(core.operationProfileCatalog().profiles.map((profile) => profile.family));
-for (const family of ["json", "yaml", "typescript", "rust", "go", "bash", "python", "toml", "rbs", "markdown"]) {
+for (const family of ["json", "yaml", "typescript", "rust", "go", "bash", "python", "toml", "rbs", "markdown", "ruby"]) {
   assert.ok(families.has(family), `operation catalog lists ${family}`);
 }
 

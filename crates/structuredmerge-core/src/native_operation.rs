@@ -465,6 +465,9 @@ pub(crate) fn execute_native_operation_with_service(
         Some(crate::profiles::MARKDOWN_SECTIONS) => {
             ("markdown", "kernel.markdown", |_| Err("Markdown has no owner analysis".into()))
         }
+        Some(crate::profiles::RUBY_STATEMENTS) => {
+            ("ruby", "kernel.ruby", |_| Err("Ruby has no owner analysis".into()))
+        }
         Some(crate::profiles::RBS_DECLARATIONS) => {
             ("rbs", "kernel.rbs", |_| Err("RBS has no owner analysis".into()))
         }
@@ -540,7 +543,14 @@ pub(crate) fn execute_native_operation_with_service(
                 policy.render_policy == "source-preserving"
                     && (!matches!(
                         family,
-                        "bash" | "go" | "markdown" | "rbs" | "rust" | "toml" | "typescript"
+                        "bash"
+                            | "go"
+                            | "markdown"
+                            | "rbs"
+                            | "ruby"
+                            | "rust"
+                            | "toml"
+                            | "typescript"
                     ) || (policy.labels.is_none() && policy.conflict_marker_size.is_none()))
                     && policy.extra.is_empty()
                     && policy.fallback_policy.as_deref().is_none_or(|policy| policy == "none")
@@ -824,6 +834,7 @@ pub(crate) fn execute_native_operation_with_service(
         "markdown" => Some(markdown_merge::recursive::merge),
         "python" => Some(python_merge::recursive::merge),
         "rbs" => Some(rbs_merge::recursive::merge),
+        "ruby" => Some(ruby_merge::recursive::merge),
         "rust" => Some(rust_merge::recursive::merge),
         "toml" => Some(toml_merge::recursive::merge),
         "typescript" => Some(typescript_merge::recursive::merge),

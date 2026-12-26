@@ -15,6 +15,7 @@ serde_json = "1"
 tree-haver = { version = "0.6.0", path = "../tree-haver" }
 
 [dev-dependencies]
+prism-merge = { version = "0.6.0", path = "../prism-merge" }
 serde_json = "1"
 
 [lints]

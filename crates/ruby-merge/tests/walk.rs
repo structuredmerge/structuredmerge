@@ -1,0 +1,185 @@
+//! The Ruby profile over both parsers' trees: every case holds for Prism
+//! and for tree-sitter.
+
+use std::sync::Arc;
+
+use ast_merge::ThreeWayMergeOutcome;
+use ast_merge::merge_profile::{build_merge_tree, merge_text, merge_text_two_way};
+use ast_merge::recursive_merge::MergeNode;
+use ruby_merge::profile::RUBY_PROFILE;
+use tree_haver::{
+    ParserRequest,
+    service::*,
+    source::{SourceEncoding, SourceRole, source_input},
+};
+
+fn tree_sitter(source: &str) -> Result<MergeNode, String> {
+    let parsed = tree_haver::parse_normalized_with_language_pack(&ParserRequest {
+        source: source.to_string(),
+        language: "ruby".to_string(),
+        dialect: None,
+    });
+    if !parsed.ok {
+        return Err(parsed.diagnostics.join("; "));
+    }
+    build_merge_tree(source, &parsed.nodes, &parsed.root_id, &RUBY_PROFILE)
+}
+
+fn prism(source: &str) -> Result<MergeNode, String> {
+    let registry = ParserRegistry::default();
+    registry.register(Arc::new(prism_merge::PrismProvider::new())).unwrap();
+    let request = ParseRequest {
+        schema: PARSE_REQUEST_SCHEMA.into(),
+        request_id: "walk".into(),
+        source: source_input(
+            "walk".into(),
+            SourceRole::Source,
+            SourceEncoding::Utf8,
+            source.as_bytes().to_vec(),
+        )
+        .unwrap(),
+        language: "ruby".into(),
+        dialect: None,
+        selection: ParserSelection {
+            backend_id: Some("prism".into()),
+            preference: vec![],
+            required_capabilities: vec![],
+        },
+        options: ParseOptions {
+            comments: false,
+            tokens: false,
+            diagnostics: true,
+            native_extensions: false,
+        },
+        metadata: Default::default(),
+        extra: Default::default(),
+    };
+    let context = ExecutionContext {
+        cancelled: Default::default(),
+        deadline: None,
+        max_batch_items: 1,
+        max_input_bytes: u64::MAX,
+        max_nodes: usize::MAX,
+        max_diagnostics: usize::MAX,
+    };
+    let results = TreeHaverParseService::default()
+        .parse_batch(vec![request], &registry.snapshot().unwrap(), &context)
+        .map_err(|error| format!("{error:?}"))?;
+    let nodes = results[0].normalized_nodes()?;
+    build_merge_tree(source, &nodes, "prism:0", &RUBY_PROFILE)
+}
+
+type Parser = fn(&str) -> Result<MergeNode, String>;
+const PARSERS: [(&str, Parser); 2] = [("prism", prism), ("tree-sitter", tree_sitter)];
+
+#[test]
+fn the_walk_merges_ruby_classes_methods_and_calls() {
+    for (texts, expected) in [
+        // Each side adds a method below the last one of a class.
+        (
+            [
+                "class A\n  def a\n    1\n  end\nend\n",
+                "class A\n  def a\n    1\n  end\n\n  def b\n    2\n  end\nend\n",
+                "class A\n  def a\n    1\n  end\n\n  def c\n    3\n  end\nend\n",
+            ],
+            "class A\n  def a\n    1\n  end\n\n  def b\n    2\n  end\n\n  def c\n    3\n  end\nend\n",
+        ),
+        // A class in a module is descended into: one side changes a method,
+        // the other adds one with its comment and changes a constant.
+        (
+            [
+                "module M\n  V = 1\n\n  class A\n    def a\n      1\n    end\n  end\nend\n",
+                "module M\n  V = 1\n\n  class A\n    def a\n      11\n    end\n  end\nend\n",
+                "module M\n  V = 2\n\n  class A\n    def a\n      1\n    end\n\n    # b\n    def b = 2\n  end\nend\n",
+            ],
+            "module M\n  V = 2\n\n  class A\n    def a\n      11\n    end\n\n    # b\n    def b = 2\n  end\nend\n",
+        ),
+        // A singleton method and an instance method of one name are two.
+        (
+            [
+                "class A\n  def a = 1\n  def self.a = 1\nend\n",
+                "class A\n  def a = 2\n  def self.a = 1\nend\n",
+                "class A\n  def a = 1\n  def self.a = 3\nend\n",
+            ],
+            "class A\n  def a = 2\n  def self.a = 3\nend\n",
+        ),
+        // A call is known by its method and first argument: one side
+        // changes a gem's version, the other the gem below it.
+        (
+            [
+                "# frozen_string_literal: true\n\nsource \"https://rubygems.org\"\n\ngem \"rake\", \"~> 12\"\ngem \"rspec\", \"~> 3.0\"\n",
+                "# frozen_string_literal: true\n\nsource \"https://rubygems.org\"\n\ngem \"rake\", \"~> 13\"\ngem \"rspec\", \"~> 3.0\"\n",
+                "# frozen_string_literal: true\n\nsource \"https://rubygems.org\"\n\ngem \"rake\", \"~> 12\"\ngem \"rspec\", \"~> 3.13\"\n",
+            ],
+            "# frozen_string_literal: true\n\nsource \"https://rubygems.org\"\n\ngem \"rake\", \"~> 13\"\ngem \"rspec\", \"~> 3.13\"\n",
+        ),
+        // A block is descended into, and a call that assigns is known by
+        // its receiver.
+        (
+            [
+                "Gem::Specification.new do |spec|\n  spec.name = \"a\"\n  spec.version = \"1\"\nend\n",
+                "Gem::Specification.new do |spec|\n  spec.name = \"a\"\n  spec.version = \"2\"\nend\n",
+                "Gem::Specification.new do |spec|\n  spec.name = \"b\"\n  spec.version = \"1\"\n  spec.license = \"MIT\"\nend\n",
+            ],
+            "Gem::Specification.new do |spec|\n  spec.name = \"b\"\n  spec.version = \"2\"\n  spec.license = \"MIT\"\nend\n",
+        ),
+        // One side removes a method with its comment; the other edits the
+        // method after it.
+        (
+            [
+                "class A\n  # old\n  def old\n    0\n  end\n\n  def keep\n    1\n  end\nend\n",
+                "class A\n  def keep\n    1\n  end\nend\n",
+                "class A\n  # old\n  def old\n    0\n  end\n\n  def keep\n    2\n  end\nend\n",
+            ],
+            "class A\n  def keep\n    2\n  end\nend\n",
+        ),
+    ] {
+        for (parser, tree) in PARSERS {
+            let merged = merge_text(&tree, texts[0], texts[1], texts[2]);
+            assert_eq!(
+                merged.outcome,
+                ThreeWayMergeOutcome::Clean,
+                "{parser} {texts:?} {:?} {:?}",
+                merged.conflicts,
+                merged.diagnostics
+            );
+            assert_eq!(
+                merged.output.as_deref(),
+                Some(expected),
+                "{parser} {:?}",
+                merged.diagnostics
+            );
+        }
+    }
+}
+
+#[test]
+fn a_ruby_conflict_is_the_method_both_sides_changed() {
+    for (parser, tree) in PARSERS {
+        let merged = merge_text(
+            &tree,
+            "class A\n  def a\n    1\n  end\n\n  def b\n    1\n  end\nend\n",
+            "class A\n  def a\n    2\n  end\n\n  def b\n    1\n  end\n\n  def c = 1\nend\n",
+            "class A\n  def a\n    3\n  end\n\n  def b\n    5\n  end\nend\n",
+        );
+        assert_eq!(merged.outcome, ThreeWayMergeOutcome::Conflict, "{parser}");
+        assert_eq!(merged.conflicts.len(), 1, "{parser} {:?}", merged.conflicts);
+        assert_eq!(merged.conflicts[0].path, "/class:A/def:a", "{parser}");
+    }
+}
+
+#[test]
+fn a_ruby_template_adds_what_the_destination_lacks() {
+    for (parser, tree) in PARSERS {
+        assert_eq!(
+            merge_text_two_way(
+                &tree,
+                "class A\n  def a\n    1\n  end\n\n  def b\n    2\n  end\nend\n",
+                "class A\n  def a\n    9\n  end\nend\n",
+            )
+            .as_deref(),
+            Ok("class A\n  def a\n    9\n  end\n\n  def b\n    2\n  end\nend\n"),
+            "{parser}"
+        );
+    }
+}
