@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A member a two-way merge adds from the template brings the blank line that followed it there, when the current member that now follows it has none above it. The template wrote that line to keep the addition apart from what follows, so it is the addition's. It was lost when the current file's first member had a comment above it (`gem "a"`, a blank line, `gem "b"` merged into `# mine` / `gem "b"` gave `gem "a"` directly above `# mine`), and when the member that follows is one only the current file has. A current member that has its own blank line keeps it, and none is added.
+
 ### Added
 
 - **A merge writes a separator where it has none to copy.** A member that gains a sibling gains the separator its group's profile declares (`,` in JSON objects and arrays, TOML arrays and inline tables), as a node added to a tree would. `{"x":{"add":2}}` merged into `{"x":{"keep":1}}` is now `{"x":{"add":2,"keep":1}}`, and both sides adding the first member of `{}` merge. A separator is still copied when the group, or the file, has one, so its spacing is the file's.
