@@ -96,8 +96,8 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             "kernel.git.json",
             "json",
             vec!["json", "jsonc", "json5"],
-            "JSON-family three-way merges with Git review framing",
-            "merge3 only; conflict review output is not a partially resolved merge",
+            "JSON-family three-way merges by the recursive walk, with the caller's conflict marker width and labels",
+            "merge3 only; a conflict review merges everything outside its conflict blocks and is not a resolved merge",
         ),
         (
             GO_OWNERS,
@@ -112,8 +112,8 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             "kernel.json",
             "json",
             vec!["json", "jsonc", "json5"],
-            "nested object members; arrays and scalar values as whole owners",
-            "duplicate identities and unsupported syntax fail closed; exact source/layout constraints remain operation-specific",
+            "merges by the recursive walk: object members by name and array elements by text, at every depth, on one line or many; analyze and diff2 over nested object members with arrays and scalars whole",
+            "analyze and diff2 fail closed on duplicate identities; a merge copies input bytes only, so a comma neither side has cannot be added; comma-first layout is merged as text",
         ),
         (PYTHON_DECLARATIONS, "kernel.python", "python", vec![], "", ""),
         (

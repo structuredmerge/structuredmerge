@@ -18,8 +18,6 @@ needs to decide whether to trust the result.
 - `conflict_review::review_conflicts` reads a file that already contains Git
   conflict markers and reports each region's byte ranges. It frames markers
   only; it does not parse the language or resolve anything.
-- `typed::merge3` is the typed-kernel lane: it works on already-parsed inputs
-  and re-parses its own output before reporting success.
 
 Semantic `merge3` currently covers JSON, JSONC and JSON5. Any other language
 returns `ok: false` with an `UnsupportedFeature` diagnostic, so a driver can

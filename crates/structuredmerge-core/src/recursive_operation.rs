@@ -22,7 +22,7 @@ use ast_merge::{
     directional_render::{DirectionalByteSegment, verify_directional_segments},
     recursive_merge::{
         FlooredMerge, MergeConflictKind, MergeMode, MergeSources, RecursiveMergeOutcome,
-        ScopedConflict, merge_with_floor,
+        ReviewMarkers, ScopedConflict, merge_with_floor,
     },
     typed_merge::NativeMergeError,
 };
@@ -38,6 +38,19 @@ pub(crate) type FamilyWalk = fn(
     MergeMode,
     &dyn Fn(&str) -> Option<ParsedResult>,
 ) -> Result<FlooredMerge, String>;
+
+/// Why a profile refuses a parse: a diagnostic code and message.
+pub(crate) type Refusal<'a> = dyn Fn(&ParsedResult) -> Option<(&'static str, &'static str)> + 'a;
+
+/// What a profile asks of the walk beyond its family's tree.
+#[derive(Default)]
+pub(crate) struct WalkPolicy<'a> {
+    /// A parse the profile refuses though its parser accepted it: the code
+    /// and message of the parse error. A refused input stops the merge.
+    pub refuse: Option<&'a Refusal<'a>>,
+    /// The caller's conflict markers. The walk's own when `None`.
+    pub markers: Option<ReviewMarkers>,
+}
 
 const ROLES: [SourceRole; 3] = [SourceRole::Base, SourceRole::Ours, SourceRole::Theirs];
 const DIRECTIONAL: [SourceRole; 2] = [SourceRole::Incoming, SourceRole::Current];
@@ -60,8 +73,10 @@ pub(crate) fn execute(
     service: &dyn ParseService,
     provider: &str,
     walk: FamilyWalk,
+    policy: &WalkPolicy<'_>,
 ) -> Result<OperationResult, CoreError> {
     let none = ConflictEvidence::default();
+    let markers = policy.markers.clone().unwrap_or_default();
     let input = request.request();
     let two_way = input.operation.kind() == OperationKind::Merge2;
     let roles: &[SourceRole] = if two_way { &DIRECTIONAL } else { &ROLES };
@@ -93,6 +108,31 @@ pub(crate) fn execute(
         return finalize(result, request, &none, context);
     }
     retain_parses(&mut result, &parsed);
+    if let Some(refuse) = policy.refuse {
+        for item in &parsed {
+            let Some((code, message)) =
+                Some(item).filter(|item| item.document.output().ok).and_then(refuse)
+            else {
+                continue;
+            };
+            diagnostic(
+                &mut result,
+                PortableCategory::ParseError,
+                code,
+                message,
+                DiagnosticLayer::Parser,
+                vec![DiagnosticSourceRef {
+                    source_id: item.source.descriptor().source_id.clone(),
+                    role: item.source.descriptor().role,
+                    span: None,
+                    extra: Metadata::new(),
+                }],
+            );
+        }
+        if !result.diagnostics.is_empty() {
+            return finalize(result, request, &none, context);
+        }
+    }
     let texts = parsed
         .iter()
         .map(|item| std::str::from_utf8(item.source.bytes()))
@@ -145,7 +185,8 @@ pub(crate) fn execute(
         result.verification.extra.insert("merge_decisions".into(), decisions(&merged.outcome));
         result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
         if !merged.outcome.is_clean() {
-            let evidence = conflicts(&mut result, request, provider, &merged.outcome, &sources)?;
+            let evidence =
+                conflicts(&mut result, request, provider, &merged.outcome, &sources, &markers)?;
             return finalize(result, request, &evidence, context);
         }
         let segments = merged.outcome.source_segments(&sources);
@@ -222,7 +263,8 @@ pub(crate) fn execute(
     result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
 
     if !merged.outcome.is_clean() && !two_way {
-        let evidence = conflicts(&mut result, request, provider, &merged.outcome, &sources)?;
+        let evidence =
+            conflicts(&mut result, request, provider, &merged.outcome, &sources, &markers)?;
         return finalize(result, request, &evidence, context);
     }
 
@@ -449,13 +491,14 @@ fn conflicts(
     provider: &str,
     outcome: &RecursiveMergeOutcome,
     sources: &MergeSources<'_>,
+    markers: &ReviewMarkers,
 ) -> Result<ConflictEvidence, CoreError> {
     let invalid = |error: tree_haver::source::SourceError| CoreError {
         code: "operation.invalid_evidence".into(),
         message: error.to_string(),
     };
     let input = request.request();
-    let (review, blocks) = outcome.render_review(sources);
+    let (review, blocks) = outcome.render_review_with(sources, markers);
     let mut evidence = ConflictEvidence::default();
     let mut shown = Vec::new();
     for (index, (conflict, block)) in outcome.conflicts.iter().zip(&blocks).enumerate() {

@@ -8,7 +8,6 @@ use tree_haver::{AnalysisHandle, ParserAdapter, ParserRequest};
 
 pub mod profile;
 pub mod recursive;
-pub mod render_evidence;
 mod source_preserving;
 pub mod typed;
 pub mod typed_analysis;

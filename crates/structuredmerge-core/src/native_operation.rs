@@ -816,7 +816,15 @@ pub(crate) fn execute_native_operation_with_service(
     };
     if let Some(walk) = walk {
         return crate::recursive_operation::execute(
-            result, request, parses, snapshot, context, service, provider, walk,
+            result,
+            request,
+            parses,
+            snapshot,
+            context,
+            service,
+            provider,
+            walk,
+            &crate::recursive_operation::WalkPolicy::default(),
         );
     }
     let executed = merge_native_sources_with_evidence(

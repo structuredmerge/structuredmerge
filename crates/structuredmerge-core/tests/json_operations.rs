@@ -54,8 +54,19 @@ fn run(request: OperationRequest) -> (OperationResult, ValidatedOperationRequest
         &context,
     )
     .unwrap();
-    result.validate_against(&validated).unwrap();
+    result.validate_with_conflict_evidence(&validated, &evidence(&result)).unwrap();
     (result, validated)
+}
+
+/// The decisions a conflict result's executor vouches for. Only the executor
+/// can supply them: a result does not authorize its own conflicts.
+fn evidence(result: &OperationResult) -> portable_conflict::ConflictEvidence {
+    portable_conflict::ConflictEvidence {
+        decisions: (0..result.conflicts.len())
+            .map(|index| format!("decision.conflict.{index}"))
+            .collect(),
+        ..Default::default()
+    }
 }
 
 fn git_request(dialect: &str, texts: &[&str]) -> OperationRequest {
@@ -85,8 +96,11 @@ fn common_git_profile_has_verified_clean_output_for_all_json_dialects() {
 }
 
 #[test]
-fn common_git_conflict_evidence_rejects_tampering_and_retains_unknown_fields() {
-    let mut input = git_request("json", &["{\n\"x\":0\n}\n", "{\n\"x\":1\n}\n", "{\n\"x\":2\n}\n"]);
+fn common_git_conflict_review_uses_the_callers_markers_and_rejects_tampering() {
+    let mut input = git_request(
+        "json",
+        &["{\n\"x\":0,\n\"y\":0\n}\n", "{\n\"x\":1,\n\"y\":0\n}\n", "{\n\"x\":2,\n\"y\":5\n}\n"],
+    );
     let OperationPolicy::Merge3(policy) = &mut input.operation else { panic!() };
     policy.conflict_marker_size = Some(9);
     policy.labels = Some([("ours".into(), "local-é".into())].into());
@@ -94,62 +108,71 @@ fn common_git_conflict_evidence_rejects_tampering_and_retains_unknown_fields() {
     assert!(!result.ok);
     assert!(result.output.is_none());
     assert_eq!(result.conflicts.len(), 1);
-    assert!(result.conflicted_output.as_ref().unwrap().contains("<<<<<<<<< local-é"));
+    // The conflict is the member both sides changed, with its line; the
+    // member only theirs changed is merged.
+    assert_eq!(
+        result.conflicted_output.as_deref(),
+        Some(concat!(
+            "{\n<<<<<<<<< local-é\n\"x\":1,\n||||||||| base\n\"x\":0,\n=========\n\"x\":2,\n",
+            ">>>>>>>>> theirs\n\"y\":5\n}\n"
+        ))
+    );
     assert_eq!(result.verification.output_reparsed, None);
-    assert_eq!(result.render_report["outside_conflicts"], "ours-not-partially-merged");
-    for mutation in ["bytes", "source", "provenance", "classification", "reparse", "omission"] {
+    assert_eq!(result.render_report["outside_conflicts"], "merged");
+    for mutation in ["bytes", "markers", "reparse", "omission", "conflicts"] {
         let mut changed = serde_json::to_value(&result).unwrap();
         match mutation {
             "bytes" => changed["conflicted_output"] = json!("wrong"),
-            "source" => {
-                changed["render_report"]["evidence"]["sources"][0]["sha256"] = json!("0".repeat(64))
-            }
-            "provenance" => {
-                changed["render_report"]["evidence"]["rendered"]["line_records"][0]["original_line"] =
-                    json!(999)
-            }
-            "classification" => {
-                changed["conflicts"][0]["classification"]["native_conflict"]["category"] =
-                    json!("fabricated")
+            "markers" => {
+                let review = result.conflicted_output.as_ref().unwrap().replace("local-é", "ours");
+                changed["conflicted_output"] = json!(review)
             }
             "reparse" => changed["verification"]["output_reparsed"] = json!(true),
-            _ => {
-                changed["render_report"] = json!({});
+            "omission" => {
                 changed.as_object_mut().unwrap().remove("conflicted_output");
+            }
+            _ => {
+                changed["conflicts"] = json!([]);
+                changed["diagnostics"] = json!([]);
             }
         }
         let changed: OperationResult = serde_json::from_value(changed).unwrap();
-        assert!(changed.validate_against(&validated).is_err(), "{mutation}");
+        assert!(
+            changed.validate_with_conflict_evidence(&validated, &evidence(&result)).is_err(),
+            "{mutation}"
+        );
     }
     let mut compatible = result.clone();
     compatible.render_report.insert("future_passive_fact".into(), json!({"a":1}));
-    compatible.validate_against(&validated).unwrap();
+    compatible.validate_with_conflict_evidence(&validated, &evidence(&result)).unwrap();
+    // A result does not authorize its own conflicts.
+    assert!(result.validate_against(&validated).is_err());
 }
 
 #[test]
-fn common_git_unrenderable_conflicts_remain_unresolved_without_output() {
-    let texts = ["{\"x\":0,\"y\":0}", "{\"x\":1,\"y\":1}", "{\"x\":2,\"y\":2}"];
-    let (result, _) = run(git_request("json", &texts));
-    assert!(!result.ok);
-    assert!(!result.conflicts.is_empty());
-    assert!(result.output.is_none() && result.conflicted_output.is_none());
-    assert_eq!(result.render_report["strategy"], "git-unrendered-conflict");
-    assert!(result.render_report["render_error"].is_string());
-}
-
-#[test]
-fn common_git_deleted_owner_has_explicit_review_placement_not_merged_output() {
-    let (result, _) = run(git_request("json", &["{\"x\":0}", "{}", "{\"x\":2}"]));
-    assert!(!result.ok);
-    assert_eq!(result.conflicts.len(), 1);
-    assert!(result.output.is_none());
-    assert_eq!(
-        result.conflicted_output.as_deref(),
-        Some("{}\n<<<<<<< ours\n||||||| base\n{\"x\":0}\n=======\n{\"x\":2}\n>>>>>>> theirs\n")
-    );
-    assert_eq!(result.render_report["strategy"], "git-absent-owner-conflict-review");
-    assert!(result.render_report["render_error"].is_null());
-    assert_eq!(result.verification.output_reparsed, None);
+fn common_git_conflict_on_one_line_is_the_line() {
+    for (texts, review) in [
+        (
+            ["{\"x\":0,\"y\":0}", "{\"x\":1,\"y\":1}", "{\"x\":2,\"y\":2}"],
+            concat!(
+                "<<<<<<< ours\n{\"x\":1,\"y\":1}\n||||||| base\n{\"x\":0,\"y\":0}\n=======\n",
+                "{\"x\":2,\"y\":2}\n>>>>>>> theirs\n"
+            ),
+        ),
+        // One side removed the member the other changed.
+        (
+            ["{\"x\":0}", "{}", "{\"x\":2}"],
+            "<<<<<<< ours\n{}\n||||||| base\n{\"x\":0}\n=======\n{\"x\":2}\n>>>>>>> theirs\n",
+        ),
+    ] {
+        let (result, _) = run(git_request("json", &texts));
+        assert!(!result.ok);
+        assert_eq!(result.conflicts.len(), 1);
+        assert!(result.output.is_none());
+        assert_eq!(result.conflicted_output.as_deref(), Some(review));
+        assert_eq!(result.render_report["strategy"], "scoped-conflict-review");
+        assert_eq!(result.verification.output_reparsed, None);
+    }
 }
 
 #[test]
@@ -175,9 +198,15 @@ fn common_git_rejects_unsupported_operations_options_and_parser_failures() {
         assert!(!result.ok);
         assert!(result.render_report.is_empty());
     }
+    // An input the parser rejects is merged as text, with a warning.
     let (result, _) = run(git_request("json", &["{}", "{", "{}"]));
-    assert!(!result.ok);
-    assert!(result.conflicts.is_empty());
+    assert!(result.ok);
+    assert_eq!(result.output.as_deref(), Some("{"));
+    assert_eq!(result.render_report["strategy"], "text-source-plan");
+    let diagnostic = serde_json::to_value(&result.diagnostics[0]).unwrap();
+    let diagnostic = diagnostic.get("canonical").unwrap_or(&diagnostic);
+    assert_eq!(diagnostic["code"], "parse.rejected_merged_as_text");
+    assert_eq!(diagnostic["severity"], "warning");
 }
 
 #[test]
@@ -466,15 +495,17 @@ fn common_directional_nested_json_has_replayed_source_evidence() {
         &["{x:{added:'é'},arr:[3]}", "// note\r\n{\r\n x:{keep:1},\r\n arr:[1,2]\r\n}"],
     ));
     assert!(result.ok, "{:?}", result.diagnostics);
-    assert!(result.output.as_ref().unwrap().contains("// note\r\n"));
-    assert!(result.output.as_ref().unwrap().contains("added"));
+    // The current source's values and comment stand. What only the
+    // incoming one has is added inside the object it belongs to, with a
+    // comma copied from the incoming source.
     assert_eq!(result.verification.directional_roles_preserved, Some(true));
     assert_eq!(result.verification.base_participated, None);
-    let proof: json_merge::render_evidence::JsonRenderEvidence =
-        serde_json::from_value(result.render_report["evidence"].clone()).unwrap();
-    proof
-        .validate(request.sources().get("current").unwrap(), result.output.as_ref().unwrap())
-        .unwrap();
+    assert_eq!(
+        result.output.as_deref(),
+        Some("// note\r\n{\r\n x:{added:'é',keep:1},\r\n arr:[1,2]\r\n}")
+    );
+    assert_eq!(result.render_report["strategy"], "directional-source-plan");
+    result.validate_against(&request).unwrap();
     assert!(!result.verification.retained_source_regions.unwrap().is_empty());
 }
 
@@ -572,14 +603,14 @@ fn common_json_rejects_tampered_render_and_output_parse_evidence() {
         let mut forged = result.clone();
         match mutation {
             0 => {
-                forged.render_report.get_mut("evidence").unwrap()["retained"][0]["sha256"] =
+                forged.render_report.get_mut("source_segments").unwrap()[0]["sha256"] =
                     json!("0".repeat(64))
             }
             1 => forged.output.as_mut().unwrap().push(' '),
             2 => forged.verification.retained_source_regions.as_mut().unwrap().clear(),
             3 => forged.extra.get_mut("output_parse").unwrap()["backend"]["id"] = json!("wrong"),
             _ => {
-                forged.render_report.remove("evidence");
+                forged.render_report.remove("source_segments");
             }
         }
         assert!(forged.validate_against(&request).is_err());
@@ -591,7 +622,7 @@ fn common_merge3_proves_selected_theirs_and_nested_independent_changes() {
     let (selected, _) =
         run(request("merge3", "json", &["{\"x\":1}", "{\"x\":1}", "{\r\n\"x\":2\r\n}"]));
     assert!(selected.ok);
-    assert_eq!(selected.render_report["evidence"]["baseline"]["role"], "theirs");
+    assert_eq!(selected.output.as_deref(), Some("{\r\n\"x\":2\r\n}"));
     assert_eq!(selected.verification.base_participated, Some(true));
     let (merged, _) = run(request(
         "merge3",
@@ -617,9 +648,7 @@ fn duplicate_member_keys_preserve_exact_revisions_and_fail_closed_on_ambiguity()
     let ours = input["ours"].as_str().unwrap();
     let theirs = input["theirs"].as_str().unwrap();
 
-    for (operation, texts) in
-        [("analyze", vec![base]), ("diff2", vec![base, ours]), ("merge2", vec![ours, base])]
-    {
+    for (operation, texts) in [("analyze", vec![base]), ("diff2", vec![base, ours])] {
         let (result, _) = run(request(operation, "json", &texts));
         assert!(!result.ok, "{operation} should reject ambiguous duplicate owners");
         let portable_diagnostic::DiagnosticRecord::Canonical(diagnostic) = &result.diagnostics[0]
@@ -632,6 +661,11 @@ fn duplicate_member_keys_preserve_exact_revisions_and_fail_closed_on_ambiguity()
             expected[operation]["diagnostic_category"]
         );
     }
+
+    // A merge pairs a name written twice by occurrence.
+    let (result, _) = run(request("merge2", "json", &[ours, base]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), expected["merge2"]["output"].as_str());
 
     for (texts, key) in
         [([base, base, base], "merge3_exact"), ([base, ours, base], "merge3_one_sided")]
@@ -655,7 +689,7 @@ fn duplicate_member_keys_preserve_exact_revisions_and_fail_closed_on_ambiguity()
     assert_eq!(conflict.alternatives.len(), 3);
     assert!(conflict.alternatives.iter().all(|alternative| !alternative.regions.is_empty()));
     assert_eq!(
-        conflict.classification.extra["native_conflict"]["category"],
+        conflict.classification.extra["kind"],
         expected["merge3_conflicting"]["conflict_category"]
     );
 }
@@ -674,12 +708,7 @@ fn common_conflicts_keep_native_categories_and_real_present_absent_regions() {
         let portable_conflict::ConflictRecord::Canonical(conflict) = &result.conflicts[0] else {
             panic!()
         };
-        assert!(
-            !conflict.classification.extra["native_conflict"]["category"]
-                .as_str()
-                .unwrap()
-                .is_empty()
-        );
+        assert!(!conflict.classification.extra["kind"].as_str().unwrap().is_empty());
         assert_eq!(conflict.alternatives.len(), 3);
         for alternative in &conflict.alternatives {
             if alternative.state == portable_conflict::AlternativeState::Absent {
@@ -826,4 +855,133 @@ fn common_strict_json_comments_are_parse_errors_of_their_role() {
     let (result, _) =
         run(request("merge2", "jsonc", &["{\"a\": 1}\n", "{\n  // note\n  \"b\": 2\n}\n"]));
     assert!(result.ok, "{:?}", result.diagnostics);
+}
+
+/// The value a fixture assertion names: `a.b[0].c`, or `a[key]`.
+fn fixture_field<'a>(result: &'a Value, field: &str) -> &'a Value {
+    let mut value = result;
+    for part in field.split('.') {
+        let (name, index) = match part.split_once('[') {
+            Some((name, index)) => (name, Some(index.trim_end_matches(']'))),
+            None => (part, None),
+        };
+        // A binding shows a canonical record under that name; here it is the
+        // record itself.
+        if name != "canonical" || !value[name].is_null() {
+            value = &value[name];
+        }
+        if let Some(index) = index {
+            value = match index.parse::<usize>() {
+                Ok(index) => &value[index],
+                Err(_) => &value[index],
+            };
+        }
+    }
+    value
+}
+
+/// The assertions the bindings' generated tests make from the shared JSON
+/// and Git fixtures hold in the kernel.
+#[test]
+fn json_shared_fixture_assertions_hold_for_merges() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../fixtures/polyglot/typed-core");
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    let mut names = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+        .collect::<Vec<_>>();
+    names.sort();
+    for path in names {
+        let fixture: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let (operation, git) = match fixture["call"].as_str() {
+            Some("json_common_merge2") => ("merge2", false),
+            Some("json_common_merge3") => ("merge3", false),
+            Some("git_common_merge3") => ("merge3", true),
+            _ => continue,
+        };
+        let name = fixture["id"].as_str().unwrap().to_string();
+        let input = &fixture["input"];
+        let roles: &[&str] = if operation == "merge2" {
+            &["incoming", "current"]
+        } else {
+            &["base", "ours", "theirs"]
+        };
+        let texts: Vec<&str> = roles.iter().map(|role| input[*role].as_str().unwrap()).collect();
+        let dialect = input["dialect"].as_str().unwrap_or("json");
+        let mut wire =
+            if git { git_request(dialect, &texts) } else { request(operation, dialect, &texts) };
+        if let OperationPolicy::Merge3(policy) = &mut wire.operation {
+            policy.conflict_marker_size = input["marker_size"].as_u64();
+            if let Some(label) = input["ours_label"].as_str() {
+                policy.labels = Some([("ours".into(), label.into())].into());
+            }
+        }
+        let (result, _) = run(wire);
+        let result = serde_json::to_value(&result).unwrap();
+        for assertion in fixture["assertions"].as_array().unwrap() {
+            let field = assertion["field"].as_str().unwrap();
+            let actual = fixture_field(&result, field);
+            let expected = &assertion["value"];
+            let holds = match assertion["type"].as_str().unwrap() {
+                "equals" => actual == expected,
+                "contains" => {
+                    actual.as_str().is_some_and(|text| text.contains(expected.as_str().unwrap()))
+                }
+                "count_equals" => {
+                    actual.as_array().map(|items| items.len() as u64) == expected.as_u64()
+                }
+                other => panic!("{name}: unknown assertion type {other}"),
+            };
+            if !holds {
+                failures.push(format!("{name}: {field} is {actual}, expected {assertion}"));
+            }
+        }
+        checked += 1;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(checked >= 17, "{checked} fixtures checked");
+}
+
+#[test]
+fn common_directional_json_copies_what_the_template_adds() {
+    for (incoming, current, expected) in [
+        (
+            "{\n  \"a\": 1,\n  \"b\": 2\n}\n",
+            "{\n  \"a\": 3\n}\n",
+            "{\n  \"a\": 3,\n  \"b\": 2\n}\n",
+        ),
+        // What is added is copied, indentation and all.
+        (
+            "{\n  \"a\": 1,\n  \"b\": 2\n}\n",
+            "{\n    \"a\": 5\n}\n",
+            "{\n    \"a\": 5,\n  \"b\": 2\n}\n",
+        ),
+        (
+            "{\"x\":{\"add\":2},\"y\":0}",
+            "{\"x\":{\"keep\":1}}",
+            "{\"x\":{\"add\":2,\"keep\":1},\"y\":0}",
+        ),
+    ] {
+        let (result, _) = run(request("merge2", "json", &[incoming, current]));
+        assert!(result.ok, "{:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some(expected));
+    }
+    // Neither source has a comma to copy, and a merge writes no byte: the
+    // structured result does not parse, so the text merge decides, and it
+    // keeps the current line. The report says the floor was used.
+    let (result, _) =
+        run(request("merge2", "json", &["{\"x\":{\"add\":2}}", "{\"x\":{\"keep\":1}}"]));
+    assert!(result.ok);
+    assert_eq!(result.output.as_deref(), Some("{\"x\":{\"keep\":1}}"));
+    assert_eq!(result.verification.extra["floor"], "structured_output_rejected");
+    // A current source the parser rejects stops a directional merge.
+    let (result, _) = run(request("merge2", "json", &["{\"a\": 1}\n", "{\"a\": 1,}\n"]));
+    assert!(!result.ok && result.output.is_none());
+    let diagnostic = serde_json::to_value(&result.diagnostics[0]).unwrap();
+    let diagnostic = diagnostic.get("canonical").unwrap_or(&diagnostic);
+    assert_eq!(diagnostic["category"], "parse_error");
 }
