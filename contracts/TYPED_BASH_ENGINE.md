@@ -1,23 +1,45 @@
 # Typed Bash engine migration
 
-`bash_merge::typed::owners` and `merge3` adapt validated TreeHaver parser results
-to the existing Bash owner analyzer and shared source-preserving owner merger.
-They do not load a parser, create a registry, search source text for owners or
-introduce a second merge policy. The original Rust entry points remain intact.
+`bash_merge::typed::owners` adapts validated TreeHaver parser results to the
+Bash owner analyzer. It serves analyze and diff2 only, and keeps their scope:
+top-level functions, variable assignments and literal `test_expect_success`
+calls (including literal prerequisites). Duplicate identities, unsupported
+top-level constructs and dynamic test titles fail closed there.
 
-The existing scope is retained: top-level functions, variable assignments and
-literal `test_expect_success` calls (including literal prerequisites). Duplicate
-identities, unsupported top-level constructs and dynamic test titles fail closed.
-Bodies remain whole owners; this is not full Bash semantic authority or nested
-body merging. Existing comment/gap handling and conflict classifications remain
-the engine's policy, not new host-side decisions.
+## Merge execution
 
-Input roles and distinct source IDs are mandatory. Clean output, including
-whole-source/no-op selections, requires a fresh validated Output parse with exact
-bytes, a non-input source ID and the same backend descriptor as ours. Existing
-decision/classification and source-byte-segment evidence is retained. A failed
-verification never exposes clean output or retention evidence. Conflict results
-are not reparsed or rendered into invented marker output.
+Merge3 and merge2 are the recursive walk of the Recursive Merge Contract, read
+through `bash_merge::profile::BASH_PROFILE`. There is no Bash merge code: the
+profile is data and `bash_merge::recursive` hands it to
+`ast_merge::merge_profile`.
+
+- A script runs top to bottom, so the program and every function body are
+  ordered groups of statements.
+- A function and an assignment are keyed by name. A `test_expect_success` call
+  with a literal title is keyed by its command, prerequisite and title. Every
+  other statement is identified by its text, so any script merges: there is no
+  unsupported top-level construct.
+- A function body is merged statement by statement, not as one owner.
+- The interpreter line (`#!`) documents the file and stays at its top.
+- A comment directly above a statement, or beginning on its last line, is the
+  statement's. Removing the statement removes the comment. A comment separated
+  from it by a blank line belongs to no statement and stays.
+- Statements that share a line (`x=1; y=2`) are one text child that still holds
+  each statement's identity. The line is merged by word and never split.
+
+The kernel executes it in `recursive_operation`, as it does for Go, Rust and
+TypeScript: a clean result is reparsed, a conflict is the smallest node both
+sides changed and never smaller than a line, the conflict is offered for
+review as scoped marker text, and an input the parser rejects is merged as
+text with a `parse_error` warning (merge3 only).
+
+The owner merge, its unmanaged-source guard
+(`bash.unmanaged_source_change`), its line-selection recovery and its insertion
+planner are removed.
+
+Known limits: a statement on a line it shares cannot be added or removed apart
+from that line; an ordered group sees a moved statement as removed and added;
+nothing checks that an added statement's names resolve.
 
 TreeHaver's `ParsedResult::normalized_nodes` supplies a shared internal Rust view
 for existing analyzers. It checks successful source-bound facts and derives each
@@ -53,11 +75,9 @@ declared capability, not discarded because an optional enrichment wasn't request
 
 Diff2 retains Rust owner classification/order/layout evidence and adds a complete
 document-byte summary whenever sources differ. This summary overlaps owner changes
-and is not an edit script or semantic-equivalence claim. Merge3 retains shared
-classification, canonical conflicts and byte-segment evidence, with fresh output
-verification even for source-selection shortcuts. Canonical decision references
-are checked by the trusted executor; a standalone data-only result validator must
-not invent the executor's authorization evidence.
+and is not an edit script or semantic-equivalence claim. Merge3 and merge2 are the
+recursive walk (see Merge execution), with fresh output verification even for
+unchanged sources.
 
 Five common Bash tests pass, covering native references and tampering, passive
 fields, comment/layout retention, trivia-only diffs, independent/no-op merge3,
@@ -74,35 +94,13 @@ No parser-default switch, prototype expansion or Alef push.
 
 ## Directional merge2
 
-`template-into-current` / `source-preserving` uses the shared directional owner
-classifier and verifier with a Bash-owned insertion planner. Shared identities
-keep current owners, including current body edits. Incoming-only owners are
-inserted before the next shared anchor, or before the current footer. Every
-current byte remains in order. No fabricated base or three-way shortcut is used.
-This intentionally does not reproduce the prototype's destination-as-base wrapper,
-which selected the whole template even when current had its own edits.
-
-Insertion ranges use native owner/comment facts and newline framing: trailing
-inline comments remain with the preceding owner, while later leading gaps follow
-the next owner. Document headers (including shebangs) and footers are not imported
-from incoming. Current headers/footers remain exact. Empty/comment-only inputs are
-recognized from native root children and supported as typed endpoints; this is an
-intentional extension beyond the older entry point's no-owner rejection.
-
-Additions with reordered shared anchors, multiple owners on one physical line,
-unowned nontrivia separators or absent insertion newline boundaries fail closed.
-No newline is synthesized and misrepresented as retained source. With no additions,
-current is preserved even without a final newline. Output is freshly reparsed and
-checked against classified owner order/fingerprints. Complete directional source
-segments record exact bytes/digests and prove ordered retention of all current
-bytes. This is a declared whole-owner insertion policy, not broad Bash/Ruby parity.
-
-Seven common Bash tests cover all four exported operations and cancellation,
-including directional current precedence, empty inputs, native comments, Unicode,
-headers/footers, multi-owner additions, no-op verification and rejected placement.
-Bash/core regressions, strict Clippy, reviewed API baselines and 14 audits pass.
-Logs: `tmp/bash-merge2-{tests,regressions,clippy,generation,audits}.log`.
-Installed-artifact/shared-fixture and Ruby consumer gates remain next, not passed.
+Merge2 is the walk without a base: the current source is preferred and every
+current byte is kept in order. A statement only the incoming source has is
+added after the incoming statement before it, once the current source has
+reached that statement. A comment directly above an incoming statement travels
+with it. An incoming statement whose identity is on a line the current source
+shares between statements is not added. Merge2 still rejects an input the
+parser rejects.
 
 ## Shared installed binding verification (2026-09-17)
 

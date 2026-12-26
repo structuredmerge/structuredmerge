@@ -1,19 +1,19 @@
 {
   "id": "bash_merge3_unmanaged_source_membership_conflict",
   "contract": "bash_merge3_unmanaged_source_membership_conflict",
-  "description": "Bash provider unmanaged-source rule: comments outside owners cannot be silently discarded during a combined owner deletion and independent edit.",
+  "description": "Bash comments and membership: a comment directly above a function is the function's, and is removed with it beside an independent edit.",
   "cases": [
     {
-      "name": "deleted_owner_comment_conflicts_with_independent_owner_edit",
+      "name": "deleted_function_takes_its_comment_beside_an_independent_edit",
       "input": {
         "base": "# left docs\nleft() { echo one; }\n\n# right docs\nright() { echo one; }\n",
         "ours": "# left docs\nleft() { echo one; }\n",
         "theirs": "# left docs\nleft() { echo two; }\n\n# right docs\nright() { echo one; }\n"
       },
       "expected": {
-        "ok": false,
-        "output": null,
-        "conflict": true
+        "ok": true,
+        "output": "# left docs\nleft() { echo two; }\n",
+        "conflict": false
       }
     },
     {

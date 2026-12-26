@@ -52,7 +52,9 @@ pub struct MergeNode {
     /// The blank lines directly above the node, which `range` leaves out.
     pub lead: Option<LeadGap>,
     /// The names the node declares in the scope its siblings share. Two
-    /// siblings with different keys cannot declare one name.
+    /// siblings with different keys cannot declare one name. A text child
+    /// that is a line several keyed members share holds each member's key
+    /// here, behind [`HELD_KEY`].
     pub names: Vec<String>,
     pub shape: MergeShape,
 }
@@ -68,7 +70,28 @@ pub struct LeadGap {
     pub held_by_previous: bool,
 }
 
+/// Marks, in [`MergeNode::names`], the key of a member that shares its line.
+pub const HELD_KEY: &str = "\u{0}key:";
+
 impl MergeNode {
+    /// Whether this node and `other` are different children that hold one
+    /// name: a name both declare, or the key of one on a line the other is.
+    fn clashes_with(&self, other: &MergeNode) -> bool {
+        if self.key.is_some() && self.key == other.key {
+            return false;
+        }
+        let holds = |node: &MergeNode, name: &str| {
+            node.names.iter().any(|held| held == name)
+                || name.strip_prefix(HELD_KEY).is_some_and(|key| node.key.as_deref() == Some(key))
+        };
+        self.names
+            .iter()
+            .cloned()
+            .chain(self.key.iter().map(|key| format!("{HELD_KEY}{key}")))
+            .any(|name| holds(other, &name))
+            || other.names.iter().any(|name| holds(self, name))
+    }
+
     pub fn text(range: Range<usize>) -> Self {
         Self {
             range,
@@ -1456,12 +1479,7 @@ impl<'a> Walk<'a> {
             }
             // The destination already declares the name under another key:
             // adding the template's child would declare it twice.
-            if !replaces[index]
-                && ours.iter().any(|kept| {
-                    kept.node.key != item.node.key
-                        && kept.node.names.iter().any(|name| item.node.names.contains(name))
-                })
-            {
+            if !replaces[index] && ours.iter().any(|kept| kept.node.clashes_with(&item.node)) {
                 let path = Self::child_path(path, item);
                 self.decide(&path, level, item.text, "template_only_name_declared");
                 continue;
@@ -1775,20 +1793,26 @@ pub fn identities(root: &MergeNode) -> HashSet<String> {
     found
 }
 
-/// Every name a tree declares twice among siblings with different keys, as
-/// the path of its group followed by the name.
+/// Every pair of siblings in a tree that are different children holding one
+/// name, as the path of their group followed by what they hold.
 pub fn name_clashes(root: &MergeNode) -> HashSet<String> {
     fn collect(node: &MergeNode, path: &str, found: &mut HashSet<String>) {
         let MergeShape::Group { children, .. } = &node.shape else { return };
-        let mut declared = HashMap::<&str, &str>::new();
-        for child in children {
-            let Some(key) = child.key.as_deref() else { continue };
-            for name in &child.names {
-                if *declared.entry(name).or_insert(key) != key {
-                    found.insert(format!("{path}/ {name}"));
+        let holders: Vec<&MergeNode> =
+            children.iter().filter(|child| !child.names.is_empty()).collect();
+        for holder in &holders {
+            for child in children {
+                if !std::ptr::eq(*holder, child) && holder.clashes_with(child) {
+                    let mut pair = [holder.names.join(","), child.names.join(",")];
+                    pair.sort();
+                    found.insert(format!("{path}/ {} {}", pair[0], pair[1]));
                 }
             }
-            collect(child, &format!("{path}/{key}"), found);
+        }
+        for child in children {
+            if let Some(key) = child.key.as_deref() {
+                collect(child, &format!("{path}/{key}"), found);
+            }
         }
     }
     let mut found = HashSet::new();

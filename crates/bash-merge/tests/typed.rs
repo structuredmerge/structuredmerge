@@ -1,5 +1,4 @@
-use ast_merge::ThreeWayMergeOutcome;
-use bash_merge::{BashDialect, typed};
+use bash_merge::typed;
 use std::sync::{Arc, atomic::AtomicBool};
 use tree_haver::{language_pack_provider::LanguagePackProvider, service::*, source::*};
 
@@ -137,133 +136,6 @@ fn source_line_analysis_composes_native_comments_layout_and_owner_identity() {
 }
 
 #[test]
-fn typed_bash_preserves_existing_family_semantics_and_verifies_noops() {
-    let parser = Parser::new("bash");
-    for texts in [
-        ["x=1\nf() { :; }\n", "x=2\nf() { :; }\n", "x=1\nf() { echo theirs; }\n"],
-        ["# é\nx=1\n"; 3],
-        ["x=1\n", "x=1\n", "x=2\n"],
-        [
-            "test_expect_success 'title' 'echo one'\n",
-            "test_expect_success 'title' 'echo two'\n",
-            "test_expect_success 'title' 'echo three'\n",
-        ],
-        ["f() { :; }\n", "f() { echo ours; }\n", "f() { echo theirs; }\n"],
-    ] {
-        let legacy =
-            bash_merge::merge_bash_three_way(texts[0], texts[1], texts[2], BashDialect::Bash);
-        let [base, ours, theirs] = parser.inputs(texts);
-        let mut calls = 0;
-        let execution = typed::merge3(&base, &ours, &theirs, |text| {
-            calls += 1;
-            Ok(parser.parse(text, SourceRole::Output))
-        })
-        .unwrap();
-        assert_eq!(execution.evidence.result, legacy);
-        if legacy.outcome == ThreeWayMergeOutcome::Clean {
-            assert_eq!(calls, 1);
-            let parsed = execution.output_parse.unwrap();
-            let output = legacy.output.unwrap();
-            assert_eq!(parsed.source.bytes(), output.as_bytes());
-            assert!(!execution.evidence.source_segments.is_empty());
-            for segment in execution.evidence.source_segments {
-                let source = match segment.revision {
-                    ast_merge::SourceRevision::Base => &base.source,
-                    ast_merge::SourceRevision::Ours => &ours.source,
-                    ast_merge::SourceRevision::Theirs => &theirs.source,
-                };
-                assert_eq!(
-                    source.slice(segment.source_range.clone()).unwrap(),
-                    &output.as_bytes()
-                        [segment.output_range.start_byte..segment.output_range.end_byte]
-                );
-                assert_eq!(source.range_digest(segment.source_range).unwrap(), segment.sha256);
-            }
-        } else {
-            assert_eq!(calls, 0);
-            assert!(execution.output_parse.is_none());
-        }
-    }
-}
-
-#[test]
-fn typed_bash_merges_independent_inline_commented_assignments() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/polyglot/typed-core/bash_merge3_inline_comment_owner_edits.json"
-    ))
-    .unwrap();
-    let input = &fixture["input"];
-    let texts = [
-        input["base"].as_str().unwrap(),
-        input["ours"].as_str().unwrap(),
-        input["theirs"].as_str().unwrap(),
-    ];
-    let parser = Parser::new("bash");
-    let legacy = bash_merge::merge_bash_three_way(texts[0], texts[1], texts[2], BashDialect::Bash);
-    let [base, ours, theirs] = parser.inputs(texts);
-    let execution =
-        typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
-            .unwrap();
-
-    assert_eq!(legacy.outcome, ThreeWayMergeOutcome::Clean, "{:?}", legacy.diagnostics);
-    assert_eq!(execution.evidence.result, legacy);
-    assert_eq!(legacy.output.as_deref(), fixture["expected"]["output"].as_str());
-    assert!(execution.ordered_line_render_applied);
-    assert!(execution.output_parse.is_some());
-}
-
-#[test]
-fn typed_bash_line_plan_orders_added_owners_from_selected_membership_layout() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/polyglot/typed-core/bash_merge3_added_owner_layout.json"
-    ))
-    .unwrap();
-    let input = &fixture["input"];
-    let texts = [
-        input["base"].as_str().unwrap(),
-        input["ours"].as_str().unwrap(),
-        input["theirs"].as_str().unwrap(),
-    ];
-    let parser = Parser::new("bash");
-    let legacy = bash_merge::merge_bash_three_way(texts[0], texts[1], texts[2], BashDialect::Bash);
-    let [base, ours, theirs] = parser.inputs(texts);
-    let execution =
-        typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
-            .unwrap();
-
-    assert_eq!(legacy.outcome, ThreeWayMergeOutcome::Clean);
-    assert_eq!(execution.evidence.result, legacy);
-    assert_eq!(legacy.output.as_deref(), fixture["expected"]["output"].as_str());
-    assert!(execution.ordered_line_render_applied);
-    assert!(execution.output_parse.is_some());
-}
-
-#[test]
-fn typed_bash_line_plan_appends_independent_additions_from_both_tips() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/polyglot/typed-core/bash_merge3_additions_from_both_tips.json"
-    ))
-    .unwrap();
-    let input = &fixture["input"];
-    let sources = [
-        input["base"].as_str().unwrap(),
-        input["ours"].as_str().unwrap(),
-        input["theirs"].as_str().unwrap(),
-    ];
-    let parser = Parser::new("bash");
-    let [base, ours, theirs] = parser.inputs(sources);
-    let expected = fixture["expected"]["output"].as_str().unwrap();
-    let execution =
-        typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
-            .unwrap();
-
-    assert_eq!(execution.evidence.result.outcome, ThreeWayMergeOutcome::Clean);
-    assert_eq!(execution.evidence.result.output.as_deref(), Some(expected));
-    assert!(execution.ordered_line_render_applied);
-    assert!(execution.output_parse.is_some());
-}
-
-#[test]
 fn unsupported_or_ambiguous_bash_remains_rejected() {
     let parser = Parser::new("bash");
     for source in [
@@ -279,126 +151,34 @@ fn unsupported_or_ambiguous_bash_remains_rejected() {
     assert!(typed::owners(&json).is_err());
 }
 
+/// The walk merges parsed Bash sources: an edit on each side, a statement
+/// inside a function body beside another, and a line two assignments share.
 #[test]
-fn removed_owner_layout_fixtures_match_ruby_output() {
-    let fixtures = [
-        serde_json::from_str::<serde_json::Value>(include_str!(
-            "../../../fixtures/polyglot/typed-core/bash_merge3_removed_owner_layout.json"
-        ))
-        .unwrap(),
-        serde_json::from_str::<serde_json::Value>(include_str!(
-            "../../../fixtures/polyglot/typed-core/bash_merge3_multiple_removed_owner_rehome.json"
-        ))
-        .unwrap(),
-    ];
+fn the_walk_merges_parsed_bash_sources() {
+    use ast_merge::recursive_merge::MergeMode;
     let parser = Parser::new("bash");
-    for fixture in fixtures {
-        let input = &fixture["input"];
-        let sources = [
-            input["base"].as_str().unwrap(),
-            input["ours"].as_str().unwrap(),
-            input["theirs"].as_str().unwrap(),
-        ];
-        let [base, ours, theirs] = parser.inputs(sources);
-        let expected = fixture["expected"]["output"].as_str().unwrap();
-        let execution =
-            typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
-                .unwrap();
-
-        assert_eq!(execution.evidence.result.outcome, ThreeWayMergeOutcome::Clean);
-        assert_eq!(execution.evidence.result.output.as_deref(), Some(expected));
-        assert!(execution.ordered_line_render_applied);
-        assert!(execution.output_parse.is_some());
-    }
-}
-
-#[test]
-fn output_verification_cannot_reuse_inputs_change_bytes_or_switch_backend() {
-    let parser = Parser::new("bash");
-    let [base, ours, theirs] = parser.inputs(["x=1\n"; 3]);
-    for mode in ["input", "bytes", "backend", "identity", "error"] {
-        let result = typed::merge3(&base, &ours, &theirs, |text| {
-            if mode == "error" {
-                return Err("unavailable".into());
-            }
-            if mode == "input" {
-                return Ok(ours.clone());
-            }
-            let mut output =
-                parser.parse(if mode == "bytes" { "x=2\n" } else { text }, SourceRole::Output);
-            if mode == "backend" {
-                output.backend.id = "other".into();
-            }
-            if mode == "identity" {
-                let mut input = source_input(
-                    "Ours".into(),
-                    SourceRole::Output,
-                    SourceEncoding::Utf8,
-                    text.as_bytes().to_vec(),
-                )
-                .unwrap();
-                // Source identity mismatch with the parse must also fail closed.
-                input.descriptor.role = SourceRole::Output;
-                output.source = SourceDocument::validate(input, 10000).unwrap();
-            }
-            Ok(output)
-        });
-        assert!(result.is_err(), "{mode}");
-    }
-    assert!(typed::merge3(&ours, &base, &theirs, |_| panic!()).is_err());
-}
-
-#[test]
-fn failed_changed_output_never_exposes_clean_result_or_source_evidence() {
-    let parser = Parser::new("bash");
-    let [base, ours, theirs] = parser.inputs(["x=1\ny=1\n", "x=2\ny=1\n", "x=1\ny=2\n"]);
-    let execution =
-        typed::merge3(&base, &ours, &theirs, |_| Err("parser unavailable".into())).unwrap();
-    assert_eq!(execution.evidence.result.outcome, ThreeWayMergeOutcome::Error);
-    assert!(execution.evidence.result.output.is_none());
-    assert!(execution.evidence.source_segments.is_empty());
-    assert!(execution.output_parse.is_none());
-}
-
-#[test]
-fn shared_unmanaged_source_fixture_is_guarded_by_the_core_engine_callback() {
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/polyglot/ast-merge/bash_unmanaged_source_membership_conflict.json"
-    ))
-    .unwrap();
-    let parser = Parser::new("bash");
-    for case in fixture["cases"].as_array().unwrap() {
-        let input = &case["input"];
-        let [base, ours, theirs] = parser.inputs([
-            input["base"].as_str().unwrap(),
-            input["ours"].as_str().unwrap(),
-            input["theirs"].as_str().unwrap(),
-        ]);
-        let base = typed::owners(&base).unwrap();
-        let ours = typed::owners(&ours).unwrap();
-        let theirs = typed::owners(&theirs).unwrap();
-        let mut verify = |text: &str| {
-            let output = parser.parse(text, SourceRole::Output);
-            typed::owners(&output)
-        };
-        let execution = typed::merge_documents(base, ours, theirs, &mut verify);
-        assert_eq!(
-            execution.result.outcome == ThreeWayMergeOutcome::Clean,
-            case["expected"]["ok"].as_bool().unwrap(),
-            "{}",
-            case["name"].as_str().unwrap()
-        );
-        assert_eq!(
-            execution.result.output,
-            case["expected"]["output"].as_str().map(str::to_owned),
-            "{}",
-            case["name"].as_str().unwrap()
-        );
-        assert_eq!(
-            !execution.result.conflicts.is_empty(),
-            case["expected"]["conflict"].as_bool().unwrap(),
-            "{}",
-            case["name"].as_str().unwrap()
-        );
+    for (texts, expected) in [
+        (["x=1\ny=1\n", "x=2\ny=1\n", "x=1\ny=2\n"], "x=2\ny=2\n"),
+        (
+            [
+                "f() {\n  echo one\n  echo two\n}\n",
+                "f() {\n  echo ONE\n  echo two\n}\n",
+                "f() {\n  echo one\n  echo two\n  echo three\n}\n",
+            ],
+            "f() {\n  echo ONE\n  echo two\n  echo three\n}\n",
+        ),
+        (["a=1; b=2\nc=3\n", "a=1; b=9\nc=3\n", "a=1; b=2\nc=4\n"], "a=1; b=9\nc=4\n"),
+    ] {
+        let [base, ours, theirs] = parser.inputs(texts);
+        let merged = bash_merge::recursive::merge(
+            Some(&base),
+            &ours,
+            &theirs,
+            MergeMode::ThreeWay,
+            &|text| Some(parser.parse(text, SourceRole::Output)),
+        )
+        .unwrap();
+        assert!(merged.outcome.is_clean(), "{:?}", merged.outcome.conflicts);
+        assert_eq!(merged.output, expected);
     }
 }

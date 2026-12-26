@@ -17,6 +17,8 @@ use crate::recursive_merge::{
 };
 use tree_haver::service::ParsedResult;
 
+use crate::recursive_merge::HELD_KEY;
+
 /// What a key function may read: the node, its source text and its children.
 pub struct ProfileNode<'a> {
     pub node: &'a NormalizedTreeNode,
@@ -267,8 +269,10 @@ impl<'a> Builder<'a> {
     }
 
     /// Partition `range` into the members of the group and the text between
-    /// them. `None` when the members do not each occupy lines of their own:
-    /// the node is then text.
+    /// them. Members that share a line are one text child: a line is never
+    /// split between two children. `None` when the first member does not
+    /// begin its line or a member runs past the group: the node is then
+    /// text.
     fn group(
         &self,
         view: &ProfileNode<'a>,
@@ -290,7 +294,7 @@ impl<'a> Builder<'a> {
         let bytes = self.source.as_bytes();
         // Each member with the lines it owns: its own, and the blank and
         // comment lines directly above it.
-        let mut members: Vec<(&'a NormalizedTreeNode, Range<usize>, usize)> = Vec::new();
+        let mut members: Vec<(Vec<&'a NormalizedTreeNode>, Range<usize>, usize)> = Vec::new();
         let mut cursor = range.start;
         for member in holder.children() {
             if !member.node.named || member.node.role == NodeRole::Comment {
@@ -318,10 +322,21 @@ impl<'a> Builder<'a> {
                         .map_or(bytes.len(), |at| comment.end + at + 1);
                 }
             }
-            if line_start < cursor
-                || line_end > range.end
-                || !self.source[line_start..span.start_byte].trim().is_empty()
+            if line_end > range.end {
+                return None;
+            }
+            // The member begins on the line the member above ends on: the
+            // two are one text child, through the end of this one.
+            if let Some(above) = members.last_mut()
+                && line_start < cursor
+                && above.2 <= line_start
             {
+                above.1.end = above.1.end.max(line_end);
+                above.0.push(member.node);
+                cursor = above.1.end;
+                continue;
+            }
+            if line_start < cursor || !self.source[line_start..span.start_byte].trim().is_empty() {
                 return None;
             }
             // What a member owns above its own lines: the comment lines
@@ -350,14 +365,28 @@ impl<'a> Builder<'a> {
                 in_gap = blank;
                 start = previous;
             }
-            members.push((member.node, start..line_end, line_start));
+            members.push((vec![member.node], start..line_end, line_start));
             cursor = line_end;
         }
         let mut children: Vec<MergeNode> = Vec::new();
         let mut after = range.start;
-        for (node, owned, line_start) in members {
+        for (nodes, owned, line_start) in members {
             if owned.start > after {
                 children.extend(self.between(after..owned.start));
+            }
+            let node = nodes[0];
+            if nodes.len() > 1 {
+                // The line's text is one child. It still holds the
+                // identities of the members on it.
+                let mut child = MergeNode::text(owned.clone());
+                child.names = nodes
+                    .iter()
+                    .filter_map(|node| self.node(node, owned.clone()).key)
+                    .map(|key| format!("{HELD_KEY}{key}"))
+                    .collect();
+                after = owned.end;
+                children.push(child);
+                continue;
             }
             // The blank lines at the top of what the member owns are a gap
             // of their own when the member is keyed.
