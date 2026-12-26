@@ -9,11 +9,21 @@ use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, 
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 
 const ITEMS: ChildGroupRule =
-    ChildGroupRule { level: "items", order: Unordered, separator: None, via: &[] };
-const MEMBERS: ChildGroupRule =
-    ChildGroupRule { level: "members", order: Unordered, separator: None, via: &["body"] };
-const STATEMENTS: ChildGroupRule =
-    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &["body"] };
+    ChildGroupRule { level: "items", order: Unordered, separator: None, opening: &[], via: &[] };
+const MEMBERS: ChildGroupRule = ChildGroupRule {
+    level: "members",
+    order: Unordered,
+    separator: None,
+    opening: &[],
+    via: &["body"],
+};
+const STATEMENTS: ChildGroupRule = ChildGroupRule {
+    level: "statements",
+    order: Ordered,
+    separator: None,
+    opening: &[],
+    via: &["body"],
+};
 
 const fn item(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
     KindRule { kind, key: KeyRule::With(item_key), children, rank: Some(2) }
@@ -62,6 +72,7 @@ pub const TYPESCRIPT_PROFILE: MergeProfile = MergeProfile {
                 level: "items",
                 order: Unordered,
                 separator: None,
+                opening: &[],
                 via: &["?body"],
             }),
         ),
@@ -71,6 +82,7 @@ pub const TYPESCRIPT_PROFILE: MergeProfile = MergeProfile {
                 level: "items",
                 order: Unordered,
                 separator: None,
+                opening: &[],
                 via: &["?body"],
             }),
         ),

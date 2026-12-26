@@ -8,11 +8,21 @@ use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, 
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 
 const ITEMS: ChildGroupRule =
-    ChildGroupRule { level: "items", order: Unordered, separator: None, via: &[] };
-const MEMBERS: ChildGroupRule =
-    ChildGroupRule { level: "items", order: Unordered, separator: None, via: &["body"] };
-const STATEMENTS: ChildGroupRule =
-    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &["body"] };
+    ChildGroupRule { level: "items", order: Unordered, separator: None, opening: &[], via: &[] };
+const MEMBERS: ChildGroupRule = ChildGroupRule {
+    level: "items",
+    order: Unordered,
+    separator: None,
+    opening: &[],
+    via: &["body"],
+};
+const STATEMENTS: ChildGroupRule = ChildGroupRule {
+    level: "statements",
+    order: Ordered,
+    separator: None,
+    opening: &[],
+    via: &["body"],
+};
 
 const fn named(kind: &'static str, label: &'static str) -> KindRule {
     KindRule { kind, key: KeyRule::Field { label, field: "name" }, children: None, rank: Some(1) }
@@ -53,13 +63,25 @@ pub const RUST_PROFILE: MergeProfile = MergeProfile {
         holding(
             "struct_item",
             "struct",
-            ChildGroupRule { level: "fields", order: Ordered, separator: None, via: &["body"] },
+            ChildGroupRule {
+                level: "fields",
+                order: Ordered,
+                separator: None,
+                opening: &[],
+                via: &["body"],
+            },
         ),
         named("field_declaration", "field"),
         holding(
             "enum_item",
             "enum",
-            ChildGroupRule { level: "variants", order: Ordered, separator: None, via: &["body"] },
+            ChildGroupRule {
+                level: "variants",
+                order: Ordered,
+                separator: None,
+                opening: &[],
+                via: &["body"],
+            },
         ),
         named("enum_variant", "variant"),
         named("union_item", "union"),
@@ -67,7 +89,13 @@ pub const RUST_PROFILE: MergeProfile = MergeProfile {
         holding(
             "mod_item",
             "mod",
-            ChildGroupRule { level: "items", order: Unordered, separator: None, via: &["?body"] },
+            ChildGroupRule {
+                level: "items",
+                order: Unordered,
+                separator: None,
+                opening: &[],
+                via: &["?body"],
+            },
         ),
         KindRule {
             kind: "impl_item",

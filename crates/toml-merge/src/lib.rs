@@ -6,6 +6,8 @@ use ast_merge::{
 };
 use tree_haver::{BackendReference, kreuzberg_language_pack_backend};
 
+pub mod profile;
+pub mod recursive;
 mod source_preserving;
 
 pub use source_preserving::{TomlProjectionEntry, TomlProjectionScope, TomlProjectionScopeKind};
