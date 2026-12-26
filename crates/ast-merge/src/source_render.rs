@@ -2903,6 +2903,7 @@ fn exact_origin_segments(
                 },
                 sha256: format!("{:x}", Sha256::digest(source_bytes)),
                 owner_id: None,
+                written: None,
             });
             output_offset += source_bytes.len();
         }
@@ -2935,6 +2936,7 @@ fn push_exact_source_segment(
         },
         sha256: format!("{:x}", Sha256::digest(source_bytes)),
         owner_id,
+        written: None,
     });
     Ok(())
 }

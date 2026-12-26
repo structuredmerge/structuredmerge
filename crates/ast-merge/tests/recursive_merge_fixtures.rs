@@ -27,7 +27,7 @@ fn merge(case: &Value) -> (RecursiveMergeOutcome, String) {
             },
         )
     } else {
-        (text("base_source"), text("ours_source"), text("theirs_source"), MergeMode::ThreeWay)
+        (text("base_source"), text("ours_source"), text("theirs_source"), MergeMode::three_way())
     };
     let sources = MergeSources { base: &base, ours: &ours, theirs: &theirs };
     let outcome = merge_trees(

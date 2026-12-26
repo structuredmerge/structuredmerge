@@ -1,10 +1,10 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "python",
-  "review_reason": "Remove merge_python_declarations and merge_yaml_mapping (and their controlled forms, NativeMergeResult, RetainedSourceSegment): merges run through execute_operation only. Breaking; major version bump.",
+  "review_reason": "ThreeWayMergePolicy gains the optional concurrent_additions field (conflict or keep_both); additive",
   "files": {
     "structuredmerge_core/__init__.py": "d87f71b936fb126541b08a87ea3d2400372efc1eb9f6a592fd8f65a9556ffb4d",
-    "structuredmerge_core/_native.pyi": "ac1c6f085c1a97b91716c1104fd0f9420e0494dd3c98d351ab79d5f48bf5bb40",
+    "structuredmerge_core/_native.pyi": "21ac8d30fc8507c0e1ec446738dbe3f83a2471a81f7cf77656e6caa1bd5a96e5",
     "structuredmerge_core/api.py": "f50d64988a9e2616c170025c8b8a36659627c0b347895dd3e743f84fbfe0fad7",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
     "structuredmerge_core/options.py": "8c676972d8845c24f3ab83f531d67cd3c28bcc4903c7cdacf4fc04156eabcbeb",

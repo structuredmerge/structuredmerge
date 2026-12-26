@@ -80,7 +80,7 @@ fn walk(
     ours: &ParsedResult,
     theirs: &ParsedResult,
 ) -> ast_merge::recursive_merge::FlooredMerge {
-    go_merge::recursive::merge(Some(base), ours, theirs, MergeMode::ThreeWay, &|text| {
+    go_merge::recursive::merge(Some(base), ours, theirs, MergeMode::three_way(), &|text| {
         Some(parser.parse(text, SourceRole::Output))
     })
     .unwrap()
@@ -252,13 +252,13 @@ fn a_merged_text_that_cannot_be_parsed_again_is_not_a_clean_result() {
     let parser = Parser::new("go");
     let [base, ours, theirs] = parser.inputs([BASE, OURS, THEIRS]);
     let unparsed =
-        go_merge::recursive::merge(Some(&base), &ours, &theirs, MergeMode::ThreeWay, &|_| None)
+        go_merge::recursive::merge(Some(&base), &ours, &theirs, MergeMode::three_way(), &|_| None)
             .unwrap();
     assert!(!unparsed.outcome.is_clean());
     assert_eq!(unparsed.outcome.conflicts[0].level, "root");
 
     let rejected =
-        go_merge::recursive::merge(Some(&base), &ours, &theirs, MergeMode::ThreeWay, &|_| {
+        go_merge::recursive::merge(Some(&base), &ours, &theirs, MergeMode::three_way(), &|_| {
             Some(parser.parse("package main\nfunc f( {\n", SourceRole::Output))
         })
         .unwrap();

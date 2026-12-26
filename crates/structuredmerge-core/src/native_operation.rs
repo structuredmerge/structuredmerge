@@ -552,6 +552,7 @@ pub(crate) fn execute_native_operation_with_service(
                             | "toml"
                             | "typescript"
                     ) || (policy.labels.is_none() && policy.conflict_marker_size.is_none()))
+                    && policy.concurrent_additions_known()
                     && policy.extra.is_empty()
                     && policy.fallback_policy.as_deref().is_none_or(|policy| policy == "none")
             }

@@ -299,6 +299,7 @@ pub fn source_segments_from_line_render(
             output_range: tree_haver::ByteRange { start_byte: cursor, end_byte: output_end },
             sha256: fragment.sha256.clone(),
             owner_id: None,
+            written: None,
         });
         cursor = output_end;
     }

@@ -117,7 +117,9 @@ fn ruby_shared_fixture_assertions_hold() {
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let (operation, roles): (&str, &[&str]) = match fixture["call"].as_str() {
             Some("ruby_common_merge2") => ("merge2", &["incoming", "current"]),
-            Some("ruby_common_merge3") => ("merge3", &["base", "ours", "theirs"]),
+            Some("ruby_common_merge3" | "ruby_common_merge3_additions") => {
+                ("merge3", &["base", "ours", "theirs"])
+            }
             _ => continue,
         };
         let name = fixture["id"].as_str().unwrap().to_string();
@@ -126,6 +128,10 @@ fn ruby_shared_fixture_assertions_hold() {
         for backend in BACKENDS {
             let mut wire = request(operation, &texts);
             wire.parser_selection.backend = Some(backend.into());
+            if let OperationPolicy::Merge3(policy) = &mut wire.operation {
+                policy.concurrent_additions =
+                    fixture["input"]["concurrent_additions"].as_str().map(str::to_owned);
+            }
             let (result, _) = run(wire);
             let parses = result
                 .extra
@@ -154,7 +160,7 @@ fn ruby_shared_fixture_assertions_hold() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(checked >= 14, "{checked} fixtures checked");
+    assert!(checked >= 20, "{checked} fixtures checked");
 }
 
 #[test]
@@ -166,4 +172,48 @@ fn ruby_declares_merges_only() {
         assert!(!result.ok);
         assert_eq!(code(&result), "operation.unsupported_requirements");
     }
+}
+
+#[test]
+fn the_caller_chooses_what_two_different_additions_at_one_place_are() {
+    let texts = [
+        "source \"https://gem.coop\"\n\ngem \"a\"\n",
+        "source \"https://gem.coop\"\n\ngem \"a\"\ngem \"b\"\n",
+        "source \"https://gem.coop\"\n\ngem \"a\"\ngem \"c\"\n",
+    ];
+    for backend in ["ruby.common", "prism"] {
+        let with = |policy: Option<&str>| {
+            let mut input = serde_json::to_value(request("merge3", &texts)).unwrap();
+            input["parser_selection"]["backend"] = json!(backend);
+            if let Some(policy) = policy {
+                input["policy"]["concurrent_additions"] = json!(policy);
+            }
+            run(serde_json::from_value(input).unwrap())
+        };
+        // A file's statements are ordered: by default the two gems conflict.
+        for policy in [None, Some("conflict")] {
+            let (result, _) = with(policy);
+            assert!(!result.ok && result.output.is_none(), "{backend}");
+            assert_eq!(result.conflicts.len(), 1, "{backend}");
+        }
+        // A caller that knows the file is a list keeps both, ours first.
+        let (result, _) = with(Some("keep_both"));
+        assert!(result.ok, "{backend}: {:?}", result.diagnostics);
+        assert_eq!(
+            result.output.as_deref(),
+            Some("source \"https://gem.coop\"\n\ngem \"a\"\ngem \"b\"\ngem \"c\"\n"),
+            "{backend}"
+        );
+        // A policy the kernel does not know is not a merge.
+        let (result, _) = with(Some("union"));
+        assert!(!result.ok && result.output.is_none(), "{backend}");
+        assert!(result.conflicts.is_empty(), "{backend}");
+    }
+    // Lines of a text are not a group: both sides changing a method body
+    // at one place still conflict.
+    let body = ["def a\n  1\nend\n", "def a\n  1\n  2\nend\n", "def a\n  1\n  3\nend\n"];
+    let mut input = serde_json::to_value(request("merge3", &body)).unwrap();
+    input["policy"]["concurrent_additions"] = json!("keep_both");
+    let (result, _) = run(serde_json::from_value(input).unwrap());
+    assert!(!result.ok && result.conflicts.len() == 1);
 }

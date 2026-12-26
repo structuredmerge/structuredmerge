@@ -394,6 +394,7 @@ fn merge_sources(
                 fallback_policy: Some("none".into()),
                 conflict_marker_size: None,
                 labels: None,
+                concurrent_additions: None,
                 extra: BTreeMap::new(),
             }),
             provider_selection: MergeProviderSelection {

@@ -100,7 +100,7 @@ fn an_input_the_parser_rejects_is_merged_as_text() {
         let review = ast_merge::recursive_merge::merge_with_floor(
             sources,
             None,
-            ast_merge::recursive_merge::MergeMode::ThreeWay,
+            ast_merge::recursive_merge::MergeMode::three_way(),
             &|_| true,
         )
         .outcome

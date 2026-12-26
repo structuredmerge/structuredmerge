@@ -147,6 +147,7 @@ pub(crate) fn execute(
             if policy.render_policy == "source-preserving"
                 && ((!git && policy.labels.is_none() && policy.conflict_marker_size.is_none())
                     || (git && git_options.is_some()))
+                && policy.concurrent_additions_known()
                 && policy.extra.is_empty()
                 && policy.fallback_policy.as_deref().is_none_or(|p| p == "none") =>
         {

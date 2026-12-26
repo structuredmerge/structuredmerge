@@ -46,7 +46,8 @@ pub(crate) type Refusal<'a> = dyn Fn(&ParsedResult) -> Option<(&'static str, &'s
 #[derive(Default)]
 pub(crate) struct WalkPolicy<'a> {
     /// A parse the profile refuses though its parser accepted it: the code
-    /// and message of the parse error. A refused input stops the merge.
+    /// and message of the parse error. A three-way merge then merges the
+    /// files as text and says so in a warning; a two-way merge stops.
     pub refuse: Option<&'a Refusal<'a>>,
     /// The caller's conflict markers. The walk's own when `None`.
     pub markers: Option<ReviewMarkers>,
@@ -108,13 +109,21 @@ pub(crate) fn execute(
         return finalize(result, request, &none, context);
     }
     retain_parses(&mut result, &parsed);
-    if let Some(refuse) = policy.refuse {
-        for item in &parsed {
-            let Some((code, message)) =
+    // What a profile refuses though its parser accepted it (a comment in
+    // strict JSON) has no structure the profile may walk, exactly like what
+    // a parser rejects.
+    let refused: Vec<Option<(&'static str, &'static str)>> = parsed
+        .iter()
+        .map(|item| {
+            policy.refuse.and_then(|refuse| {
                 Some(item).filter(|item| item.document.output().ok).and_then(refuse)
-            else {
-                continue;
-            };
+            })
+        })
+        .collect();
+    if two_way && refused.iter().any(Option::is_some) {
+        for (item, (code, message)) in
+            parsed.iter().zip(&refused).filter_map(|(item, refusal)| Some((item, (*refusal)?)))
+        {
             diagnostic(
                 &mut result,
                 PortableCategory::ParseError,
@@ -129,9 +138,7 @@ pub(crate) fn execute(
                 }],
             );
         }
-        if !result.diagnostics.is_empty() {
-            return finalize(result, request, &none, context);
-        }
+        return finalize(result, request, &none, context);
     }
     let texts = parsed
         .iter()
@@ -160,13 +167,25 @@ pub(crate) fn execute(
 
     // Text is the floor. An input the parser rejects has no structure to
     // walk, so the three files are merged as text and the result says so.
-    if parsed.iter().any(|item| !item.document.output().ok) {
-        for item in parsed.iter().filter(|item| !item.document.output().ok) {
+    if parsed
+        .iter()
+        .zip(&refused)
+        .any(|(item, refusal)| !item.document.output().ok || refusal.is_some())
+    {
+        for (item, refusal) in parsed
+            .iter()
+            .zip(&refused)
+            .filter(|(item, refusal)| !item.document.output().ok || refusal.is_some())
+        {
+            let (code, message) = refusal.unwrap_or((
+                "parse.rejected_merged_as_text",
+                "the parser rejected this input; the files were merged as text",
+            ));
             diagnostic(
                 &mut result,
                 PortableCategory::ParseError,
-                "parse.rejected_merged_as_text",
-                "the parser rejected this input; the files were merged as text",
+                code,
+                message,
                 DiagnosticLayer::Parser,
                 vec![DiagnosticSourceRef {
                     source_id: item.source.descriptor().source_id.clone(),
@@ -180,7 +199,7 @@ pub(crate) fn execute(
                 record.blocking = false;
             }
         }
-        let merged = merge_with_floor(sources, None, MergeMode::ThreeWay, &|_| true);
+        let merged = merge_with_floor(sources, None, MergeMode::three_way(), &|_| true);
         result.verification.classification_reached = Some(true);
         result.verification.extra.insert("merge_decisions".into(), decisions(&merged.outcome));
         result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
@@ -238,7 +257,7 @@ pub(crate) fn execute(
         let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
         walk(None, &parsed[1], &parsed[0], mode, &reparse)
     } else {
-        walk(Some(&parsed[0]), &parsed[1], &parsed[2], MergeMode::ThreeWay, &reparse)
+        walk(Some(&parsed[0]), &parsed[1], &parsed[2], input.operation.three_way_mode(), &reparse)
     };
     if let Some(error) = failure.borrow_mut().take() {
         service_failure(&mut result, error);
@@ -300,16 +319,21 @@ pub(crate) fn execute(
                 if piece.revision == SourceRevision::Theirs { incoming } else { current };
             let source_range =
                 ByteRange { start_byte: piece.range.start, end_byte: piece.range.end };
-            let output_range = ByteRange { start_byte: at, end_byte: at + piece.range.len() };
+            let output_range = ByteRange { start_byte: at, end_byte: at + piece.len() };
             at = output_range.end_byte;
+            let digest = match piece.written {
+                Some(written) => ast_merge::byte_evidence::digest(written.as_bytes()),
+                None => document.range_digest(source_range.clone()).map_err(|error| CoreError {
+                    code: "operation.invalid_evidence".into(),
+                    message: error.to_string(),
+                })?,
+            };
             segments.push(DirectionalByteSegment {
                 id: format!("directional-fragment-{index}"),
                 source_id: document.descriptor().source_id.clone(),
                 source_role: document.descriptor().role,
-                sha256: document.range_digest(source_range.clone()).map_err(|error| CoreError {
-                    code: "operation.invalid_evidence".into(),
-                    message: error.to_string(),
-                })?,
+                sha256: digest,
+                written: piece.written.map(str::to_owned),
                 source_range,
                 output_range,
             });
@@ -350,6 +374,7 @@ pub(crate) fn execute(
         result.verification.retained_source_regions = Some(
             segments
                 .iter()
+                .filter(|segment| segment.written.is_none())
                 .map(|segment| ResultSourceRegion {
                     source_id: segment.source_id.clone(),
                     source_role: segment.source_role,
@@ -430,6 +455,7 @@ fn clean(
     result.verification.retained_source_regions = Some(
         segments
             .iter()
+            .filter(|segment| segment.written.is_none())
             .map(|segment| {
                 let role = role_of(segment.revision);
                 ResultSourceRegion {

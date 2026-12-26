@@ -116,6 +116,16 @@ pub struct MergeProfile {
     pub pair_fields: Option<(&'static str, &'static str)>,
 }
 
+impl MergeProfile {
+    /// Every separator a group of the profile declares: what a merge may
+    /// write where it has none to copy.
+    pub fn separators(&self) -> impl Iterator<Item = &'static str> {
+        self.rules
+            .iter()
+            .filter_map(|rule| rule.children.as_ref().and_then(|group| group.separator))
+    }
+}
+
 /// Read a normalized tree through `profile`.
 pub fn build_merge_tree(
     source: &str,
@@ -213,7 +223,7 @@ pub fn merge_text(
     theirs: &str,
 ) -> crate::ThreeWayMergeResult<String> {
     let sources = MergeSources { base, ours, theirs };
-    let mode = MergeMode::ThreeWay;
+    let mode = MergeMode::three_way();
     let mut trees = Vec::with_capacity(3);
     for (role, source) in [("base", base), ("ours", ours), ("theirs", theirs)] {
         match tree(source) {
@@ -488,6 +498,7 @@ impl<'a> Builder<'a> {
             // In a separated group a member ends where its text does: the
             // separator and the rest of the line are the group's.
             let tail = group.separator.map(|separator| Tail {
+                text: separator,
                 separator: self.separator_after(content_end, owned.end, separator),
                 end: owned.end,
             });
@@ -559,7 +570,7 @@ impl<'a> Builder<'a> {
         holder: &ProfileNode<'a>,
         range: &Range<usize>,
         group: &ChildGroupRule,
-        separator: &str,
+        separator: &'static str,
     ) -> Option<MergeShape> {
         let span = &holder.node.span.range;
         if span.start_byte < range.start
@@ -592,8 +603,8 @@ impl<'a> Builder<'a> {
             let tail = match next {
                 // Two members with nothing between them are not separated.
                 Some(_) if found.is_empty() => return None,
-                Some(next) => Tail { separator: found, end: next },
-                None => Tail { end: found.end, separator: found },
+                Some(next) => Tail { separator: found, end: next, text: separator },
+                None => Tail { end: found.end, separator: found, text: separator },
             };
             if start > after {
                 children.push(MergeNode::text(after..start));

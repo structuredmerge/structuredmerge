@@ -54,7 +54,7 @@ fn merge(
 ) -> (RecursiveMergeOutcome, String) {
     let sources = MergeSources { base, ours, theirs };
     let outcome =
-        merge_trees(sources, Some(&tree(base)), &tree(ours), &tree(theirs), MergeMode::ThreeWay);
+        merge_trees(sources, Some(&tree(base)), &tree(ours), &tree(theirs), MergeMode::three_way());
     let output = outcome.render(&sources);
     (outcome, output)
 }
