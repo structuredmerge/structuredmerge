@@ -438,6 +438,7 @@ functions = [
   "replace_parser_host",
   "register_rust_syn_parser",
   "register_typescript_oxc_parser",
+  "register_prism_parser",
   "parser_registry_inventory",
   "parser_selection_report",
   "parser_selection_report_controlled",

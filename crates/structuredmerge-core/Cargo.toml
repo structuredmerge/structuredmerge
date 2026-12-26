@@ -19,6 +19,7 @@ bash-merge = { version = "0.6.0", path = "../bash-merge" }
 go-merge = { version = "0.6.0", path = "../go-merge" }
 json-merge = { version = "0.6.0", path = "../json-merge" }
 markdown-merge = { version = "0.6.0", path = "../markdown-merge" }
+prism-merge = { version = "0.6.0", path = "../prism-merge" }
 python-merge = { version = "0.6.0", path = "../python-merge" }
 rbs-merge = { version = "0.6.0", path = "../rbs-merge" }
 ruby-merge = { version = "0.6.0", path = "../ruby-merge" }
@@ -29,9 +30,6 @@ structuredmerge-toml-merge = { version = "0.6.0", path = "../toml-merge" }
 tree-haver = { version = "0.6.0", path = "../tree-haver" }
 typescript-merge = { version = "0.6.0", path = "../typescript-merge" }
 yaml-merge = { version = "0.6.0", path = "../yaml-merge" }
-
-[dev-dependencies]
-prism-merge = { version = "0.6.0", path = "../prism-merge" }
 
 [lints]
 workspace = true

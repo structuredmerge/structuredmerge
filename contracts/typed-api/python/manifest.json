@@ -1,11 +1,11 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "python",
-  "review_reason": "ThreeWayMergePolicy gains the optional concurrent_additions field (conflict or keep_both); additive",
+  "review_reason": "Export explicit, idempotent registration for the bundled Prism parser.",
   "files": {
-    "structuredmerge_core/__init__.py": "d87f71b936fb126541b08a87ea3d2400372efc1eb9f6a592fd8f65a9556ffb4d",
-    "structuredmerge_core/_native.pyi": "21ac8d30fc8507c0e1ec446738dbe3f83a2471a81f7cf77656e6caa1bd5a96e5",
-    "structuredmerge_core/api.py": "f50d64988a9e2616c170025c8b8a36659627c0b347895dd3e743f84fbfe0fad7",
+    "structuredmerge_core/__init__.py": "043b84d8bf37331443aa99d302524e84870305df27a790fa61e787de83daca1f",
+    "structuredmerge_core/_native.pyi": "c87328d13d10bb3cd224fa045d8525122970a310dc4b65f4d3e1c150d330c1a0",
+    "structuredmerge_core/api.py": "1a0a110e099160ea89a8c5fa2f03a0a6bdb5718628f4aeffbe19b985ae0d3c2c",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
     "structuredmerge_core/options.py": "8c676972d8845c24f3ab83f531d67cd3c28bcc4903c7cdacf4fc04156eabcbeb",
     "structuredmerge_core/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

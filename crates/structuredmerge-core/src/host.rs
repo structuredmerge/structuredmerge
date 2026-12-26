@@ -434,6 +434,34 @@ fn registered_typescript_oxc_parser(
     }
 }
 
+/// Register the bundled Ruby Prism parser as `prism` in the shared registry.
+/// Repeated registration returns the same descriptor and never replaces another provider.
+pub fn register_prism_parser() -> Result<ParserProviderDescriptor, CoreError> {
+    let provider = prism_merge::PrismProvider::new();
+    let descriptor = provider.descriptor().clone();
+    match registry().register(Arc::new(provider)) {
+        Ok(_) => Ok(descriptor),
+        Err(tree_haver::service::RegistrationError::DuplicateId) => {
+            let existing = parser_registry_inventory()?
+                .providers
+                .into_iter()
+                .find(|provider| provider.id == descriptor.id);
+            if existing.as_ref() == Some(&descriptor) {
+                Ok(descriptor)
+            } else {
+                Err(CoreError {
+                    code: "registration".into(),
+                    message: format!(
+                        "parser provider ID {:?} is already registered for another provider",
+                        descriptor.id
+                    ),
+                })
+            }
+        }
+        Err(error) => Err(CoreError { code: "registration".into(), message: format!("{error:?}") }),
+    }
+}
+
 /// Opt into a Rust-owned language-pack parser in TreeHaver's shared registry.
 /// Registration does not load a grammar or replace an existing provider. Probe
 /// and parse may load/download grammars under the configured language-pack policy.
