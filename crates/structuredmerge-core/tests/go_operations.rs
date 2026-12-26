@@ -472,6 +472,14 @@ fn directional_go_places_what_the_template_adds_by_rule() {
             "package main\nfunc f() {}\n",
             "package main\nimport \"fmt\"\nfunc g() { fmt.Println(1) }\nfunc f() {}\n",
         ),
+        // Go puts imports before other declarations: a function the template
+        // has after an import both hold goes after the destination's last
+        // import, not between its imports.
+        (
+            "package main\nimport \"a\"\nfunc g() {}\nfunc f() {}\n",
+            "package main\nimport \"a\"\nimport \"b\"\nfunc f() {}\n",
+            "package main\nimport \"a\"\nimport \"b\"\nfunc g() {}\nfunc f() {}\n",
+        ),
         // The destination's order is kept; an addition waits for the sibling
         // before it and every paired sibling before that one.
         (

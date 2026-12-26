@@ -748,59 +748,20 @@ pub fn merge_go(
         };
     }
 
-    let template_analysis = template.analysis.expect("successful parse should include analysis");
-    let destination_analysis =
-        destination.analysis.expect("successful parse should include analysis");
-    let destination_declarations = destination_analysis
-        .declarations
-        .iter()
-        .map(|item| item.path.clone())
-        .collect::<std::collections::HashSet<_>>();
-    let import_lines = destination_analysis
-        .imports
-        .iter()
-        .map(|item| item.text.clone())
-        .collect::<Vec<_>>()
-        .join("");
-    let merged_declarations = [
-        destination_analysis.declarations.iter().map(|item| item.text.clone()).collect::<Vec<_>>(),
-        template_analysis
-            .declarations
-            .iter()
-            .filter(|item| !destination_declarations.contains(&item.path))
-            .map(|item| item.text.clone())
-            .collect::<Vec<_>>(),
-    ]
-    .concat()
-    .join("\n")
-    .trim()
-    .to_string();
-
-    let package_clause = package_clause_text(destination_source).unwrap_or_default();
-    let output = [package_clause, import_lines.trim().to_string(), merged_declarations]
-        .into_iter()
-        .filter(|section| !section.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-
-    MergeResult {
-        ok: true,
-        diagnostics: vec![],
-        output: Some(format!("{output}\n")),
-        policies: vec![destination_wins_array_policy()],
+    // Both inputs parse: the merge is the recursive walk without a base,
+    // the destination preferred and what only the template has added.
+    match recursive::merge_text_two_way(template_source, destination_source) {
+        Ok(output) => {
+            MergeResult { ok: true, diagnostics: vec![], output: Some(output), policies: vec![] }
+        }
+        Err(message) => MergeResult {
+            ok: false,
+            diagnostics: vec![ast_merge::error_diagnostic(
+                ast_merge::DiagnosticCategory::UnsupportedFeature,
+                message,
+            )],
+            output: None,
+            policies: vec![],
+        },
     }
-}
-
-fn package_clause_text(source: &str) -> Option<String> {
-    let parsed = parse_normalized_with_language_pack(&parse_request(source));
-    if !parsed.ok {
-        return None;
-    }
-    let index = NormalizedTreeIndex::new(&parsed.nodes).ok()?;
-    let root = index.root(&parsed.root_id).ok()?;
-    index
-        .children(root)
-        .into_iter()
-        .find(|node| node.kind == "package_clause")
-        .map(|node| node.source_fragment.trim().to_string())
 }

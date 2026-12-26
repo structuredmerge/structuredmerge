@@ -45,12 +45,16 @@ pub struct MergeNode {
     /// The identity a profile gives the node among its siblings. A node
     /// without one is identified by its text.
     pub key: Option<String>,
+    /// Where the node's kind belongs among its siblings, when its profile
+    /// orders kinds: a lower rank comes before a higher one. `None` may sit
+    /// anywhere.
+    pub rank: Option<u8>,
     pub shape: MergeShape,
 }
 
 impl MergeNode {
     pub fn text(range: Range<usize>) -> Self {
-        Self { range, key: None, shape: MergeShape::Text }
+        Self { range, key: None, rank: None, shape: MergeShape::Text }
     }
 }
 
@@ -402,6 +406,7 @@ impl<'a> Walk<'a> {
                     nodes.push(MergeNode {
                         range: at..at + line.len(),
                         key: None,
+                        rank: None,
                         shape: MergeShape::Line,
                     });
                     at += line.len();
@@ -429,6 +434,7 @@ impl<'a> Walk<'a> {
                     .map(|range| MergeNode {
                         range: node.range.start + range.start..node.range.start + range.end,
                         key: None,
+                        rank: None,
                         shape: MergeShape::Atom,
                     })
                     .collect();
@@ -990,37 +996,19 @@ impl<'a> Walk<'a> {
                 }
             }
         }
+        // The output order: the destination's children in their order, each
+        // group of template-only children after the sibling it follows.
+        let mut order: Vec<(bool, usize)> = Vec::new();
         let mut consumed = vec![false; theirs.len()];
         let mut waiting = 0;
         let mut next_group = 0;
-        let add = |walk: &mut Self, at: usize| {
-            let item = &theirs[at];
-            if !replaces[at] && !add_template_only {
-                return;
-            }
-            walk.begin_line(SourceRevision::Theirs, item.node.range.start);
-            if replaces[at] {
-                let path = Self::child_path(path, item);
-                walk.decide(&path, level, item.text, "preference_template");
-                walk.emit(SourceRevision::Theirs, item.node.range.clone());
-            } else {
-                walk.child(path, level, None, None, Some(item));
-            }
-        };
         if let Some((None, group)) = groups.first() {
-            group.iter().for_each(|at| add(self, *at));
+            order.extend(group.iter().map(|at| (true, *at)));
             next_group = 1;
         }
-        for (index, item) in ours.iter().enumerate() {
-            if dropped_ours[index] {
-                continue;
-            }
-            self.begin_line(SourceRevision::Ours, item.node.range.start);
-            let Some(at) = pair[index] else {
-                self.child(path, level, None, Some(item), None);
-                continue;
-            };
-            self.child(path, level, None, Some(item), Some(&theirs[at]));
+        for index in (0..ours.len()).filter(|index| !dropped_ours[*index]) {
+            order.push((false, index));
+            let Some(at) = pair[index] else { continue };
             consumed[at] = true;
             // The first paired template child the destination has not reached.
             while waiting < theirs.len() && (!paired[waiting] || consumed[waiting]) {
@@ -1029,13 +1017,79 @@ impl<'a> Walk<'a> {
             while let Some((Some(under), group)) = groups.get(next_group)
                 && *under < waiting
             {
-                group.iter().for_each(|at| add(self, *at));
+                order.extend(group.iter().map(|at| (true, *at)));
                 next_group += 1;
             }
         }
         for (_, group) in &groups[next_group.min(groups.len())..] {
-            group.iter().for_each(|at| add(self, *at));
+            order.extend(group.iter().map(|at| (true, *at)));
         }
+        Self::rank_order(&mut order, ours, theirs);
+
+        for (template, index) in order {
+            if !template {
+                let item = &ours[index];
+                self.begin_line(SourceRevision::Ours, item.node.range.start);
+                self.child(path, level, None, Some(item), pair[index].map(|at| &theirs[at]));
+                continue;
+            }
+            let item = &theirs[index];
+            if !replaces[index] && !add_template_only {
+                continue;
+            }
+            self.begin_line(SourceRevision::Theirs, item.node.range.start);
+            if replaces[index] {
+                let path = Self::child_path(path, item);
+                self.decide(&path, level, item.text, "preference_template");
+                self.emit(SourceRevision::Theirs, item.node.range.clone());
+            } else {
+                self.child(path, level, None, None, Some(item));
+            }
+        }
+    }
+
+    /// Apply the profile's order of kinds to where template-only children
+    /// go. A ranked template child is moved, as little as possible, to sit
+    /// after every destination child of a lower rank and before every one of
+    /// a higher rank. Destination children are never moved; when their own
+    /// order breaks the ranks there is no such place and the child stays.
+    fn rank_order(order: &mut Vec<(bool, usize)>, ours: &[Item<'a>], theirs: &[Item<'a>]) {
+        if theirs.iter().all(|item| item.node.rank.is_none()) {
+            return;
+        }
+        let kept: Vec<Option<u8>> = order
+            .iter()
+            .filter(|(template, _)| !template)
+            .map(|(_, index)| ours[*index].node.rank)
+            .collect();
+        // Each entry's slot: how many destination children come before it.
+        let mut slot = 0;
+        let mut placed: Vec<(usize, usize, (bool, usize))> = Vec::new();
+        for (position, entry) in order.iter().enumerate() {
+            let (template, index) = *entry;
+            if !template {
+                placed.push((2 * slot + 1, position, *entry));
+                slot += 1;
+                continue;
+            }
+            let mut at = slot;
+            if let Some(rank) = theirs[index].node.rank {
+                let after = kept
+                    .iter()
+                    .rposition(|other| other.is_some_and(|other| other < rank))
+                    .map_or(0, |last| last + 1);
+                let before = kept
+                    .iter()
+                    .position(|other| other.is_some_and(|other| other > rank))
+                    .unwrap_or(kept.len());
+                if after <= before {
+                    at = at.clamp(after, before);
+                }
+            }
+            placed.push((2 * at, position, *entry));
+        }
+        placed.sort();
+        *order = placed.into_iter().map(|(_, _, entry)| entry).collect();
     }
 
     /// Children with no base between them: both sides added them.

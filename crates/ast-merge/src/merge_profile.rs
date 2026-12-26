@@ -72,6 +72,10 @@ pub struct KindRule {
     pub key: KeyRule,
     /// `None`: the node is text.
     pub children: Option<ChildGroupRule>,
+    /// Where the kind belongs among its siblings: a lower rank comes before
+    /// a higher one. `None` may sit anywhere. This is the group's order
+    /// policy, for a language whose grammar fixes where kinds go.
+    pub rank: Option<u8>,
 }
 
 #[derive(Clone, Copy)]
@@ -127,7 +131,7 @@ impl<'a> Builder<'a> {
             .and_then(|rule| rule.children)
             .and_then(|group| self.group(&view, &range, &group))
             .unwrap_or(MergeShape::Text);
-        MergeNode { range, key, shape }
+        MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), shape }
     }
 
     /// Partition `range` into the members of the group and the text between

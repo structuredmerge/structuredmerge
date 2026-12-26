@@ -130,8 +130,11 @@ The owner insertion planner is not run and no longer exists for Go.
 - Every current byte is kept, in its order. `render_report.strategy` is
   `directional-source-plan` and the result contract checks it as before.
 - A declaration only the incoming source has follows the paired incoming
-  sibling before it. An import it brings therefore follows the package clause
-  or the imports both hold.
+  sibling before it, within Go's order of kinds: the package clause, then
+  imports, then every other declaration (`rank` in `GO_PROFILE`). An import
+  it brings goes before the current source's first declaration; a function it
+  brings goes after the current source's last import.
+- `go_merge::merge_go`, the string facade, runs the same walk.
 - A declaration both hold and that differs is walked: a statement only the
   incoming source has is added, the current source's statements are kept, and
   a line that differs is the current source's line, whole.

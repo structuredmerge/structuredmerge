@@ -58,6 +58,27 @@ pub fn merge_text(base: &str, ours: &str, theirs: &str) -> ast_merge::ThreeWayMe
         .three_way_result(&sources)
 }
 
+/// Merge `template` into `destination` without a base: the destination is
+/// preferred and what only the template has is added. The output parses and
+/// holds no keyed child that neither side has, or the texts are merged as
+/// text.
+pub fn merge_text_two_way(template: &str, destination: &str) -> Result<String, String> {
+    let tree = |source: &str| -> Result<MergeNode, String> {
+        let parsed = tree_haver::parse_normalized_with_language_pack(&crate::parse_request(source));
+        if !parsed.ok {
+            return Err(parsed.diagnostics.join("; "));
+        }
+        build_merge_tree(source, &parsed.nodes, &parsed.root_id, &GO_PROFILE)
+    };
+    let (ours, theirs) = (tree(destination)?, tree(template)?);
+    let sources = MergeSources { base: "", ours: destination, theirs: template };
+    let accepted =
+        |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &ours, &theirs));
+    let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
+    let merged = merge_with_floor(sources, Some((None, &ours, &theirs)), mode, &accepted);
+    merged.outcome.is_clean().then_some(merged.output).ok_or("two-way merge left a conflict".into())
+}
+
 fn source_text(parsed: &ParsedResult) -> Result<&str, String> {
     std::str::from_utf8(parsed.source.bytes()).map_err(|error| error.to_string())
 }
