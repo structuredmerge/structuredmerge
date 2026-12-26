@@ -90,7 +90,7 @@ error_type = "CoreError"
 error_constructor = "structuredmerge_core::CoreError::new({msg})"
 
 # merge_yaml_template exists for hosts that cannot register a parser host
-# (Node, Go via FFI). Ruby and Python merge YAML through merge_yaml_mapping with Psych;
+# (Node, Go via FFI). Ruby and Python merge YAML through execute_operation with a host parser;
 # keep it out of their reviewed typed API until a host asks for it.
 [crates.ruby]
 exclude_functions = ["merge_yaml_template"]
@@ -139,8 +139,6 @@ exclude_functions = [
   "execute_operation_controlled",
   "execute_workflow_batch_at_registry_controlled",
   "execute_workflow_batch_controlled",
-  "merge_python_declarations_controlled",
-  "merge_yaml_mapping_controlled",
   "parse_sources_controlled",
   "parser_selection_report_controlled",
   "workflow_selection_reports_controlled",
@@ -347,10 +345,8 @@ types = [
   "CapabilityQuery",
   "CapabilityObservation",
   "CapabilityManifest",
-  "NativeMergeResult",
   "YamlTemplateMergeResult",
   "NativeAnalysisRejection",
-  "RetainedSourceSegment",
   "ThreeWayMergeOutcome",
   "Diagnostic",
   "DiagnosticCategory",
@@ -450,10 +446,6 @@ functions = [
   "register_cached_language_pack_parser",
   "unregister_parser_provider",
   "merge_yaml_template",
-  "merge_yaml_mapping",
-  "merge_yaml_mapping_controlled",
-  "merge_python_declarations",
-  "merge_python_declarations_controlled",
 ]
 
 [crates.exclude]
@@ -523,26 +515,6 @@ args = [
 [crates.e2e.calls.capability_inventory]
 function = "run_capability_inventory"
 module = "native_merge_fixture"
-
-[crates.e2e.calls.yaml_native_merge]
-function = "run_yaml_native_merge"
-module = "native_merge_fixture"
-skip_languages = ["python"]
-args = [
-  { name = "base", field = "input.base", type = "string" },
-  { name = "ours", field = "input.ours", type = "string" },
-  { name = "theirs", field = "input.theirs", type = "string" },
-]
-
-[crates.e2e.calls.python_native_merge]
-function = "run_python_native_merge"
-module = "native_merge_fixture"
-skip_languages = ["ruby"]
-args = [
-  { name = "base", field = "input.base", type = "string" },
-  { name = "ours", field = "input.ours", type = "string" },
-  { name = "theirs", field = "input.theirs", type = "string" },
-]
 
 [crates.e2e.calls.yaml_common_analyze]
 function = "run_yaml_common_analyze"

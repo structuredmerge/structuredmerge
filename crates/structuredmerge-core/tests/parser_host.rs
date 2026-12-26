@@ -300,62 +300,6 @@ fn facade_calls_typed_host_batches_through_tree_haver_and_keeps_native_failure()
     assert_eq!(results[0].selection.selected_backend.as_deref(), Some("core-test"));
     assert_eq!(host.calls.load(Ordering::SeqCst), 1);
     assert_eq!(host.descriptions.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        merge_yaml_mapping(vec![request.clone()], limits.clone()).unwrap_err().code,
-        "invalid_merge_inputs"
-    );
-    assert_eq!(host.calls.load(Ordering::SeqCst), 1);
-    let mapping_requests: Vec<_> = [SourceRole::Base, SourceRole::Ours, SourceRole::Theirs]
-        .into_iter()
-        .enumerate()
-        .map(|(index, role)| ParseRequest {
-            language: "yaml".into(),
-            request_id: format!("mapping-{index}"),
-            source: source_input(
-                format!("mapping-{index}"),
-                role,
-                SourceEncoding::Utf8,
-                b"a: [\n".to_vec(),
-            )
-            .unwrap(),
-            ..request.clone()
-        })
-        .collect();
-    assert_eq!(
-        merge_yaml_mapping(
-            mapping_requests.clone(),
-            ParseLimits { max_input_bytes: 0, ..limits.clone() },
-        )
-        .unwrap_err()
-        .code,
-        "resource.limit"
-    );
-    assert_eq!(host.calls.load(Ordering::SeqCst), 1);
-    let rejected = merge_yaml_mapping(mapping_requests, limits.clone()).unwrap();
-    assert_eq!(rejected.outcome, ThreeWayMergeOutcome::Error);
-    assert!(rejected.output.is_none());
-    assert_eq!(rejected.input_parses.len(), 3);
-    assert_eq!(rejected.diagnostics.len(), 3);
-    assert!(
-        rejected.diagnostics.iter().all(|diagnostic| diagnostic.severity
-            == structuredmerge_core::DiagnosticSeverity::Error
-            && diagnostic.category == structuredmerge_core::DiagnosticCategory::ParseError)
-    );
-    assert!(rejected.input_parses.iter().all(|parsed| !parsed.parsed.ok));
-    assert!(
-        rejected
-            .input_parses
-            .iter()
-            .all(|parsed| parsed.parsed.diagnostics[0].code.as_deref() == Some("test.syntax"))
-    );
-    assert_eq!(
-        rejected.sources.iter().map(|source| source.role).collect::<Vec<_>>(),
-        vec![SourceRole::Base, SourceRole::Ours, SourceRole::Theirs]
-    );
-    let parsed = rejected.rejected_parse.unwrap();
-    assert_eq!(parsed.parsed.source.role, SourceRole::Base);
-    assert_eq!(parsed.parsed.diagnostics[0].code.as_deref(), Some("test.syntax"));
-    assert_eq!(host.calls.load(Ordering::SeqCst), 2);
     unregister_parser_host("core-test".into()).unwrap();
     let removed = parser_registry_inventory().unwrap();
     assert!(removed.providers.is_empty());
@@ -366,7 +310,7 @@ fn facade_calls_typed_host_batches_through_tree_haver_and_keeps_native_failure()
     assert_eq!(unavailable.selected_backend, None);
     assert!(unavailable.candidates.is_empty());
     assert_eq!(parse_sources(vec![request], limits).unwrap_err().code, "selection.no_parser");
-    assert_eq!(host.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(host.calls.load(Ordering::SeqCst), 1);
 }
 
 struct PluginHost {

@@ -594,15 +594,15 @@ module NativeMergeFixture
     run_yaml_common("merge3", [base, ours, theirs])
   end
 
-  def run_yaml_native_merge(base, ours, theirs)
-    host = TypedPsychHost.new
-    StructuredmergeCore.register_parser_host(host)
-    begin
-      result = StructuredmergeCore.merge_yaml_mapping(merge_requests([base, ours, theirs]), merge_limits)
-      raise "fixture did not call the native parser" unless host.calls.positive?
-      result
-    ensure
-      StructuredmergeCore.unregister_parser_host("ruby.typed.psych")
-    end
+  # Three-way merge through the common operation, the only merge entry point.
+  def merge3(sources, limits = merge_limits, control = nil)
+    request = common_request("merge3", sources)
+    return StructuredmergeCore.execute_operation(request, limits) unless control
+
+    StructuredmergeCore.execute_operation_controlled(request, limits, control)
+  end
+
+  def diagnostic_codes(result)
+    result.diagnostics.map { |record| record.canonical.code }
   end
 end

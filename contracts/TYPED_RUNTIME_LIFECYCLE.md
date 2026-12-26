@@ -52,8 +52,7 @@ deadline is reset between input parsing and output verification.
 ## Cooperative cancellation
 
 Create an opaque token with `create_operation_control()`, then pass it to
-`parse_sources_controlled`, `merge_yaml_mapping_controlled`, or
-`merge_python_declarations_controlled`. Call `cancel()` from a runtime thread;
+`parse_sources_controlled` or `execute_operation_controlled`. Call `cancel()` from a runtime thread;
 `is_cancelled()` reports its one-way state. Repeated cancellation is harmless.
 A cancelled token stays cancelled: create a new token for an independent run.
 Sharing a token intentionally cancels every operation using it. Existing entry

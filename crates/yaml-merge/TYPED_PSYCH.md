@@ -7,8 +7,8 @@ values as alternating children, which the profile's `pair_fields` joins into
 one entry. Sequences, scalars and flow collections are text. What the profile
 does not describe (a complex key, for one) is merged as text, never refused.
 
-`typed::mapping_owners` and `typed::mapping_analysis` remain for `analyze`,
-`diff2` and the older `merge_yaml_mapping` entry point. They consume
+`typed::mapping_owners` and `typed::mapping_analysis` remain for `analyze`
+and `diff2`. They consume
 `structuredmerge.extension/ruby-psych/v1` syntax facts and accept only a
 single block mapping with unique, unambiguous string keys; nested values are
 whole owners there.

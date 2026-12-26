@@ -165,6 +165,10 @@ pub(crate) fn execute(
     let last = RefCell::new(None::<(String, ParsedResult)>);
     let failure = RefCell::new(None);
     let reparse = |text: &str| -> Option<ParsedResult> {
+        // A parser that failed is not asked again.
+        if failure.borrow().is_some() {
+            return None;
+        }
         let mut verification = verification.clone();
         verification.source = source_input(
             output_id.clone(),

@@ -27,9 +27,9 @@ What it exposes:
   `parser_selection_report`. A host supplies syntax facts; TreeHaver owns the
   registry, selection, dispatch and result validation. Built-in registrations
   cover the language pack, `syn` and Oxc.
-- **Native merges.** `merge_yaml_mapping` and `merge_python_declarations`
-  return a `NativeMergeResult` with conflicts, parse evidence for every input,
-  and a `RetainedSourceSegment` for every output byte.
+- **Merges.** `execute_operation` is the one merge entry point, for every
+  family. Its result carries conflicts, diagnostics, verification and a render
+  report naming the source of every output byte.
 - **Diff and edits.** `diff_native_owners` and `apply_explicit_source_edits`.
 - **Templates and structural edits.** Typed projections of
   [`ast-template`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-template)
@@ -99,7 +99,7 @@ let python = profiles.iter().find(|profile| profile.family == "python").unwrap()
 
 assert_eq!(python.id, "kernel.python.native_declarations.v1");
 assert_eq!(python.operation, "merge3");
-assert_eq!(python.entry_point, "merge_python_declarations");
+assert_eq!(python.entry_point, "execute_operation");
 assert!(python.experimental);
 assert!(!python.approved_as_default);
 ```
