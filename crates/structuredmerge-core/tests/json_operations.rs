@@ -857,6 +857,45 @@ fn common_strict_json_comments_are_parse_errors_of_their_role() {
     assert!(result.ok, "{:?}", result.diagnostics);
 }
 
+/// A three-way merge does not fail on what its dialect refuses: the files
+/// are merged as text, and a warning names the source and the reason.
+#[test]
+fn common_merge3_of_a_refused_dialect_is_text_with_a_warning() {
+    for (dialect, texts, code, expected) in [
+        (
+            "json",
+            [
+                "{\n  \"a\": 1,\n  \"m\": 0,\n  \"n\": 0,\n  \"b\": 1\n}\n",
+                "{\n  // note\n  \"a\": 2,\n  \"m\": 0,\n  \"n\": 0,\n  \"b\": 1\n}\n",
+                "{\n  \"a\": 1,\n  \"m\": 0,\n  \"n\": 0,\n  \"b\": 2\n}\n",
+            ],
+            "json.strict_comment_rejected",
+            "{\n  // note\n  \"a\": 2,\n  \"m\": 0,\n  \"n\": 0,\n  \"b\": 2\n}\n",
+        ),
+        (
+            "jsonc",
+            [
+                "{\n  a: 1,\n  m: 0,\n  n: 0,\n  b: 1\n}\n",
+                "{\n  a: 2,\n  m: 0,\n  n: 0,\n  b: 1\n}\n",
+                "{\n  a: 1,\n  m: 0,\n  n: 0,\n  b: 2\n}\n",
+            ],
+            "json.dialect_rejected",
+            "{\n  a: 2,\n  m: 0,\n  n: 0,\n  b: 2\n}\n",
+        ),
+    ] {
+        let (result, _) = run(request("merge3", dialect, &texts));
+        assert!(result.ok, "{dialect} {:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some(expected));
+        assert_eq!(result.render_report["strategy"], "text-source-plan");
+        assert_eq!(result.verification.output_reparsed, Some(false));
+        let diagnostic = serde_json::to_value(&result.diagnostics[0]).unwrap();
+        let diagnostic = diagnostic.get("canonical").unwrap_or(&diagnostic);
+        assert_eq!(diagnostic["code"], code);
+        assert_eq!(diagnostic["severity"], "warning");
+        assert_eq!(diagnostic["blocking"], false);
+    }
+}
+
 /// The value a fixture assertion names: `a.b[0].c`, or `a[key]`.
 fn fixture_field<'a>(result: &'a Value, field: &str) -> &'a Value {
     let mut value = result;

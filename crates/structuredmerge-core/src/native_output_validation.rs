@@ -51,13 +51,21 @@ pub(crate) fn validate(
             .and_then(|value| serde_json::from_value(value).ok()),
         _ => None,
     };
-    // A text merge stands on no parse: at least one input was rejected, and
-    // the output is claimed only as a partition of input bytes.
+    // A text merge stands on no parse: at least one input was rejected by
+    // its parser, or refused by the profile in a parse-error warning that
+    // names it, and the output is claimed only as a partition of input bytes.
+    let refused = result.diagnostics.iter().any(|record| {
+        matches!(record, crate::portable_diagnostic::DiagnosticRecord::Canonical(diagnostic)
+            if diagnostic.category == crate::portable_diagnostic::PortableCategory::ParseError
+                && !diagnostic.blocking
+                && !diagnostic.source_refs.is_empty())
+    });
     let text_floor = result.operation == OperationKind::Merge3
         && result.render_report.get("strategy").and_then(|value| value.as_str())
             == Some("text-source-plan");
     if text_floor
-        && (inputs.iter().all(|input| input.parsed.ok) || result.extra.contains_key("output_parse"))
+        && ((inputs.iter().all(|input| input.parsed.ok) && !refused)
+            || result.extra.contains_key("output_parse"))
     {
         return Err(Invalid);
     }

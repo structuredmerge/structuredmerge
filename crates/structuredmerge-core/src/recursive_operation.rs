@@ -46,7 +46,8 @@ pub(crate) type Refusal<'a> = dyn Fn(&ParsedResult) -> Option<(&'static str, &'s
 #[derive(Default)]
 pub(crate) struct WalkPolicy<'a> {
     /// A parse the profile refuses though its parser accepted it: the code
-    /// and message of the parse error. A refused input stops the merge.
+    /// and message of the parse error. A three-way merge then merges the
+    /// files as text and says so in a warning; a two-way merge stops.
     pub refuse: Option<&'a Refusal<'a>>,
     /// The caller's conflict markers. The walk's own when `None`.
     pub markers: Option<ReviewMarkers>,
@@ -108,13 +109,21 @@ pub(crate) fn execute(
         return finalize(result, request, &none, context);
     }
     retain_parses(&mut result, &parsed);
-    if let Some(refuse) = policy.refuse {
-        for item in &parsed {
-            let Some((code, message)) =
+    // What a profile refuses though its parser accepted it (a comment in
+    // strict JSON) has no structure the profile may walk, exactly like what
+    // a parser rejects.
+    let refused: Vec<Option<(&'static str, &'static str)>> = parsed
+        .iter()
+        .map(|item| {
+            policy.refuse.and_then(|refuse| {
                 Some(item).filter(|item| item.document.output().ok).and_then(refuse)
-            else {
-                continue;
-            };
+            })
+        })
+        .collect();
+    if two_way && refused.iter().any(Option::is_some) {
+        for (item, (code, message)) in
+            parsed.iter().zip(&refused).filter_map(|(item, refusal)| Some((item, (*refusal)?)))
+        {
             diagnostic(
                 &mut result,
                 PortableCategory::ParseError,
@@ -129,9 +138,7 @@ pub(crate) fn execute(
                 }],
             );
         }
-        if !result.diagnostics.is_empty() {
-            return finalize(result, request, &none, context);
-        }
+        return finalize(result, request, &none, context);
     }
     let texts = parsed
         .iter()
@@ -160,13 +167,25 @@ pub(crate) fn execute(
 
     // Text is the floor. An input the parser rejects has no structure to
     // walk, so the three files are merged as text and the result says so.
-    if parsed.iter().any(|item| !item.document.output().ok) {
-        for item in parsed.iter().filter(|item| !item.document.output().ok) {
+    if parsed
+        .iter()
+        .zip(&refused)
+        .any(|(item, refusal)| !item.document.output().ok || refusal.is_some())
+    {
+        for (item, refusal) in parsed
+            .iter()
+            .zip(&refused)
+            .filter(|(item, refusal)| !item.document.output().ok || refusal.is_some())
+        {
+            let (code, message) = refusal.unwrap_or((
+                "parse.rejected_merged_as_text",
+                "the parser rejected this input; the files were merged as text",
+            ));
             diagnostic(
                 &mut result,
                 PortableCategory::ParseError,
-                "parse.rejected_merged_as_text",
-                "the parser rejected this input; the files were merged as text",
+                code,
+                message,
                 DiagnosticLayer::Parser,
                 vec![DiagnosticSourceRef {
                     source_id: item.source.descriptor().source_id.clone(),
