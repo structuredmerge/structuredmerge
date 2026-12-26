@@ -1084,3 +1084,59 @@ fn rust_syn_parse_diagnostic_preserves_utf8_byte_span_through_core() {
         fixture["expected"]["diagnostic_text"].as_str().unwrap()
     );
 }
+
+/// The assertions the bindings' generated tests make from the shared
+/// fixtures hold in the kernel: `ok`, `output` and the conflict count.
+#[test]
+fn shared_fixture_assertions_hold_for_merges() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../fixtures/polyglot/typed-core");
+    let mut checked = 0;
+    let mut paths: Vec<_> =
+        std::fs::read_dir(&dir).unwrap().filter_map(|entry| Some(entry.ok()?.path())).collect();
+    paths.sort();
+    for path in paths {
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if !(["rust_merge"].iter().any(|prefix| name.starts_with(prefix))
+            && name.ends_with(".json"))
+        {
+            continue;
+        }
+        let fixture: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let (input, call) = (&fixture["input"], fixture["call"].as_str().unwrap_or(""));
+        let text = |role: &str| input[role].as_str();
+        let (operation, texts) = if call.ends_with("_common_merge3") {
+            let (Some(base), Some(ours), Some(theirs)) =
+                (text("base"), text("ours"), text("theirs"))
+            else {
+                continue;
+            };
+            ("merge3", vec![base, ours, theirs])
+        } else if call.ends_with("_common_merge2") {
+            let (Some(incoming), Some(current)) = (text("incoming"), text("current")) else {
+                continue;
+            };
+            ("merge2", vec![incoming, current])
+        } else {
+            continue;
+        };
+        let Some(assertions) = fixture["assertions"].as_array() else { continue };
+        let (result, _) = run(request(operation, &texts));
+        for assertion in assertions {
+            let value = &assertion["value"];
+            match (assertion["field"].as_str().unwrap(), assertion["type"].as_str().unwrap()) {
+                ("ok", "equals") => assert_eq!(Some(result.ok), value.as_bool(), "{name}"),
+                ("output", "equals") => {
+                    assert_eq!(result.output.as_deref(), value.as_str(), "{name}")
+                }
+                ("conflicts", "count_equals") => {
+                    assert_eq!(Some(result.conflicts.len() as u64), value.as_u64(), "{name}")
+                }
+                _ => {}
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked >= 10, "only checked {checked} fixtures");
+}
