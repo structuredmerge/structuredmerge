@@ -12,6 +12,16 @@
 
 ### Changed
 
+- **Separators belong to the group** (`ast_merge::recursive_merge`, `ast_merge::merge_profile`; spec slice 1066). `ChildGroupRule::separator` names the token between two members (`,` in JSON). A member then ends where its text does, and the separator and the rest of its line are its `MergeNode::tail`, which the walk places: a member is the same member with or without a separator, every merged member another member follows has one, and a group ends with one only when the deciding side's does. A separator a member lacks is a copy of another member's, so the output is still only input bytes. A conflict that ends where a member does holds the rest of the member's line.
+  - A `via` step starting with `>` hands a node's group over to the rule of the node it reaches, so a member is shaped by whatever its value is.
+  - A group with no member is no longer one text child: the line that closes it is apart from what opens it, so both sides can add its first members. This holds for every family.
+  - A separated group written on one line is merged member by member too (`MergeShape::Group::inline`). A conflict among its members is the whole node that holds them, so a conflict is still never smaller than a line.
+  - `ChildGroupRule` gains `separator`, `MergeNode` gains `tail` and `MergeShape::Group` gains `inline`; all are new public fields.
+
+- **A JSON merge profile for the recursive walk** (`json_merge::profile::JSON_PROFILE`, `json_merge::recursive::merge`). Objects are unordered groups of members keyed by name, arrays are ordered groups of elements identified by their text, at every depth, through the JSON and JSON5 grammars, whether written on one line or many.
+  - **Not changed yet:** the kernel's JSON profiles (`kernel.json.nested.v1`, `kernel.git.json.v1`) still run the older JSON engine. Routing them through the walk is the next change.
+  - **Known gaps:** a comma that begins a member's line makes the group text. Several members on one line of a group written on several lines are one text child. In an array, an element one side removes next to an element the other side adds is a conflict, as in Git. With no comma anywhere in ours or theirs there is none to copy, and the text merge decides.
+
 - **YAML common `merge3` is the recursive walk** (`kernel.yaml.native_mapping.v1`). The top-level owner merge (`yaml_merge::typed::merge_mapping_sources`) is removed.
   - Nested block mappings are merged entry by entry at every depth, through Psych and through tree-sitter; before, a nested value was one owner. Sequences, scalars and flow collections are text, merged by line and then by word.
   - Any YAML document merges: anchors, aliases, tags, complex keys, flow mappings at the root and several documents no longer fail as unsupported. A key written twice pairs by occurrence (`analysis.unsupported` is no longer produced by `merge3`).

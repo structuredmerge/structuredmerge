@@ -12,7 +12,7 @@ use std::ops::Range;
 use tree_haver::{NodeRole, NormalizedTreeNode};
 
 use crate::recursive_merge::{
-    ChildOrder, FlooredMerge, LeadGap, MergeMode, MergeNode, MergeShape, MergeSources,
+    ChildOrder, FlooredMerge, LeadGap, MergeMode, MergeNode, MergeShape, MergeSources, Tail,
     identities_kept, merge_with_floor,
 };
 use tree_haver::service::ParsedResult;
@@ -69,7 +69,13 @@ pub struct ChildGroupRule {
     pub order: ChildOrder,
     /// Steps from the node to the node whose children are the members. Each
     /// step names a field or a kind; a step starting with `?` may be absent.
+    /// A step starting with `>` hands over to the rule of the node it
+    /// reaches: that node's kind decides the group, or that there is none.
     pub via: &'static [&'static str],
+    /// The token between two members (`,` in JSON). It belongs to the group:
+    /// a member is the same member with or without one after it, and the
+    /// merged group has one between every two members.
+    pub separator: Option<&'static str>,
 }
 
 #[derive(Clone, Copy)]
@@ -279,7 +285,15 @@ impl<'a> Builder<'a> {
             (Some(names), Some(_)) => names(&view),
             _ => Vec::new(),
         };
-        MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), lead: None, names, shape }
+        MergeNode {
+            range,
+            key,
+            rank: rule.and_then(|rule| rule.rank),
+            lead: None,
+            names,
+            tail: None,
+            shape,
+        }
     }
 
     /// The merge node of a group's member: the node's own, keyed by its key's
@@ -314,16 +328,34 @@ impl<'a> Builder<'a> {
                 Some(name) => (name, true),
                 None => (*step, false),
             };
+            if let Some(name) = name.strip_prefix('>') {
+                match holder.field(name).or_else(|| holder.child_of_kind(name)) {
+                    Some(next) => {
+                        let rule =
+                            self.profile.rules.iter().find(|rule| rule.kind == next.node.kind)?;
+                        return self.group(&next, range, &rule.children?);
+                    }
+                    None if optional => continue,
+                    None => return None,
+                }
+            }
             match holder.field(name).or_else(|| holder.child_of_kind(name)) {
                 Some(next) => holder = next,
                 None if optional => {}
                 None => return None,
             }
         }
+        if let Some(separator) = group.separator
+            && let Some(shape) = self.inline_group(&holder, range, group, separator)
+        {
+            return Some(shape);
+        }
         let bytes = self.source.as_bytes();
         // Each member with the lines it owns: its own, and the blank and
         // comment lines directly above it.
-        let mut members: Vec<(Vec<&'a NormalizedTreeNode>, Range<usize>, usize)> = Vec::new();
+        // The last number is where the member's own text ends.
+        let mut members: Vec<(Vec<&'a NormalizedTreeNode>, Range<usize>, usize, usize)> =
+            Vec::new();
         let mut cursor = range.start;
         // A key and the value after it are one member, spanning both.
         let mut pending_key: Option<ProfileNode<'a>> = None;
@@ -419,12 +451,34 @@ impl<'a> Builder<'a> {
                 in_gap = blank;
                 start = previous;
             }
-            members.push((vec![member.node], start..line_end, line_start));
+            members.push((vec![member.node], start..line_end, line_start, end_byte));
             cursor = line_end;
         }
         let mut children: Vec<MergeNode> = Vec::new();
         let mut after = range.start;
-        for (nodes, owned, line_start) in members {
+        // A group with no member is still one: the line that closes it is
+        // apart from what opens it, so a member can be added between them.
+        let closing = holder
+            .children()
+            .last()
+            .filter(|last| members.is_empty() && last.node.role == NodeRole::Delimiter)
+            .map(|last| {
+                let start = last.node.span.range.start_byte;
+                bytes[..start].iter().rposition(|byte| *byte == b'\n').map_or(0, |at| at + 1)
+            })
+            .filter(|line| *line > range.start && *line < range.end);
+        if let Some(line) = closing {
+            children.extend(self.between(range.start..line));
+            cursor = line;
+        }
+        for (nodes, owned, line_start, content_end) in members {
+            // In a separated group a member ends where its text does: the
+            // separator and the rest of the line are the group's.
+            let tail = group.separator.map(|separator| Tail {
+                separator: self.separator_after(content_end, owned.end, separator),
+                end: owned.end,
+            });
+            let end = if tail.is_some() { content_end } else { owned.end };
             if owned.start > after {
                 children.extend(self.between(after..owned.start));
             }
@@ -455,7 +509,7 @@ impl<'a> Builder<'a> {
                 }
                 gap_end = next;
             }
-            let mut child = self.member(node, gap_end..owned.end, &pair_keys);
+            let mut child = self.member(node, gap_end..end, &pair_keys);
             if gap_end > owned.start {
                 if child.key.is_some() {
                     child.lead = Some(LeadGap {
@@ -465,16 +519,91 @@ impl<'a> Builder<'a> {
                             && children.last().is_some_and(|above| above.key.is_some()),
                     });
                 } else {
-                    child = self.member(node, owned.clone(), &pair_keys);
+                    child = self.member(node, owned.start..end, &pair_keys);
                 }
             }
+            child.tail = tail;
             after = owned.end;
             children.push(child);
         }
         if cursor < range.end {
             children.extend(self.between(cursor..range.end));
         }
-        Some(MergeShape::Group { level: group.level.to_string(), order: group.order, children })
+        Some(MergeShape::Group {
+            level: group.level.to_string(),
+            order: group.order,
+            inline: false,
+            children,
+        })
+    }
+
+    /// A separated group written on one line: its members are told apart by
+    /// their separators, not by their lines. A member's tail runs to the
+    /// member after it; the last one's ends with its separator, when it has
+    /// one. `None` when the group is not on one line.
+    fn inline_group(
+        &self,
+        holder: &ProfileNode<'a>,
+        range: &Range<usize>,
+        group: &ChildGroupRule,
+        separator: &str,
+    ) -> Option<MergeShape> {
+        let span = &holder.node.span.range;
+        if span.start_byte < range.start
+            || span.end_byte > range.end
+            || self.source[span.start_byte..span.end_byte].contains('\n')
+            || self.profile.pair_fields.is_some()
+        {
+            return None;
+        }
+        let members = holder
+            .children()
+            .filter(|member| member.node.named && member.node.role != NodeRole::Comment)
+            .collect::<Vec<_>>();
+        // Where the members end: at the delimiter that closes the group.
+        let close = holder
+            .children()
+            .last()
+            .filter(|last| last.node.role == NodeRole::Delimiter)
+            .map_or(span.end_byte, |last| last.node.span.range.start_byte);
+        let mut children = Vec::new();
+        let mut after = range.start;
+        for (index, member) in members.iter().enumerate() {
+            let start = member.node.span.range.start_byte;
+            let end = start + self.source[start..member.node.span.range.end_byte].trim_end().len();
+            let next = members.get(index + 1).map(|next| next.node.span.range.start_byte);
+            if start < after || end > next.unwrap_or(close) {
+                return None;
+            }
+            let found = self.separator_after(end, next.unwrap_or(close), separator);
+            let tail = match next {
+                // Two members with nothing between them are not separated.
+                Some(_) if found.is_empty() => return None,
+                Some(next) => Tail { separator: found, end: next },
+                None => Tail { end: found.end, separator: found },
+            };
+            if start > after {
+                children.push(MergeNode::text(after..start));
+            }
+            after = tail.end;
+            let mut child = self.member(member.node, start..end, &HashMap::new());
+            child.tail = Some(tail);
+            children.push(child);
+        }
+        // With no member, what closes the group is apart from what opens it.
+        if members.is_empty() && close > after && close < range.end {
+            children.push(MergeNode::text(after..close));
+            after = close;
+        }
+        if after < range.end {
+            children.push(MergeNode::text(after..range.end));
+        }
+        Some(MergeShape::Group {
+            level: group.level.to_string(),
+            order: group.order,
+            inline: true,
+            children,
+        })
     }
 
     /// The text between two members. The lines that document the container,
@@ -503,6 +632,7 @@ impl<'a> Builder<'a> {
                     key: None,
                     rank: None,
                     lead: None,
+                    tail: None,
                     shape: MergeShape::Atom,
                 })
                 .collect();
@@ -512,9 +642,11 @@ impl<'a> Builder<'a> {
                 key: Some("inner-docs".to_string()),
                 rank: Some(0),
                 lead: None,
+                tail: None,
                 shape: MergeShape::Group {
                     level: "lines".to_string(),
                     order: ChildOrder::Unordered,
+                    inline: false,
                     children,
                 },
             });
@@ -523,6 +655,30 @@ impl<'a> Builder<'a> {
             nodes.push(MergeNode::text(docs_end..range.end));
         }
         nodes
+    }
+
+    /// The separator that follows a member whose text ends at `from`, on
+    /// what is left of its lines: after spaces and comments only. Empty, at
+    /// `from`, when there is none.
+    fn separator_after(&self, from: usize, until: usize, separator: &str) -> Range<usize> {
+        let mut at = from;
+        loop {
+            let rest = &self.source[at..until];
+            at += rest.len() - rest.trim_start_matches([' ', '\t']).len();
+            let comment = self
+                .comments
+                .iter()
+                .find(|comment| comment.start == at && comment.end > at && comment.end <= until);
+            match comment {
+                Some(comment) => at = comment.end,
+                None => break,
+            }
+        }
+        if self.source[at..until].starts_with(separator) {
+            at..at + separator.len()
+        } else {
+            from..from
+        }
     }
 
     /// A line that is blank or holds nothing but a comment.

@@ -16,7 +16,12 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
         KindRule {
             kind: "source_file",
             key: KeyRule::Content,
-            children: Some(ChildGroupRule { level: "declarations", order: Unordered, via: &[] }),
+            children: Some(ChildGroupRule {
+                level: "declarations",
+                order: Unordered,
+                separator: None,
+                via: &[],
+            }),
             rank: None,
         },
         KindRule {
@@ -31,6 +36,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
             children: Some(ChildGroupRule {
                 level: "statements",
                 order: Ordered,
+                separator: None,
                 via: &["body", "?statement_list"],
             }),
             rank: Some(2),
@@ -41,6 +47,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
             children: Some(ChildGroupRule {
                 level: "statements",
                 order: Ordered,
+                separator: None,
                 via: &["body", "?statement_list"],
             }),
             rank: Some(2),
@@ -51,6 +58,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
             children: Some(ChildGroupRule {
                 level: "import_specs",
                 order: Unordered,
+                separator: None,
                 via: &["?import_spec_list"],
             }),
             rank: Some(1),
@@ -66,7 +74,12 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
         KindRule {
             kind: "const_declaration",
             key: KeyRule::With(|node| declaration_key(node, "const", "const_spec")),
-            children: Some(ChildGroupRule { level: "const_specs", order: Ordered, via: &[] }),
+            children: Some(ChildGroupRule {
+                level: "const_specs",
+                order: Ordered,
+                separator: None,
+                via: &[],
+            }),
             rank: Some(2),
         },
         KindRule {
@@ -81,6 +94,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
             children: Some(ChildGroupRule {
                 level: "var_specs",
                 order: Unordered,
+                separator: None,
                 via: &["?var_spec_list"],
             }),
             rank: Some(2),
@@ -94,7 +108,12 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
         KindRule {
             kind: "type_declaration",
             key: KeyRule::With(|node| declaration_key(node, "type", "type_spec")),
-            children: Some(ChildGroupRule { level: "type_specs", order: Unordered, via: &[] }),
+            children: Some(ChildGroupRule {
+                level: "type_specs",
+                order: Unordered,
+                separator: None,
+                via: &[],
+            }),
             rank: Some(2),
         },
         KindRule {
