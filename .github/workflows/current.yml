@@ -344,7 +344,13 @@ jobs:
         working-directory: packages/go
         run: |
           test -z "$(gofmt -l .)"
-          go vet ./...
+          # TODO: drop `-unsafeptr=false` once an alef release after 1.1.0 is
+          # adopted. The generated trait-bridge registration passes a cgo
+          # handle as `unsafe.Pointer(uintptr(handle))`, which vet reports
+          # (https://github.com/xberg-io/alef/issues/1251, fixed on alef main
+          # by https://github.com/xberg-io/alef/pull/1252, not yet released).
+          # Every other vet check still runs.
+          go vet -unsafeptr=false ./...
           go test ./...
       - name: Remove disposable native build directory
         if: always()
