@@ -138,7 +138,7 @@ fn preserves_the_package_clause_in_two_way_merges() {
     assert_eq!(
         result.output.as_deref(),
         Some(
-            "package main\n\nfunc existing() int { return 1 }\n\nfunc incoming() int { return 2 }\n"
+            "package main\n\nfunc incoming() int { return 2 }\n\nfunc existing() int { return 1 }\n"
         )
     );
 }

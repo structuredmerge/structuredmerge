@@ -6,14 +6,22 @@
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 
+// A Go file is its package clause, then its imports, then everything else:
+// the ranks below. A template-only child is placed within them.
 pub const GO_PROFILE: MergeProfile = MergeProfile {
     rules: &[
         KindRule {
             kind: "source_file",
             key: KeyRule::Content,
             children: Some(ChildGroupRule { level: "declarations", order: Unordered, via: &[] }),
+            rank: None,
         },
-        KindRule { kind: "package_clause", key: KeyRule::Fixed("package"), children: None },
+        KindRule {
+            kind: "package_clause",
+            key: KeyRule::Fixed("package"),
+            children: None,
+            rank: Some(0),
+        },
         KindRule {
             kind: "function_declaration",
             key: KeyRule::Field { label: "function", field: "name" },
@@ -22,6 +30,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
                 order: Ordered,
                 via: &["body", "?statement_list"],
             }),
+            rank: Some(2),
         },
         KindRule {
             kind: "method_declaration",
@@ -31,6 +40,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
                 order: Ordered,
                 via: &["body", "?statement_list"],
             }),
+            rank: Some(2),
         },
         KindRule {
             kind: "import_declaration",
@@ -40,19 +50,27 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
                 order: Unordered,
                 via: &["?import_spec_list"],
             }),
+            rank: Some(1),
         },
-        KindRule { kind: "import_spec", key: KeyRule::With(import_spec_key), children: None },
+        KindRule {
+            kind: "import_spec",
+            key: KeyRule::With(import_spec_key),
+            children: None,
+            rank: None,
+        },
         // Position sets the value of a constant that uses `iota` or repeats
         // the expression above it, so the members of a const block are ordered.
         KindRule {
             kind: "const_declaration",
             key: KeyRule::With(|node| declaration_key(node, "const", "const_spec")),
             children: Some(ChildGroupRule { level: "const_specs", order: Ordered, via: &[] }),
+            rank: Some(2),
         },
         KindRule {
             kind: "const_spec",
             key: KeyRule::Field { label: "const", field: "name" },
             children: None,
+            rank: None,
         },
         KindRule {
             kind: "var_declaration",
@@ -62,26 +80,31 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
                 order: Unordered,
                 via: &["?var_spec_list"],
             }),
+            rank: Some(2),
         },
         KindRule {
             kind: "var_spec",
             key: KeyRule::Field { label: "var", field: "name" },
             children: None,
+            rank: None,
         },
         KindRule {
             kind: "type_declaration",
             key: KeyRule::With(|node| declaration_key(node, "type", "type_spec")),
             children: Some(ChildGroupRule { level: "type_specs", order: Unordered, via: &[] }),
+            rank: Some(2),
         },
         KindRule {
             kind: "type_spec",
             key: KeyRule::Field { label: "type", field: "name" },
             children: None,
+            rank: None,
         },
         KindRule {
             kind: "type_alias",
             key: KeyRule::Field { label: "type", field: "name" },
             children: None,
+            rank: None,
         },
     ],
 };

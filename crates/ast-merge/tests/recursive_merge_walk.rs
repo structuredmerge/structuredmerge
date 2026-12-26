@@ -16,11 +16,12 @@ fn lines(source: &str, level: &str, key: fn(&str) -> Option<String>) -> MergeNod
     for line in source.split_inclusive('\n') {
         let range = start..start + line.len();
         start = range.end;
-        children.push(MergeNode { range, key: key(line), shape: MergeShape::Atom });
+        children.push(MergeNode { range, key: key(line), rank: None, shape: MergeShape::Atom });
     }
     MergeNode {
         range: 0..source.len(),
         key: None,
+        rank: None,
         shape: MergeShape::Group {
             level: level.to_string(),
             order: ChildOrder::Unordered,
@@ -87,13 +88,19 @@ fn a_run_that_cannot_be_paired_child_by_child_is_merged_as_lines() {
             start = range.end;
             match children.last_mut() {
                 Some(last) if open => last.range.end = range.end,
-                _ => children.push(MergeNode { range, key: None, shape: MergeShape::Atom }),
+                _ => children.push(MergeNode {
+                    range,
+                    key: None,
+                    rank: None,
+                    shape: MergeShape::Atom,
+                }),
             }
             open = line.ends_with("{\n") || (open && !line.starts_with('}'));
         }
         MergeNode {
             range: 0..source.len(),
             key: None,
+            rank: None,
             shape: MergeShape::Group {
                 level: "statements".to_string(),
                 order: ChildOrder::Ordered,
@@ -210,4 +217,35 @@ fn a_line_is_never_mixed_from_two_sides_without_a_base() {
 fn an_added_child_begins_its_own_line() {
     assert_eq!(two_way("a 1\nnew 1\n", "a 1", false, true), "a 1\nnew 1\n");
     assert_eq!(two_way("a 1\nnew 1", "a 1\nmine 1\n", false, true), "a 1\nnew 1\nmine 1\n");
+}
+
+#[test]
+fn a_profiles_order_of_kinds_bounds_where_a_template_only_child_goes() {
+    // Lines starting `i` rank before lines starting `f`, as imports before
+    // functions.
+    let ranked = |source: &str| {
+        let mut node = lines(source, "members", first_word);
+        if let MergeShape::Group { children, .. } = &mut node.shape {
+            for child in children {
+                child.rank = Some(u8::from(source[child.range.clone()].starts_with('f')));
+            }
+        }
+        node
+    };
+    let merge = |template: &str, destination: &str| {
+        let sources = MergeSources { base: "", ours: destination, theirs: template };
+        let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
+        merge_trees(sources, None, &ranked(destination), &ranked(template), mode).render(&sources)
+    };
+    // `f1` follows `i1` in the template, but the destination has another
+    // import after `i1`: the function goes after the last import.
+    assert_eq!(merge("i1\nf1\nf2\n", "i1\ni2\nf2\n"), "i1\ni2\nf1\nf2\n");
+    // An import the template adds after its last shared sibling, a function,
+    // goes before the destination's first function.
+    assert_eq!(merge("f1\ni9\n", "i1\nf1\n"), "i1\ni9\nf1\n");
+    // Within its rank a child keeps the place the sibling rule gave it.
+    assert_eq!(merge("i1\nf1\nf9\nf2\n", "i1\nf1\nf2\n"), "i1\nf1\nf9\nf2\n");
+    // The destination's own order is never changed, even when it breaks the
+    // ranks: the added function still goes after its last import.
+    assert_eq!(merge("f1\nf9\n", "f1\ni1\nf2\n"), "f1\ni1\nf9\nf2\n");
 }
