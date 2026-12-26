@@ -8,11 +8,12 @@
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 
-const ITEMS: ChildGroupRule = ChildGroupRule { level: "items", order: Unordered, via: &[] };
+const ITEMS: ChildGroupRule =
+    ChildGroupRule { level: "items", order: Unordered, separator: None, via: &[] };
 const MEMBERS: ChildGroupRule =
-    ChildGroupRule { level: "members", order: Unordered, via: &["body"] };
+    ChildGroupRule { level: "members", order: Unordered, separator: None, via: &["body"] };
 const STATEMENTS: ChildGroupRule =
-    ChildGroupRule { level: "statements", order: Ordered, via: &["body"] };
+    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &["body"] };
 
 const fn item(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
     KindRule { kind, key: KeyRule::With(item_key), children, rank: Some(2) }
@@ -57,9 +58,22 @@ pub const TYPESCRIPT_PROFILE: MergeProfile = MergeProfile {
         item("enum_declaration", None),
         item(
             "internal_module",
-            Some(ChildGroupRule { level: "items", order: Unordered, via: &["?body"] }),
+            Some(ChildGroupRule {
+                level: "items",
+                order: Unordered,
+                separator: None,
+                via: &["?body"],
+            }),
         ),
-        item("module", Some(ChildGroupRule { level: "items", order: Unordered, via: &["?body"] })),
+        item(
+            "module",
+            Some(ChildGroupRule {
+                level: "items",
+                order: Unordered,
+                separator: None,
+                via: &["?body"],
+            }),
+        ),
         item("lexical_declaration", None),
         item("variable_declaration", None),
         member("method_definition", "method"),

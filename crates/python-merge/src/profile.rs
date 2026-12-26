@@ -11,8 +11,10 @@ use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, 
 use ast_merge::recursive_merge::ChildOrder::Ordered;
 use unicode_normalization::UnicodeNormalization;
 
-const STATEMENTS: ChildGroupRule = ChildGroupRule { level: "statements", order: Ordered, via: &[] };
-const BODY: ChildGroupRule = ChildGroupRule { level: "statements", order: Ordered, via: &["body"] };
+const STATEMENTS: ChildGroupRule =
+    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &[] };
+const BODY: ChildGroupRule =
+    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &["body"] };
 
 const fn named(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
     KindRule { kind, key: KeyRule::With(name_key), children, rank: None }

@@ -35,7 +35,9 @@ pub enum MergeShape {
     /// One line: its children are its tokens.
     Line,
     /// A node a profile describes: `children` partition the node's range.
-    Group { level: String, order: ChildOrder, children: Vec<MergeNode> },
+    /// An `inline` group is written on one line, which its members share: a
+    /// conflict among them is the whole node.
+    Group { level: String, order: ChildOrder, inline: bool, children: Vec<MergeNode> },
 }
 
 /// One node of a merge tree.
@@ -56,7 +58,21 @@ pub struct MergeNode {
     /// that is a line several keyed members share holds each member's key
     /// here, behind [`HELD_KEY`].
     pub names: Vec<String>,
+    /// What follows the node on its last line, which `range` leaves out, in
+    /// a group whose members a separator divides.
+    pub tail: Option<Tail>,
     pub shape: MergeShape,
+}
+
+/// What follows a member of a separated group, from the end of its range to
+/// `end`: the separator and the rest of the line. The separator belongs to
+/// the group, not to the member: a member has one when another follows it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Tail {
+    /// The separator after the member; empty, and where one would go, when
+    /// the member has none.
+    pub separator: Range<usize>,
+    pub end: usize,
 }
 
 /// The blank lines between a keyed child and what is above it: they run from
@@ -99,8 +115,23 @@ impl MergeNode {
             rank: None,
             lead: None,
             names: Vec::new(),
+            tail: None,
             shape: MergeShape::Text,
         }
+    }
+
+    /// Where the node ends with what follows it on its line.
+    fn tail_end(&self) -> usize {
+        self.tail.as_ref().map_or(self.range.end, |tail| tail.end)
+    }
+
+    /// The first separator in the tree.
+    fn first_separator(&self) -> Option<Range<usize>> {
+        if let Some(tail) = self.tail.as_ref().filter(|tail| !tail.separator.is_empty()) {
+            return Some(tail.separator.clone());
+        }
+        let MergeShape::Group { children, .. } = &self.shape else { return None };
+        children.iter().find_map(MergeNode::first_separator)
     }
 
     /// The node's range with the gap above it.
@@ -177,9 +208,9 @@ fn regions<'i>(items: impl IntoIterator<Item = &'i MergeNode>) -> Vec<Range<usiz
     let mut joined = Vec::<Range<usize>>::new();
     for node in items {
         match joined.last_mut() {
-            Some(last) if last.end == node.span().start => last.end = node.range.end,
+            Some(last) if last.end == node.span().start => last.end = node.tail_end(),
             _ if node.range.is_empty() => {}
-            _ => joined.push(node.range.clone()),
+            _ => joined.push(node.range.start..node.tail_end()),
         }
     }
     joined
@@ -309,6 +340,10 @@ pub fn merge_trees(
         added_twice: HashMap::new(),
         siblings: Vec::new(),
         ends: None,
+        seal: usize::MAX,
+        spare: [(SourceRevision::Ours, ours), (SourceRevision::Theirs, theirs)]
+            .into_iter()
+            .find_map(|(revision, tree)| Some((revision, tree.first_separator()?))),
     };
     let base = if mode == MergeMode::ThreeWay { base } else { None };
     walk.node("", "root", base, Some(ours), Some(theirs));
@@ -364,6 +399,31 @@ struct Walk<'a> {
     siblings: Vec<Siblings>,
     /// The end gaps of the group about to be merged: base, ours, theirs.
     ends: Option<[Range<usize>; 3]>,
+    /// The number of pieces when a slot was last opened: the piece before
+    /// it ends at the slot, and is not grown past it.
+    seal: usize,
+    /// A separator to copy where a member needs one and its group has none.
+    spare: Option<(SourceRevision, Range<usize>)>,
+}
+
+/// What follows a member that was emitted: the tail of one revision.
+struct Trail {
+    revision: SourceRevision,
+    start: usize,
+    separator: Range<usize>,
+    end: usize,
+}
+
+/// Where a separator goes after the member a group emitted last, once
+/// another member follows it.
+struct Slot {
+    /// The index a separator piece is inserted at, and its output offset.
+    piece: usize,
+    offset: usize,
+    /// The member's own separator.
+    own: Option<(SourceRevision, Range<usize>)>,
+    /// The conflict whose stand-in the slot is inside.
+    conflict: Option<usize>,
 }
 
 /// A child of a group as its gap rules see it.
@@ -382,6 +442,13 @@ struct Siblings {
     previous: Option<String>,
     /// Whether the group has emitted a child.
     emitted: bool,
+    /// The separator slot of the member emitted last.
+    slot: Option<Slot>,
+    /// A separator of the group's own to copy.
+    spare: Option<(SourceRevision, Range<usize>)>,
+    /// Whether the group's last member keeps a separator: the deciding
+    /// side's last member has one.
+    trailing: bool,
 }
 
 impl Siblings {
@@ -448,7 +515,8 @@ impl<'a> Walk<'a> {
             return;
         }
         self.length += range.len();
-        if let Some(last) = self.outcome.pieces.last_mut()
+        if self.outcome.pieces.len() != self.seal
+            && let Some(last) = self.outcome.pieces.last_mut()
             && last.revision == revision
             && last.range.end == range.start
         {
@@ -491,6 +559,133 @@ impl<'a> Walk<'a> {
             wanted -= taken;
         }
         parts.into_iter().rev().collect()
+    }
+
+    /// The tail of an item, as what follows it when `revision`'s copy is
+    /// the one emitted.
+    fn trail_of(revision: SourceRevision, item: &Item<'a>) -> Option<Trail> {
+        let tail = item.node.tail.as_ref()?;
+        Some(Trail {
+            revision,
+            start: item.node.range.end,
+            separator: tail.separator.clone(),
+            end: tail.end,
+        })
+    }
+
+    /// What follows a member every given revision holds: the tail of the
+    /// side that changed it, the separator aside, and ours' when both did.
+    fn trail(
+        &self,
+        base: Option<&Item<'a>>,
+        ours: Option<&Item<'a>>,
+        theirs: Option<&Item<'a>>,
+    ) -> Option<Trail> {
+        use SourceRevision::{Base, Ours, Theirs};
+        let rest = |trail: &Trail| {
+            let source = self.sources.of(trail.revision);
+            [&source[trail.start..trail.separator.start], &source[trail.separator.end..trail.end]]
+                .concat()
+        };
+        let base = base.and_then(|item| Self::trail_of(Base, item));
+        let ours = ours.and_then(|item| Self::trail_of(Ours, item));
+        let theirs = theirs.and_then(|item| Self::trail_of(Theirs, item));
+        match (base, ours, theirs) {
+            (Some(base), Some(ours), Some(theirs))
+                if rest(&base) == rest(&ours) && rest(&ours) != rest(&theirs) =>
+            {
+                Some(theirs)
+            }
+            (_, Some(ours), _) => Some(ours),
+            (_, None, theirs) => theirs,
+        }
+    }
+
+    /// Give the member the group emitted last a separator: another member
+    /// follows it, or it ends a group that ends with one. The separator is
+    /// the member's own, or a copy of another.
+    fn separate(&mut self) {
+        let Some(group) = self.siblings.last_mut() else { return };
+        let Some(slot) = group.slot.take() else { return };
+        let Some((revision, range)) =
+            slot.own.clone().or_else(|| group.spare.clone()).or_else(|| self.spare.clone())
+        else {
+            return;
+        };
+        let length = range.len();
+        self.outcome.pieces.insert(slot.piece, MergePiece { revision, range });
+        self.length += length;
+        if self.seal != usize::MAX && self.seal >= slot.piece {
+            self.seal += 1;
+        }
+        for (index, conflict) in self.outcome.conflicts.iter_mut().enumerate() {
+            if slot.conflict == Some(index) {
+                conflict.output_range.end += length;
+            } else if conflict.output_range.start >= slot.offset {
+                conflict.output_range.start += length;
+                conflict.output_range.end += length;
+            }
+        }
+        for other in &mut self.siblings {
+            if let Some(open) = &mut other.slot
+                && open.offset >= slot.offset
+            {
+                open.piece += 1;
+                open.offset += length;
+            }
+        }
+    }
+
+    /// A member of a separated group was emitted: the member before it gets
+    /// its separator, and what follows this one on its line is emitted
+    /// without one, which waits for the next member. A conflict that ends
+    /// where the member does holds the rest of the member's line too:
+    /// `conflicts` is how many conflicts there were before the member, and
+    /// `ends` is where the member ends in each revision, without and with
+    /// its tail.
+    fn finish(
+        &mut self,
+        trail: Option<Trail>,
+        conflicts: usize,
+        ends: [Option<(usize, usize)>; 3],
+    ) {
+        let Some(trail) = trail else { return };
+        self.separate();
+        let content_end = self.length;
+        self.emit(trail.revision, trail.start..trail.separator.start);
+        let mut slot = Slot {
+            piece: self.outcome.pieces.len(),
+            offset: self.length,
+            own: (!trail.separator.is_empty()).then(|| (trail.revision, trail.separator.clone())),
+            conflict: None,
+        };
+        self.seal = slot.piece;
+        self.emit(trail.revision, trail.separator.end..trail.end);
+        let last = self.outcome.conflicts.len().wrapping_sub(1);
+        if self.outcome.conflicts.len() > conflicts
+            && let Some(conflict) = self.outcome.conflicts.last_mut()
+            && conflict.output_range.end == content_end
+        {
+            conflict.output_range.end = self.length;
+            slot.conflict = Some(last);
+            for (side, end) in
+                [&mut conflict.base, &mut conflict.ours, &mut conflict.theirs].into_iter().zip(ends)
+            {
+                if let (Some(range), Some((content, tail))) = (side.last_mut(), end)
+                    && range.end == content
+                {
+                    range.end = tail;
+                }
+            }
+        }
+        if let Some(group) = self.siblings.last_mut() {
+            group.slot = Some(slot);
+        }
+    }
+
+    /// Where an item ends, without and with its tail.
+    fn ends_of(item: Option<&Item<'a>>) -> Option<(usize, usize)> {
+        item.map(|item| (item.node.range.end, item.node.tail_end()))
     }
 
     fn decide(&mut self, path: &str, level: &str, child: &str, rule: &'static str) {
@@ -540,6 +735,7 @@ impl<'a> Walk<'a> {
                         key: None,
                         rank: None,
                         lead: None,
+                        tail: None,
                         shape: MergeShape::Line,
                     });
                     at += line.len();
@@ -570,12 +766,13 @@ impl<'a> Walk<'a> {
                         key: None,
                         rank: None,
                         lead: None,
+                        tail: None,
                         shape: MergeShape::Atom,
                     })
                     .collect();
                 ("tokens".to_string(), ChildOrder::Ordered, nodes)
             }
-            MergeShape::Group { level, order, children } => {
+            MergeShape::Group { level, order, children, .. } => {
                 let mut children = children.clone();
                 if self.mode != MergeMode::ThreeWay {
                     // Without a base a gap has no history to merge: it stays
@@ -677,7 +874,10 @@ impl<'a> Walk<'a> {
                             base.map_or(self.text(Ours, ours), |base| self.text(Base, base));
                         // A conflict is never smaller than a line: a line whose
                         // tokens conflict is itself the conflict.
-                        let line = matches!(ours.shape, MergeShape::Line).then(|| {
+                        // Nor is it smaller than a group its line holds.
+                        let inline = !two_way
+                            && matches!(ours.shape, MergeShape::Group { inline: true, .. });
+                        let line = (inline || matches!(ours.shape, MergeShape::Line)).then(|| {
                             (
                                 self.outcome.pieces.len(),
                                 self.outcome.pieces.last().cloned(),
@@ -870,7 +1070,13 @@ impl<'a> Walk<'a> {
 
     /// Emit a child of a group with the gap above it. The gap is not kept
     /// when the child turns out to emit nothing.
-    fn member(&mut self, item: &Item<'a>, emit: impl FnOnce(&mut Self)) {
+    fn member(
+        &mut self,
+        item: &Item<'a>,
+        trail: Option<Trail>,
+        ends: [Option<(usize, usize)>; 3],
+        emit: impl FnOnce(&mut Self),
+    ) {
         let mark = (
             self.outcome.pieces.len(),
             self.outcome.pieces.last().cloned(),
@@ -886,9 +1092,12 @@ impl<'a> Walk<'a> {
                 *held = last;
             }
             self.length = mark.2;
-        } else if let Some(group) = self.siblings.last_mut() {
-            group.previous = item.id.clone();
-            group.emitted = true;
+        } else {
+            if let Some(group) = self.siblings.last_mut() {
+                group.previous = item.id.clone();
+                group.emitted = true;
+            }
+            self.finish(trail, mark.3, ends);
         }
     }
 
@@ -940,17 +1149,22 @@ impl<'a> Walk<'a> {
             if base.is_some_and(|base| base.text == kept.text) {
                 return;
             }
-            let before = self.length;
+            let (before, conflicts) = (self.length, self.outcome.conflicts.len());
+            let trail = self.trail(None, ours, theirs);
+            let ends = [Self::ends_of(base), Self::ends_of(ours), Self::ends_of(theirs)];
             let (base, ours, theirs) = (base.map(whole), ours.map(whole), theirs.map(whole));
             self.node(&path, level, base.as_ref(), ours.as_ref(), theirs.as_ref());
-            if self.length > before
-                && let Some(group) = self.siblings.last_mut()
-            {
-                group.previous = named.id.clone();
+            if self.length > before {
+                if let Some(group) = self.siblings.last_mut() {
+                    group.previous = named.id.clone();
+                }
+                self.finish(trail, conflicts, ends);
             }
             return;
         }
-        self.member(named, |walk| {
+        let trail = self.trail(base, ours, theirs);
+        let ends = [Self::ends_of(base), Self::ends_of(ours), Self::ends_of(theirs)];
+        self.member(named, trail, ends, |walk| {
             walk.node(
                 &path,
                 level,
@@ -971,20 +1185,48 @@ impl<'a> Walk<'a> {
         ours: &[Item<'a>],
         theirs: &[Item<'a>],
     ) {
+        use SourceRevision::{Base, Ours, Theirs};
+        let sides = [(Ours, ours), (Theirs, theirs), (Base, base)];
+        let separator = |item: &Item<'a>| {
+            item.node
+                .tail
+                .as_ref()
+                .map(|tail| tail.separator.clone())
+                .filter(|range| !range.is_empty())
+        };
+        // A copied separator brings the space that follows it on a line the
+        // members share.
+        let spare = |revision: SourceRevision, item: &Item<'a>| {
+            let (found, tail) = (separator(item)?, item.node.tail.as_ref()?);
+            let rest = &self.sources.of(revision)[found.end..tail.end];
+            let spaced = !rest.is_empty() && rest.bytes().all(|byte| byte == b' ' || byte == b'\t');
+            Some(found.start..if spaced { tail.end } else { found.end })
+        };
+        let spare = sides.iter().find_map(|(revision, items)| {
+            Some((*revision, items.iter().find_map(|item| spare(*revision, item))?))
+        });
         self.siblings.push(Siblings {
             base: Siblings::members(base),
             ours: Siblings::members(ours),
             theirs: Siblings::members(theirs),
             previous: None,
             emitted: false,
+            slot: None,
+            spare,
+            trailing: sides[..2]
+                .iter()
+                .find_map(|(_, items)| items.iter().rev().find(|item| item.node.tail.is_some()))
+                .is_some_and(|last| separator(last).is_some()),
         });
         let ends = self.ends.take();
         self.members(path, level, order, base, ours, theirs);
+        if self.siblings.last().is_some_and(|group| group.trailing) {
+            self.separate();
+        }
         if let (Some(ends), Some(group)) = (ends, self.siblings.last()) {
             // What follows the last child in each revision: the gap that
             // ends the group, or the gap above a child that is not kept. The
             // group ends with a gap only when the side that decides ends so.
-            use SourceRevision::{Base, Ours, Theirs};
             let end = |revision| match revision {
                 Base => ends[0].clone(),
                 Ours => ends[1].clone(),
@@ -1185,13 +1427,19 @@ impl<'a> Walk<'a> {
                 if twin {
                     self.child(path, level, None, Some(item), None);
                 } else {
-                    self.member(item, |walk| walk.emit(Ours, item.node.range.clone()));
+                    let ends = [None, Self::ends_of(Some(item)), None];
+                    self.member(item, Self::trail_of(Ours, item), ends, |walk| {
+                        walk.emit(Ours, item.node.range.clone());
+                    });
                 }
             }
         } else if same(ours, base) {
             self.changed(path, level, base, theirs, "changed_in_theirs", "added_in_theirs");
             for item in theirs {
-                self.member(item, |walk| walk.emit(Theirs, item.node.range.clone()));
+                let ends = [None, None, Self::ends_of(Some(item))];
+                self.member(item, Self::trail_of(Theirs, item), ends, |walk| {
+                    walk.emit(Theirs, item.node.range.clone());
+                });
             }
         } else if base.is_empty() {
             self.without_base(path, level, order, ours, theirs);
@@ -1219,9 +1467,10 @@ impl<'a> Walk<'a> {
                 let (Some(first), Some(last)) = (items.first(), items.last()) else {
                     return Vec::new();
                 };
-                let text = MergeNode::text(first.node.span().start..last.node.range.end);
+                let text = MergeNode::text(first.node.span().start..last.node.tail_end());
                 walk.children(revision, &text).map(|group| group.items).unwrap_or_default()
             };
+            let before = self.length;
             let (base, ours, theirs) = (
                 lines(self, SourceRevision::Base, base),
                 lines(self, Ours, ours),
@@ -1230,6 +1479,11 @@ impl<'a> Walk<'a> {
             self.group(path, "lines", ChildOrder::Ordered, &base, &ours, &theirs);
             if let Some(group) = self.siblings.last_mut() {
                 group.previous = None;
+            }
+            // The lines hold their own separators; the member above them
+            // is followed by what they kept.
+            if self.length > before {
+                self.separate();
             }
         } else {
             let (kind, side, items) = if ours.is_empty() {
@@ -1243,20 +1497,50 @@ impl<'a> Walk<'a> {
             let stand_in = Self::spans(side, items);
             let of = |items: &[Item<'a>]| regions(items.iter().map(|item| &item.node));
             let sides = Sides { base: of(base), ours: of(ours), theirs: of(theirs) };
-            self.conflict(path, level, kind, &stand_in, sides);
+            self.stand_in(path, level, kind, side, items, &stand_in, sides);
         }
     }
 
     /// The ranges of a run of children: each with the gap above it, but for
     /// the first, whose gap is placed by the group.
+    ///
+    /// Each but the last runs through its tail, separator and all: the
+    /// revision has a member after it. The last one's tail is the group's
+    /// to place.
     fn spans(revision: SourceRevision, items: &[Item<'a>]) -> Vec<(SourceRevision, Range<usize>)> {
         items
             .iter()
             .enumerate()
             .map(|(index, item)| {
-                (revision, if index == 0 { item.node.range.clone() } else { item.node.span() })
+                let start = if index == 0 { item.node.range.start } else { item.node.span().start };
+                let end = if index + 1 == items.len() {
+                    item.node.range.end
+                } else {
+                    item.node.tail_end()
+                };
+                (revision, start..end)
             })
             .collect()
+    }
+
+    /// Record a conflict over a run of children with `items` of `revision`
+    /// standing in for it.
+    #[allow(clippy::too_many_arguments)]
+    fn stand_in(
+        &mut self,
+        path: &str,
+        level: &str,
+        kind: MergeConflictKind,
+        revision: SourceRevision,
+        items: &[Item<'a>],
+        stand_in: &[(SourceRevision, Range<usize>)],
+        sides: Sides,
+    ) {
+        let conflicts = self.outcome.conflicts.len();
+        self.conflict(path, level, kind, stand_in, sides);
+        if let Some(last) = items.last() {
+            self.finish(Self::trail_of(revision, last), conflicts, [None, None, None]);
+        }
     }
 
     /// Record what one side did to a run the other side left alone.
@@ -1327,19 +1611,26 @@ impl<'a> Walk<'a> {
             }
             return;
         }
-        let ours_only = ours
+        let ours_only = ours.iter().filter(|item| added(item, theirs)).cloned().collect::<Vec<_>>();
+        let stand_in = ours_only
             .iter()
-            .filter(|item| added(item, theirs))
-            .map(|item| &item.node)
+            .enumerate()
+            .map(|(index, item)| {
+                let end = if index + 1 == ours_only.len() {
+                    item.node.range.end
+                } else {
+                    item.node.tail_end()
+                };
+                (SourceRevision::Ours, item.node.span().start..end)
+            })
             .collect::<Vec<_>>();
-        let stand_in =
-            ours_only.iter().map(|node| (SourceRevision::Ours, node.span())).collect::<Vec<_>>();
         let sides = Sides {
             base: Vec::new(),
-            ours: regions(ours_only),
+            ours: regions(ours_only.iter().map(|item| &item.node)),
             theirs: regions(theirs_only.iter().map(|item| &item.node)),
         };
-        self.conflict(path, level, MergeConflictKind::InsertInsert, &stand_in, sides);
+        let kind = MergeConflictKind::InsertInsert;
+        self.stand_in(path, level, kind, SourceRevision::Ours, &ours_only, &stand_in, sides);
     }
 
     /// Merge one child group of a two-way merge. `ours` is the destination
@@ -1488,7 +1779,10 @@ impl<'a> Walk<'a> {
             if replaces[index] {
                 let path = Self::child_path(path, item);
                 self.decide(&path, level, item.text, "preference_template");
+                let conflicts = self.outcome.conflicts.len();
                 self.emit(SourceRevision::Theirs, item.node.range.clone());
+                let trail = Self::trail_of(SourceRevision::Theirs, item);
+                self.finish(trail, conflicts, [None, None, None]);
             } else {
                 self.child(path, level, None, None, Some(item));
             }
@@ -1595,7 +1889,8 @@ impl<'a> Walk<'a> {
                     ours: regions(ours_run.iter().map(|item| &item.node)),
                     theirs: regions(theirs_run.iter().map(|item| &item.node)),
                 };
-                self.conflict(path, level, MergeConflictKind::InsertInsert, &stand_in, sides);
+                let kind = MergeConflictKind::InsertInsert;
+                self.stand_in(path, level, kind, Ours, ours_run, &stand_in, sides);
             }
             let Some((ours_to, theirs_to)) = stable else { break };
             self.child(path, level, None, Some(&ours[ours_to]), Some(&theirs[theirs_to]));
