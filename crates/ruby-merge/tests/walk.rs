@@ -183,3 +183,27 @@ fn a_ruby_template_adds_what_the_destination_lacks() {
         );
     }
 }
+
+#[test]
+fn a_ruby_template_addition_brings_the_blank_line_below_it() {
+    let method = "class A\n  def new\n    0\n  end\n\n  def a\n    1\n  end\nend\n";
+    for (template, destination, expected) in [
+        // The destination's first statement has a comment and no gap.
+        ("gem \"a\"\n\ngem \"b\"\n", "# mine\ngem \"b\"\n", "gem \"a\"\n\n# mine\ngem \"b\"\n"),
+        (
+            method,
+            "class A\n  # mine\n  def a\n    1\n  end\nend\n",
+            "class A\n  def new\n    0\n  end\n\n  # mine\n  def a\n    1\n  end\nend\n",
+        ),
+        // What follows the addition is a statement only the destination has.
+        (
+            "def new\n  0\nend\n\ndef a\n  1\nend\n",
+            "x = 1\n\ndef a\n  2\nend\n",
+            "def new\n  0\nend\n\nx = 1\n\ndef a\n  2\nend\n",
+        ),
+    ] {
+        for tree in [tree_sitter, prism] {
+            assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+        }
+    }
+}

@@ -503,6 +503,34 @@ impl Item<'_> {
     }
 }
 
+impl<'a> Item<'a> {
+    /// The item without the `gap` bytes of blank lines it begins with.
+    fn without_gap(&self, gap: usize) -> Item<'a> {
+        let mut item = self.clone();
+        item.node.range.start += gap;
+        item.text = &self.text[gap..];
+        let start = item.node.range.start;
+        if let MergeShape::Group { children, .. } = &mut item.node.shape
+            && children.first().is_some_and(|first| first.key.is_none() && first.range.end == start)
+        {
+            children.remove(0);
+        }
+        item
+    }
+}
+
+/// How many bytes of blank lines a text begins with.
+fn blank_lines(text: &str) -> usize {
+    let mut length = 0;
+    for line in text.split_inclusive('\n') {
+        if !line.ends_with('\n') || !line.trim().is_empty() {
+            break;
+        }
+        length += line.len();
+    }
+    length
+}
+
 struct Children<'a> {
     level: String,
     order: ChildOrder,
@@ -1910,11 +1938,30 @@ impl<'a> Walk<'a> {
         }
         Self::rank_order(&mut order, ours, theirs);
 
+        // Without a base a gap is carried by the child below it. The gap
+        // below a child the template adds is the addition's all the same: it
+        // is what keeps the addition apart from what follows it. Where the
+        // destination child that now follows has no gap of its own, the
+        // addition brings the one that followed it in the template.
+        let members = level != "lines" && level != "tokens";
+        let mut added: Option<usize> = None;
         for (template, index) in order {
             if !template {
                 let item = &ours[index];
                 self.begin_line(SourceRevision::Ours, item.node.range.start);
-                self.child(path, level, None, Some(item), pair[index].map(|at| &theirs[at]));
+                let twin = pair[index].map(|at| &theirs[at]);
+                let below = added.take().and_then(|at| theirs.get(at + 1));
+                let gap = below.map_or(0, |below| blank_lines(below.text));
+                if gap == 0 || blank_lines(item.text) != 0 {
+                    self.child(path, level, None, Some(item), twin);
+                    continue;
+                }
+                let start = below.map_or(0, |below| below.node.range.start);
+                self.emit(SourceRevision::Theirs, start..start + gap);
+                // The gap is placed: the template's copy of this child no
+                // longer carries one to add.
+                let twin = twin.map(|twin| twin.without_gap(blank_lines(twin.text)));
+                self.child(path, level, None, Some(item), twin.as_ref());
                 continue;
             }
             let item = &theirs[index];
@@ -1929,6 +1976,7 @@ impl<'a> Walk<'a> {
                 continue;
             }
             self.begin_line(SourceRevision::Theirs, item.node.range.start);
+            let before = self.length;
             if replaces[index] {
                 let path = Self::child_path(path, item);
                 self.decide(&path, level, item.text, "preference_template");
@@ -1938,6 +1986,9 @@ impl<'a> Walk<'a> {
                 self.finish(trail, conflicts, [None, None, None]);
             } else {
                 self.child(path, level, None, None, Some(item));
+            }
+            if members && self.length > before {
+                added = Some(index);
             }
         }
     }

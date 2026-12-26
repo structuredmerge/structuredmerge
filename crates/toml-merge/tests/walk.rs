@@ -175,3 +175,22 @@ fn a_toml_template_member_brings_the_comma_no_source_has() {
     );
     assert_eq!(merge_text_two_way(&tree, "l = [2]\n", "l = [1]\n").as_deref(), Ok("l = [1]\n"));
 }
+
+#[test]
+fn a_toml_template_addition_brings_the_blank_line_below_it() {
+    for (template, destination, expected) in [
+        ("a = 1\n\nb = 2\n", "b = 2\n", "a = 1\n\nb = 2\n"),
+        // The destination's first pair has a comment and no gap above it.
+        ("a = 1\n\nb = 2\n", "# mine\nb = 2\n", "a = 1\n\n# mine\nb = 2\n"),
+        // No blank line in the template: none is added.
+        ("a = 1\nb = 2\n", "# mine\nb = 2\n", "a = 1\n# mine\nb = 2\n"),
+        // The destination pair has its own gap: it is not doubled.
+        (
+            "z = 0\n\na = 1\n\nb = 2\n",
+            "z = 0\n\n# mine\nb = 2\n",
+            "z = 0\n\na = 1\n\n# mine\nb = 2\n",
+        ),
+    ] {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+    }
+}
