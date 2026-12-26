@@ -1,0 +1,1018 @@
+//! The recursive merge walk (`RECURSIVE_MERGE_CONTRACT.md`, spec slice 1056).
+//!
+//! One walk serves three-way and two-way merges. It runs over a [`MergeNode`]
+//! tree: every node covers a byte range of its source, and a container's
+//! children partition that range. A family supplies the tree's shape through
+//! a profile; text (lines, then tokens) is the shape of every node a profile
+//! does not describe, so a line merge is this walk and not a fallback beside
+//! it.
+//!
+//! The walk copies bytes and never writes any: its result is a list of
+//! [`MergePiece`]s, each a byte range of one input.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+
+use crate::SourceRevision;
+
+/// How the children of one group are placed when both sides add some.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChildOrder {
+    /// Position carries meaning. Two different insertions at one position
+    /// cannot be ordered and conflict.
+    Ordered,
+    /// Position carries none. Both insertions are kept, ours first.
+    Unordered,
+}
+
+/// What a node is to the walk.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MergeShape {
+    /// Compared whole.
+    Atom,
+    /// A run of text: its children are its lines.
+    Text,
+    /// One line: its children are its tokens.
+    Line,
+    /// A node a profile describes: `children` partition the node's range.
+    Group { level: String, order: ChildOrder, children: Vec<MergeNode> },
+}
+
+/// One node of a merge tree.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MergeNode {
+    pub range: Range<usize>,
+    /// The identity a profile gives the node among its siblings. A node
+    /// without one is identified by its text.
+    pub key: Option<String>,
+    pub shape: MergeShape,
+}
+
+impl MergeNode {
+    pub fn text(range: Range<usize>) -> Self {
+        Self { range, key: None, shape: MergeShape::Text }
+    }
+}
+
+/// A run of output bytes and the input bytes it copies.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MergePiece {
+    pub revision: SourceRevision,
+    pub range: Range<usize>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MergeConflictKind {
+    EditEdit,
+    DeleteEdit,
+    InsertInsert,
+}
+
+impl MergeConflictKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::EditEdit => "edit_edit",
+            Self::DeleteEdit => "delete_edit",
+            Self::InsertInsert => "insert_insert",
+        }
+    }
+}
+
+/// A conflict, scoped to the node where the walk decided it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScopedConflict {
+    /// Path of the nearest keyed ancestors, `/function:run`.
+    pub path: String,
+    /// The child group the conflict was found in.
+    pub level: String,
+    pub kind: MergeConflictKind,
+    /// The output bytes standing in for the conflict (ours' side).
+    pub output_range: Range<usize>,
+}
+
+/// One decision of the walk.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MergeDecision {
+    pub path: String,
+    pub level: String,
+    pub child: String,
+    pub rule: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MergeMode {
+    /// `Base`, `Ours` and `Theirs` are all read.
+    ThreeWay,
+    /// No base. `Ours` is the destination and `Theirs` the template.
+    TwoWay { prefer_template: bool, add_template_only: bool },
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RecursiveMergeOutcome {
+    pub pieces: Vec<MergePiece>,
+    pub conflicts: Vec<ScopedConflict>,
+    pub decisions: Vec<MergeDecision>,
+}
+
+impl RecursiveMergeOutcome {
+    pub fn is_clean(&self) -> bool {
+        self.conflicts.is_empty()
+    }
+
+    /// The merged text. With conflicts, each one holds ours' side.
+    pub fn render(&self, sources: &MergeSources<'_>) -> String {
+        self.pieces.iter().map(|piece| &sources.of(piece.revision)[piece.range.clone()]).collect()
+    }
+}
+
+/// The input texts. A two-way merge leaves `base` empty.
+#[derive(Clone, Copy, Debug)]
+pub struct MergeSources<'a> {
+    pub base: &'a str,
+    pub ours: &'a str,
+    pub theirs: &'a str,
+}
+
+impl<'a> MergeSources<'a> {
+    fn of(&self, revision: SourceRevision) -> &'a str {
+        match revision {
+            SourceRevision::Base => self.base,
+            SourceRevision::Ours => self.ours,
+            SourceRevision::Theirs => self.theirs,
+        }
+    }
+}
+
+/// Merge three trees, or two when `mode` is two-way (`base` is then ignored).
+pub fn merge_trees(
+    sources: MergeSources<'_>,
+    base: Option<&MergeNode>,
+    ours: &MergeNode,
+    theirs: &MergeNode,
+    mode: MergeMode,
+) -> RecursiveMergeOutcome {
+    let mut walk = Walk {
+        sources,
+        mode,
+        outcome: RecursiveMergeOutcome::default(),
+        length: 0,
+        added_twice: HashMap::new(),
+    };
+    let base = if mode == MergeMode::ThreeWay { base } else { None };
+    walk.node("", "root", base, Some(ours), Some(theirs));
+    walk.outcome
+}
+
+/// Largest longest-common-subsequence table built for one child group.
+const MAX_LCS_CELLS: usize = 4_000_000;
+
+/// A child with the identity it is matched by.
+#[derive(Clone)]
+struct Item<'a> {
+    node: MergeNode,
+    text: &'a str,
+    /// `key#occurrence` for a keyed child.
+    id: Option<String>,
+    /// The path segment shown for a keyed child.
+    label: Option<String>,
+}
+
+impl Item<'_> {
+    fn same_identity(&self, other: &Item<'_>) -> bool {
+        match (&self.id, &other.id) {
+            (Some(left), Some(right)) => left == right,
+            (None, None) => self.text == other.text,
+            _ => false,
+        }
+    }
+
+    fn same(&self, other: &Item<'_>) -> bool {
+        self.id == other.id && self.text == other.text
+    }
+}
+
+struct Children<'a> {
+    level: String,
+    order: ChildOrder,
+    items: Vec<Item<'a>>,
+}
+
+struct Walk<'a> {
+    sources: MergeSources<'a>,
+    mode: MergeMode,
+    outcome: RecursiveMergeOutcome,
+    /// Bytes emitted so far.
+    length: usize,
+    /// Theirs' copy of a keyed child both sides added, by group path and
+    /// identity, until ours' copy is reached.
+    added_twice: HashMap<(String, String), Item<'a>>,
+}
+
+impl<'a> Walk<'a> {
+    fn text(&self, revision: SourceRevision, node: &MergeNode) -> &'a str {
+        &self.sources.of(revision)[node.range.clone()]
+    }
+
+    fn emit(&mut self, revision: SourceRevision, range: Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        self.length += range.len();
+        if let Some(last) = self.outcome.pieces.last_mut()
+            && last.revision == revision
+            && last.range.end == range.start
+        {
+            last.range.end = range.end;
+            return;
+        }
+        self.outcome.pieces.push(MergePiece { revision, range });
+    }
+
+    fn decide(&mut self, path: &str, level: &str, child: &str, rule: &'static str) {
+        self.outcome.decisions.push(MergeDecision {
+            path: path.to_string(),
+            level: level.to_string(),
+            child: child.trim().to_string(),
+            rule,
+        });
+    }
+
+    /// Record a conflict and emit `stand_in` in its place.
+    fn conflict(
+        &mut self,
+        path: &str,
+        level: &str,
+        kind: MergeConflictKind,
+        stand_in: &[(SourceRevision, Range<usize>)],
+    ) {
+        let start = self.length;
+        for (revision, range) in stand_in {
+            self.emit(*revision, range.clone());
+        }
+        self.outcome.conflicts.push(ScopedConflict {
+            path: path.to_string(),
+            level: level.to_string(),
+            kind,
+            output_range: start..self.length,
+        });
+    }
+
+    fn children(&self, revision: SourceRevision, node: &MergeNode) -> Option<Children<'a>> {
+        let source = self.sources.of(revision);
+        let (level, order, nodes) = match &node.shape {
+            MergeShape::Atom => return None,
+            MergeShape::Text => {
+                let mut nodes = Vec::new();
+                let mut at = node.range.start;
+                for line in source[node.range.clone()].split_inclusive('\n') {
+                    nodes.push(MergeNode {
+                        range: at..at + line.len(),
+                        key: None,
+                        shape: MergeShape::Line,
+                    });
+                    at += line.len();
+                }
+                ("lines".to_string(), ChildOrder::Ordered, nodes)
+            }
+            MergeShape::Line => {
+                let text = &source[node.range.clone()];
+                let mut nodes = Vec::new();
+                let mut start = 0;
+                let mut space = None;
+                for (index, character) in text.char_indices() {
+                    let is_space = character.is_whitespace();
+                    if space.is_some_and(|previous| previous != is_space) {
+                        nodes.push(start..index);
+                        start = index;
+                    }
+                    space = Some(is_space);
+                }
+                if start < text.len() {
+                    nodes.push(start..text.len());
+                }
+                let nodes = nodes
+                    .into_iter()
+                    .map(|range| MergeNode {
+                        range: node.range.start + range.start..node.range.start + range.end,
+                        key: None,
+                        shape: MergeShape::Atom,
+                    })
+                    .collect();
+                ("tokens".to_string(), ChildOrder::Ordered, nodes)
+            }
+            MergeShape::Group { level, order, children } => {
+                (level.clone(), *order, children.clone())
+            }
+        };
+        let mut totals = HashMap::<&str, usize>::new();
+        for child in &nodes {
+            if let Some(key) = &child.key {
+                *totals.entry(key.as_str()).or_default() += 1;
+            }
+        }
+        let mut seen = HashMap::<String, usize>::new();
+        let mut items = Vec::with_capacity(nodes.len());
+        for child in &nodes {
+            let (id, label) = match &child.key {
+                Some(key) => {
+                    let occurrence = seen.entry(key.clone()).or_default();
+                    *occurrence += 1;
+                    let label = if totals[key.as_str()] > 1 {
+                        format!("{key}#{occurrence}")
+                    } else {
+                        key.clone()
+                    };
+                    (Some(format!("{key}#{occurrence}")), Some(label))
+                }
+                None => (None, None),
+            };
+            items.push(Item { text: &source[child.range.clone()], node: child.clone(), id, label });
+        }
+        Some(Children { level, order, items })
+    }
+
+    /// The walk at one node. `level` names the group the node is a child of.
+    fn node(
+        &mut self,
+        path: &str,
+        level: &str,
+        base: Option<&MergeNode>,
+        ours: Option<&MergeNode>,
+        theirs: Option<&MergeNode>,
+    ) {
+        use SourceRevision::{Base, Ours, Theirs};
+        let two_way = self.mode != MergeMode::ThreeWay;
+        match (base, ours, theirs) {
+            (_, None, None) => {}
+            (_, Some(ours), Some(theirs)) if self.text(Ours, ours) == self.text(Theirs, theirs) => {
+                self.emit(Ours, ours.range.clone());
+            }
+            (Some(base), Some(ours), Some(theirs))
+                if self.text(Base, base) == self.text(Ours, ours) =>
+            {
+                self.decide(path, level, self.text(Base, base), "changed_in_theirs");
+                self.emit(Theirs, theirs.range.clone());
+            }
+            (Some(base), Some(ours), Some(theirs))
+                if self.text(Base, base) == self.text(Theirs, theirs) =>
+            {
+                self.decide(path, level, self.text(Base, base), "changed_in_ours");
+                self.emit(Ours, ours.range.clone());
+            }
+            (base, Some(ours), Some(theirs)) => {
+                let groups = (
+                    base.map(|base| self.children(Base, base)),
+                    self.children(Ours, ours),
+                    self.children(Theirs, theirs),
+                );
+                match groups {
+                    (base_group, Some(ours_group), Some(theirs_group))
+                        if ours_group.level == theirs_group.level
+                            && base_group.as_ref().is_none_or(|group| {
+                                group.as_ref().is_some_and(|base| base.level == ours_group.level)
+                            }) =>
+                    {
+                        let shown =
+                            base.map_or(self.text(Ours, ours), |base| self.text(Base, base));
+                        self.decide(path, level, shown, "descend");
+                        let base_items =
+                            base_group.flatten().map(|group| group.items).unwrap_or_default();
+                        self.group(
+                            path,
+                            &ours_group.level,
+                            ours_group.order,
+                            &base_items,
+                            &ours_group.items,
+                            &theirs_group.items,
+                        );
+                    }
+                    _ if two_way => {
+                        self.prefer(path, level, ours, theirs);
+                    }
+                    _ => self.conflict(
+                        path,
+                        level,
+                        MergeConflictKind::EditEdit,
+                        &[(Ours, ours.range.clone())],
+                    ),
+                }
+            }
+            (Some(base), Some(kept), None) | (Some(base), None, Some(kept)) => {
+                let revision = if ours.is_some() { Ours } else { Theirs };
+                if self.text(Base, base) != self.text(revision, kept) {
+                    self.conflict(
+                        path,
+                        level,
+                        MergeConflictKind::DeleteEdit,
+                        &[(revision, kept.range.clone())],
+                    );
+                }
+            }
+            (None, Some(ours), None) => {
+                let rule = if two_way { "destination_only_kept" } else { "added_in_ours" };
+                self.decide(path, level, self.text(Ours, ours), rule);
+                self.emit(Ours, ours.range.clone());
+            }
+            (None, None, Some(theirs)) => {
+                if let MergeMode::TwoWay { add_template_only: false, .. } = self.mode {
+                    return;
+                }
+                let rule = if two_way { "template_only_added" } else { "added_in_theirs" };
+                self.decide(path, level, self.text(Theirs, theirs), rule);
+                self.emit(Theirs, theirs.range.clone());
+            }
+        }
+    }
+
+    /// Two present nodes differ and cannot be walked further: the configured
+    /// preference decides, here and no wider.
+    fn prefer(&mut self, path: &str, level: &str, ours: &MergeNode, theirs: &MergeNode) {
+        let child = self.text(SourceRevision::Theirs, theirs);
+        if matches!(self.mode, MergeMode::TwoWay { prefer_template: true, .. }) {
+            self.decide(path, level, child, "preference_template");
+            self.emit(SourceRevision::Theirs, theirs.range.clone());
+        } else {
+            self.decide(path, level, child, "preference_destination");
+            self.emit(SourceRevision::Ours, ours.range.clone());
+        }
+    }
+
+    fn child_path(path: &str, item: &Item<'_>) -> String {
+        match &item.label {
+            Some(label) => format!("{path}/{label}"),
+            None => path.to_string(),
+        }
+    }
+
+    fn child(
+        &mut self,
+        path: &str,
+        level: &str,
+        base: Option<&Item<'a>>,
+        ours: Option<&Item<'a>>,
+        theirs: Option<&Item<'a>>,
+    ) {
+        let named = ours.or(theirs).or(base).expect("a child comes from a revision");
+        let twin = match (base, ours, theirs, ours.and_then(|item| item.id.as_ref())) {
+            (None, Some(_), None, Some(id)) => {
+                self.added_twice.remove(&(path.to_string(), id.clone()))
+            }
+            _ => None,
+        };
+        let theirs = theirs.or(twin.as_ref());
+        let path = Self::child_path(path, named);
+        self.node(
+            &path,
+            level,
+            base.map(|item| &item.node),
+            ours.map(|item| &item.node),
+            theirs.map(|item| &item.node),
+        );
+    }
+
+    /// Merge one child group.
+    fn group(
+        &mut self,
+        path: &str,
+        level: &str,
+        order: ChildOrder,
+        base: &[Item<'a>],
+        ours: &[Item<'a>],
+        theirs: &[Item<'a>],
+    ) {
+        if self.mode != MergeMode::ThreeWay || base.is_empty() {
+            return self.without_base(path, level, order, ours, theirs);
+        }
+        // A keyed child both sides added is one child, wherever each side put
+        // it: it stays where ours has it and is merged with theirs' there.
+        let twin = |item: &Item<'a>| {
+            item.id.as_ref()?;
+            if base.iter().any(|kept| kept.id == item.id) {
+                return None;
+            }
+            ours.iter().find(|added| added.id == item.id)
+        };
+        let once: Vec<Item<'a>>;
+        let theirs = if theirs.iter().any(|item| twin(item).is_some()) {
+            for item in theirs {
+                if let (Some(added), Some(id)) = (twin(item), &item.id)
+                    && !added.same(item)
+                {
+                    self.added_twice.insert((path.to_string(), id.clone()), item.clone());
+                }
+            }
+            once = theirs.iter().filter(|item| twin(item).is_none()).cloned().collect();
+            &once[..]
+        } else {
+            theirs
+        };
+        let in_ours = matched(base, ours);
+        let in_theirs = matched(base, theirs);
+        let (mut base_at, mut ours_at, mut theirs_at) = (0, 0, 0);
+        loop {
+            // The next base child both sides kept bounds the run to resolve.
+            let stable = (base_at..base.len()).find_map(|index| {
+                let (ours_index, theirs_index) = (in_ours[index]?, in_theirs[index]?);
+                (ours_index >= ours_at && theirs_index >= theirs_at).then_some((
+                    index,
+                    ours_index,
+                    theirs_index,
+                ))
+            });
+            let (base_to, ours_to, theirs_to) =
+                stable.unwrap_or((base.len(), ours.len(), theirs.len()));
+            self.run(
+                path,
+                level,
+                order,
+                &base[base_at..base_to],
+                &ours[ours_at..ours_to],
+                &theirs[theirs_at..theirs_to],
+            );
+            if stable.is_none() {
+                break;
+            }
+            self.child(
+                path,
+                level,
+                Some(&base[base_to]),
+                Some(&ours[ours_to]),
+                Some(&theirs[theirs_to]),
+            );
+            (base_at, ours_at, theirs_at) = (base_to + 1, ours_to + 1, theirs_to + 1);
+        }
+    }
+
+    /// Resolve the children between two children every revision kept.
+    fn run(
+        &mut self,
+        path: &str,
+        level: &str,
+        order: ChildOrder,
+        base: &[Item<'a>],
+        ours: &[Item<'a>],
+        theirs: &[Item<'a>],
+    ) {
+        use SourceRevision::{Ours, Theirs};
+        let same = |left: &[Item<'a>], right: &[Item<'a>]| {
+            left.len() == right.len() && left.iter().zip(right).all(|(a, b)| a.same(b))
+        };
+        if same(ours, theirs) || same(theirs, base) {
+            if !same(ours, base) {
+                self.changed(path, level, base, ours, "changed_in_ours", "added_in_ours");
+            }
+            for item in ours {
+                let twin = item.id.as_ref().is_some_and(|id| {
+                    self.added_twice.contains_key(&(path.to_string(), id.clone()))
+                });
+                if twin {
+                    self.child(path, level, None, Some(item), None);
+                } else {
+                    self.emit(Ours, item.node.range.clone());
+                }
+            }
+        } else if same(ours, base) {
+            self.changed(path, level, base, theirs, "changed_in_theirs", "added_in_theirs");
+            for item in theirs {
+                self.emit(Theirs, item.node.range.clone());
+            }
+        } else if base.is_empty() {
+            self.without_base(path, level, order, ours, theirs);
+        } else if [base, ours, theirs].iter().all(|side| side.iter().all(|item| item.id.is_some()))
+        {
+            self.keyed_run(path, level, order, base, ours, theirs);
+        } else if base.len() == ours.len()
+            && base.len() == theirs.len()
+            && (0..base.len())
+                .all(|index| base[index].id == ours[index].id && base[index].id == theirs[index].id)
+        {
+            for index in 0..base.len() {
+                self.child(
+                    path,
+                    level,
+                    Some(&base[index]),
+                    Some(&ours[index]),
+                    Some(&theirs[index]),
+                );
+            }
+        } else if level != "lines" && level != "tokens" {
+            // The run cannot be resolved child by child. Its children hide
+            // the lines both sides kept, so the run is walked as text.
+            let lines = |walk: &Self, revision: SourceRevision, items: &[Item<'a>]| {
+                let (Some(first), Some(last)) = (items.first(), items.last()) else {
+                    return Vec::new();
+                };
+                let text = MergeNode::text(first.node.range.start..last.node.range.end);
+                walk.children(revision, &text).map(|group| group.items).unwrap_or_default()
+            };
+            let (base, ours, theirs) = (
+                lines(self, SourceRevision::Base, base),
+                lines(self, Ours, ours),
+                lines(self, Theirs, theirs),
+            );
+            self.group(path, "lines", ChildOrder::Ordered, &base, &ours, &theirs);
+        } else {
+            let (kind, side, items) = if ours.is_empty() {
+                (MergeConflictKind::DeleteEdit, Theirs, theirs)
+            } else if theirs.is_empty() {
+                (MergeConflictKind::DeleteEdit, Ours, ours)
+            } else {
+                (MergeConflictKind::EditEdit, Ours, ours)
+            };
+            let stand_in =
+                items.iter().map(|item| (side, item.node.range.clone())).collect::<Vec<_>>();
+            self.conflict(path, level, kind, &stand_in);
+        }
+    }
+
+    /// Record what one side did to a run the other side left alone.
+    fn changed(
+        &mut self,
+        path: &str,
+        level: &str,
+        base: &[Item<'a>],
+        side: &[Item<'a>],
+        changed: &'static str,
+        added: &'static str,
+    ) {
+        if base.is_empty() {
+            for item in side {
+                let path = Self::child_path(path, item);
+                self.decide(&path, level, item.text, added);
+            }
+        } else {
+            for item in base {
+                let path = Self::child_path(path, item);
+                self.decide(&path, level, item.text, changed);
+            }
+        }
+    }
+
+    /// A run of keyed children only: each identity is resolved on its own.
+    fn keyed_run(
+        &mut self,
+        path: &str,
+        level: &str,
+        order: ChildOrder,
+        base: &[Item<'a>],
+        ours: &[Item<'a>],
+        theirs: &[Item<'a>],
+    ) {
+        let find = |items: &'_ [Item<'a>], id: &Option<String>| {
+            items.iter().position(|item| &item.id == id)
+        };
+        let ours_adds = ours
+            .iter()
+            .any(|item| find(base, &item.id).is_none() && find(theirs, &item.id).is_none());
+        let mut theirs_only = Vec::new();
+        for item in ours {
+            let base_item = find(base, &item.id).map(|index| &base[index]);
+            let theirs_item = find(theirs, &item.id).map(|index| &theirs[index]);
+            self.child(path, level, base_item, Some(item), theirs_item);
+        }
+        for item in theirs {
+            if find(ours, &item.id).is_some() {
+                continue;
+            }
+            match find(base, &item.id) {
+                Some(index) => self.child(path, level, Some(&base[index]), None, Some(item)),
+                None => theirs_only.push(item),
+            }
+        }
+        if theirs_only.is_empty() {
+            return;
+        }
+        if ours_adds && order == ChildOrder::Ordered {
+            self.conflict(path, level, MergeConflictKind::InsertInsert, &[]);
+            return;
+        }
+        for item in theirs_only {
+            self.child(path, level, None, None, Some(item));
+        }
+    }
+
+    /// Children with no base between them: both sides added them, or the
+    /// merge is two-way.
+    fn without_base(
+        &mut self,
+        path: &str,
+        level: &str,
+        order: ChildOrder,
+        ours: &[Item<'a>],
+        theirs: &[Item<'a>],
+    ) {
+        use SourceRevision::Ours;
+        let in_theirs = matched(ours, theirs);
+        let (mut ours_at, mut theirs_at) = (0, 0);
+        loop {
+            let stable = (ours_at..ours.len())
+                .find_map(|index| Some((index, in_theirs[index].filter(|at| *at >= theirs_at)?)));
+            let (ours_to, theirs_to) = stable.unwrap_or((ours.len(), theirs.len()));
+            let (ours_run, theirs_run) = (&ours[ours_at..ours_to], &theirs[theirs_at..theirs_to]);
+            let keyed = ours_run.iter().chain(theirs_run).all(|item| item.id.is_some());
+            let pairs = ours_run.len() == theirs_run.len();
+            if ours_run.is_empty() || theirs_run.is_empty() {
+                for item in ours_run {
+                    self.child(path, level, None, Some(item), None);
+                }
+                for item in theirs_run {
+                    self.child(path, level, None, None, Some(item));
+                }
+            } else if self.mode != MergeMode::ThreeWay {
+                if pairs {
+                    for (ours_item, theirs_item) in ours_run.iter().zip(theirs_run) {
+                        self.child(path, level, None, Some(ours_item), Some(theirs_item));
+                    }
+                } else if matches!(self.mode, MergeMode::TwoWay { prefer_template: true, .. }) {
+                    for item in theirs_run {
+                        self.emit(SourceRevision::Theirs, item.node.range.clone());
+                    }
+                } else {
+                    for item in ours_run {
+                        self.emit(Ours, item.node.range.clone());
+                    }
+                }
+            } else if keyed && order == ChildOrder::Unordered {
+                for item in ours_run {
+                    self.child(path, level, None, Some(item), None);
+                }
+                for item in theirs_run {
+                    self.child(path, level, None, None, Some(item));
+                }
+            } else {
+                let stand_in =
+                    ours_run.iter().map(|item| (Ours, item.node.range.clone())).collect::<Vec<_>>();
+                self.conflict(path, level, MergeConflictKind::InsertInsert, &stand_in);
+            }
+            let Some((ours_to, theirs_to)) = stable else { break };
+            self.child(path, level, None, Some(&ours[ours_to]), Some(&theirs[theirs_to]));
+            (ours_at, theirs_at) = (ours_to + 1, theirs_to + 1);
+        }
+    }
+}
+
+/// For every item of `left`, the item of `right` a longest common subsequence
+/// over identities pairs it with. A keyed child that moved is therefore seen
+/// as removed and added.
+fn matched(left: &[Item<'_>], right: &[Item<'_>]) -> Vec<Option<usize>> {
+    let mut matches = vec![None; left.len()];
+    let mut prefix = 0;
+    while prefix < left.len() && prefix < right.len() && left[prefix].same_identity(&right[prefix])
+    {
+        matches[prefix] = Some(prefix);
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < left.len() - prefix
+        && suffix < right.len() - prefix
+        && left[left.len() - 1 - suffix].same_identity(&right[right.len() - 1 - suffix])
+    {
+        matches[left.len() - 1 - suffix] = Some(right.len() - 1 - suffix);
+        suffix += 1;
+    }
+    align(left, right, prefix..left.len() - suffix, prefix..right.len() - suffix, &mut matches);
+    settle(left, right, &mut matches);
+    matches
+}
+
+/// Pair `left[rows]` with `right[columns]` by a longest common subsequence.
+/// A range too large for the table is first cut at the children that occur
+/// exactly once on each side, kept in their common order.
+fn align(
+    left: &[Item<'_>],
+    right: &[Item<'_>],
+    rows: Range<usize>,
+    columns: Range<usize>,
+    matches: &mut [Option<usize>],
+) {
+    if rows.is_empty() || columns.is_empty() {
+        return;
+    }
+    if rows.len().saturating_mul(columns.len()) > MAX_LCS_CELLS {
+        let identity = |item: &'_ Item<'_>| match &item.id {
+            Some(id) => (true, id.clone()),
+            None => (false, item.text.to_string()),
+        };
+        let mut seen = HashMap::<(bool, String), (usize, usize, usize, usize)>::new();
+        for index in rows.clone() {
+            let entry = seen.entry(identity(&left[index])).or_default();
+            entry.0 += 1;
+            entry.1 = index;
+        }
+        for index in columns.clone() {
+            if let Some(entry) = seen.get_mut(&identity(&right[index])) {
+                entry.2 += 1;
+                entry.3 = index;
+            }
+        }
+        let mut unique = seen
+            .into_values()
+            .filter(|entry| entry.0 == 1 && entry.2 == 1)
+            .map(|entry| (entry.1, entry.3))
+            .collect::<Vec<_>>();
+        unique.sort_unstable();
+        // Longest run of pairs that also rises on the right.
+        let mut tails = Vec::<usize>::new();
+        let mut before = vec![usize::MAX; unique.len()];
+        for (index, pair) in unique.iter().enumerate() {
+            let at = tails.partition_point(|tail| unique[*tail].1 < pair.1);
+            if at > 0 {
+                before[index] = tails[at - 1];
+            }
+            if at == tails.len() {
+                tails.push(index);
+            } else {
+                tails[at] = index;
+            }
+        }
+        let mut anchors = Vec::new();
+        let mut at = tails.last().copied().unwrap_or(usize::MAX);
+        while at != usize::MAX {
+            anchors.push(unique[at]);
+            at = before[at];
+        }
+        anchors.reverse();
+        if anchors.is_empty() {
+            return;
+        }
+        let (mut row, mut column) = (rows.start, columns.start);
+        for (anchor_row, anchor_column) in anchors {
+            align(left, right, row..anchor_row, column..anchor_column, matches);
+            matches[anchor_row] = Some(anchor_column);
+            (row, column) = (anchor_row + 1, anchor_column + 1);
+        }
+        align(left, right, row..rows.end, column..columns.end, matches);
+        return;
+    }
+    let (prefix, column_start) = (rows.start, columns.start);
+    let (rows, columns) = (rows.len(), columns.len());
+    let equal =
+        |row: usize, column: usize| left[prefix + row].same_identity(&right[column_start + column]);
+    let width = columns + 1;
+    let mut table = vec![0u32; (rows + 1) * width];
+    for row in (0..rows).rev() {
+        for column in (0..columns).rev() {
+            table[row * width + column] = if equal(row, column) {
+                table[(row + 1) * width + column + 1] + 1
+            } else {
+                table[(row + 1) * width + column].max(table[row * width + column + 1])
+            };
+        }
+    }
+    let (mut row, mut column) = (0, 0);
+    while row < rows && column < columns {
+        if equal(row, column) {
+            matches[prefix + row] = Some(column_start + column);
+            row += 1;
+            column += 1;
+        } else if table[(row + 1) * width + column] >= table[row * width + column + 1] {
+            row += 1;
+        } else {
+            column += 1;
+        }
+    }
+}
+
+/// Move every pure insertion and pure deletion as far down as it can go.
+///
+/// Next to repeated children (blank lines, closing braces) one edit has
+/// several equally long alignments. Two sides that made the same edit must
+/// get the same one, or the walk sees two different edits and keeps both.
+fn settle(left: &[Item<'_>], right: &[Item<'_>], matches: &mut [Option<usize>]) {
+    // Insertions: right children with no partner, between two left neighbours.
+    let mut previous: Option<usize> = None;
+    for index in 0..left.len() {
+        let Some(at) = matches[index] else {
+            previous = None;
+            continue;
+        };
+        let first = match (index, previous) {
+            (0, _) => Some(0),
+            (_, Some(previous)) => Some(previous + 1),
+            _ => None,
+        };
+        if let Some(first) = first
+            && first < at
+            && left[index].same_identity(&right[first])
+        {
+            matches[index] = Some(first);
+        }
+        previous = matches[index];
+    }
+    // Deletions: left children with no partner, between two right neighbours.
+    let mut index = 0;
+    while index < left.len() {
+        if matches[index].is_some() {
+            index += 1;
+            continue;
+        }
+        let Some(next) = (index + 1..left.len()).find(|at| matches[*at].is_some()) else { break };
+        let at = matches[next].expect("found as matched");
+        let adjacent =
+            if index == 0 { at == 0 } else { matches[index - 1] == at.checked_sub(1) && at > 0 };
+        if adjacent && left[index].same_identity(&left[next]) {
+            matches[index] = Some(at);
+            matches[next] = None;
+            index += 1;
+        } else {
+            index = next + 1;
+        }
+    }
+}
+
+/// Every keyed identity in a tree, as the path of `key#occurrence` segments
+/// that leads to it.
+pub fn identities(root: &MergeNode) -> HashSet<String> {
+    fn collect(node: &MergeNode, path: &str, found: &mut HashSet<String>) {
+        let MergeShape::Group { children, .. } = &node.shape else { return };
+        let mut seen = HashMap::<&str, usize>::new();
+        for child in children {
+            let Some(key) = child.key.as_deref() else { continue };
+            let occurrence = seen.entry(key).or_default();
+            *occurrence += 1;
+            let path = format!("{path}/{key}#{occurrence}");
+            collect(child, &path, found);
+            found.insert(path);
+        }
+    }
+    let mut found = HashSet::new();
+    collect(root, "", &mut found);
+    found
+}
+
+/// Whether a merged tree holds only identities one of the merged sides has. A
+/// merge that repeats a keyed child, or invents one, fails this.
+pub fn identities_kept(output: &MergeNode, ours: &MergeNode, theirs: &MergeNode) -> bool {
+    let (ours, theirs) = (identities(ours), identities(theirs));
+    identities(output).iter().all(|identity| ours.contains(identity) || theirs.contains(identity))
+}
+
+/// A merge result after the never-worse gate.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FlooredMerge {
+    pub outcome: RecursiveMergeOutcome,
+    pub output: String,
+    /// Why the text-profile baseline replaced the structured result, if it did.
+    pub floor: Option<&'static str>,
+}
+
+/// Merge the trees, then hold the result to the baseline: the same inputs
+/// merged with each file as one text node. The baseline replaces a structured
+/// result that has more conflicts, or that is clean but not `accepted` (the
+/// caller's reparse check). Pass `None` trees when an input has no usable
+/// structure; the baseline is then the result.
+pub fn merge_with_floor(
+    sources: MergeSources<'_>,
+    trees: Option<(Option<&MergeNode>, &MergeNode, &MergeNode)>,
+    mode: MergeMode,
+    accepted: &dyn Fn(&str) -> bool,
+) -> FlooredMerge {
+    let baseline = || {
+        let outcome = merge_trees(
+            sources,
+            Some(&MergeNode::text(0..sources.base.len())),
+            &MergeNode::text(0..sources.ours.len()),
+            &MergeNode::text(0..sources.theirs.len()),
+            mode,
+        );
+        let output = outcome.render(&sources);
+        (outcome, output)
+    };
+    let Some((base, ours, theirs)) = trees else {
+        let (outcome, output) = baseline();
+        return FlooredMerge { outcome, output, floor: Some("input_has_no_structure") };
+    };
+    let outcome = merge_trees(sources, base, ours, theirs, mode);
+    let output = outcome.render(&sources);
+    if outcome.is_clean() && accepted(&output) {
+        return FlooredMerge { outcome, output, floor: None };
+    }
+    let reason = if outcome.is_clean() {
+        "structured_output_rejected"
+    } else {
+        "baseline_has_fewer_conflicts"
+    };
+    let (text_outcome, text_output) = baseline();
+    let better = if outcome.is_clean() {
+        // A clean result that was rejected is not a result.
+        !text_outcome.is_clean() || accepted(&text_output)
+    } else {
+        text_outcome.conflicts.len() < outcome.conflicts.len()
+            && (!text_outcome.is_clean() || accepted(&text_output))
+    };
+    if better {
+        FlooredMerge { outcome: text_outcome, output: text_output, floor: Some(reason) }
+    } else if outcome.is_clean() {
+        // Neither result is acceptable: report the whole file as one conflict.
+        let mut outcome = outcome;
+        outcome.conflicts.push(ScopedConflict {
+            path: String::new(),
+            level: "root".to_string(),
+            kind: MergeConflictKind::EditEdit,
+            output_range: 0..output.len(),
+        });
+        FlooredMerge { outcome, output, floor: None }
+    } else {
+        FlooredMerge { outcome, output, floor: None }
+    }
+}

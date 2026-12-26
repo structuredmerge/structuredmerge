@@ -15,6 +15,8 @@ use tree_haver::{
 pub const PACKAGE_NAME: &str = "go-merge";
 
 pub mod directional;
+pub mod profile;
+pub mod recursive;
 pub mod typed;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
