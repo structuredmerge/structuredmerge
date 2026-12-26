@@ -13,26 +13,37 @@ fail closed. This is not full Rust language support, import reconciliation,
 attribute/macro semantics or nested-body merge authority. The existing syn backend
 is not silently promoted into a source-preserving provider without native spans.
 
-## Execution and evidence
+## Three-way execution
 
-Go and Rust now share the validated-parse execution helper in
-`ast_merge::typed_merge`, using their separate Rust-owned analysis/merge functions.
-The helper requires distinct base/ours/theirs identities, their actual roles,
-one selected backend and source-bound owner documents. Family merge guards run
-before generic whole-source shortcuts. The Rust membership-change plus owner-edit
-guard retains its original conservative conflict with no fabricated generic
-classification, source-retention segments or output parse.
+Rust `merge3` is the recursive walk of `RECURSIVE_MERGE_CONTRACT` (spec slices
+1056 to 1061) read through `rust_merge::profile::RUST_PROFILE`. It is the only
+engine on this path: the declaration-level owner merge, the membership guard,
+the owner-order conflict and the line-selection recovery are not run and no
+longer exist for Rust.
 
-Every clean result is freshly parsed, including no-op/whole-source selections.
-Output bytes, role, identity, selected backend and source-bound owner analysis are
-verified. Failure cannot retain clean output or its proof. The shared helper is
-Rust orchestration, not a runtime callback for host-owned merge decisions.
-
-Five typed Rust tests cover all nine owner kinds and native IDs/byte spans,
-Unicode and use/comment layout, legacy merge3 parity, guarded additions/deletions
-including a base-equals-side shortcut, unsupported constructs and mixed parser/
-role inputs, output identity/bytes/backend mismatch and verification service
-failure. Go's typed regressions protect behavior during shared-helper extraction.
+- `rust_merge::recursive::merge` merges three validated parses.
+  `rust_merge::merge_rust_three_way` and `merge_rust_three_way_with_backend`
+  merge three texts and parse them themselves. All run the same walk, with the
+  tree-sitter or the syn backend.
+- The profile is data. Items are keyed by kind and name (`impl` by its trait and
+  type, `use` by its path, an item macro by its name) and their order carries
+  no meaning. A function body is statements; struct fields and enum variants
+  are ordered children.
+- Inner documentation (`//!`, `/*!`) is the container's, never the first
+  item's: it is a child of its own whose lines are kept from both sides. Two
+  sides that change the same line of it conflict.
+- A membership change merges with an edit elsewhere. Both sides may reorder:
+  where their reorders do not meet both are kept, and where they do ours'
+  order is kept. There is no order conflict.
+- The blank lines above an item are a gap merged apart from it; a comment
+  separated from an item by a blank line belongs to no item; a comment that
+  begins on an item's last line is the item's to its end.
+- An input the parser rejects is merged as text (spec slice 1058), with one
+  non-blocking `parse_error` warning per rejected input.
+- A clean result must parse again with the selected backend and hold no keyed
+  item that neither side has, or it is replaced by the text merge.
+- A conflict is scoped to the smallest node both sides changed and is never
+  smaller than a line. `render_report.strategy` is `scoped-conflict-review`.
 
 ## Common operations
 
@@ -43,51 +54,28 @@ existing TreeHaver registry; no alternate registry is involved.
 
 Analysis retains native references and revalidates embedded owner claims. Diff2
 reports exact whole-owner changes plus a complete-source summary when bytes
-change, including unowned use/comment layout. These overlapping summaries are
-not an edit script. Merge3 preserves the family engine's decisions and requires
-fresh output verification, including unchanged and whole-source selections.
-
-The common conflict projector shares transport validation between Go and Rust,
-but calls each family's own membership predicate on source-bound native facts.
-The Rust guard produces `rust.membership_with_owner_edit`, with verified full
-source alternatives and a whole-document subject. It fabricates no owner,
-decision ID or output localization. Common classification/base participation is
-true for this family decision; generic `owner_classification` remains null.
-Messages/categories alone cannot establish this evidence. General foreign-parser
-authentication and full semantic validation remain separate gates.
-
-Nine common Rust tests cover facade selection/cancellation, analysis tampering,
-owner/use/comment diff, native merge3 parity and fresh output parsing, guarded
-addition/deletion and shortcut cases, unsupported syntax/policies, directional
-insertion and forged guard evidence. Existing Go tests cover the shared projector
-regression. A family test rejects forged directional ownership even on no-op paths.
+change. `analyze` and `diff2` still read the owner model, not the walk.
 
 ## Directional merge2
 
-The Rust-owned planner implements `template-into-current` / `source-preserving`:
-retain every current byte and shared declaration, inserting incoming-only owners
-before the next shared anchor or before the current footer. Native top-level
-declarations define ownership. Native comments define trivia; inner documentation
-markers keep module docs at module scope, while outer docs and ordinary leading
-comments travel with additions. Inline comments stay on the preceding full line.
-Byte scanning only identifies newline framing, never Rust syntax.
+Rust `merge2` with `directional_merge: template-into-current` is the same walk
+without a base: the current source is the destination and the incoming source
+the template, with the destination preferred and template-only items added.
+The owner insertion planner is not run and no longer exists for Rust.
 
-Use declarations are module-scoped barriers, including when interleaved with
-owners. Additions require the exact ordered use-declaration fragments to agree;
-the planner neither transfers imports nor resolves dependencies. No-addition
-requests preserve current even with differing imports or a missing final newline.
-Empty/comment/use-only documents are valid directional endpoints without widening
-analysis/merge3's supported-owner requirement. All nine existing owner kinds are
-supported; attributes/macros/impl blocks and duplicate identities remain rejected.
-Reordered shared anchors with additions, same-line declarations and missing newline
-boundaries fail closed. Separators are never fabricated as source retention.
-
-The shared executor verifies a fresh output parse, owner order/fingerprints and
-the exact source partition. Tests check current-byte retention, Unicode/CRLF,
-all nine declaration kinds, interleaved imports, inner/outer line/block docs,
-empty endpoints, no-op import differences and unsupported placement/dependencies.
-These are structural/source guarantees, not Rust compilation or semantic name
-resolution guarantees, nor a claim of parity with legacy directional precedence.
+- Every current byte is kept, in its order (`directional-source-plan`).
+- An item only the incoming source has follows the paired incoming sibling
+  before it. With none before it, it goes first, after the container's inner
+  documentation.
+- A `use` only the incoming source has is added like any other item. Imports
+  no longer have to agree, and nothing is refused for an unproven dependency.
+- An item both hold and that differs is walked; a line that differs is the
+  current source's line, whole.
+- Two items on one line are one line of text; the current line is kept.
+- An input the parser rejects is refused. The text floor is not applied to
+  `merge2` yet.
+- This is not name resolution: an added item may use a name the current source
+  lacks, and a template that defines an item twice adds it twice.
 
 ## Shared fixtures and installed bindings
 

@@ -12,6 +12,23 @@
 
 ### Changed
 
+- **Rust merges are the recursive walk, and only the walk** (`kernel.rust.owners.v1` `merge3` and `merge2`, `rust_merge::merge_rust_three_way`, `merge_rust`, both backends, every binding). The Rust owner merge, its membership guard, its owner-order conflict, its line-selection recovery and its insertion planner are removed.
+  - Merges that were refused now succeed: an added or removed item with an edit elsewhere, a reorder on each side, a reorder with an addition between the moved items.
+  - A conflict is the smallest node both sides changed, never smaller than a line, instead of the whole document or the whole item. `rust.membership_with_owner_edit`, `rust.crate_preamble_edit_edit` and `rust-owner-order-divergence` are no longer produced.
+  - An input the parser rejects is merged as text with a `parse_error` warning (`merge3` only).
+  - `merge2` adds a `use` the incoming source brings and no longer requires the imports to agree.
+  - Blank lines a side wrote are kept: the gap above an added item with a leading comment is no longer dropped.
+  - **Removed:** `rust_merge::directional`, `rust_merge::typed::{membership_conflict, merge_documents, merge3, line_selection_postprocessor}`.
+  - Not changed: Rust `analyze` and `diff2`.
+
+- **More layout rules in the recursive walk** (`ast_merge::recursive_merge`, `ast_merge::merge_profile`; spec slice 1061).
+  - A group whose children are all keyed and unordered is merged by identity: a child that moved is the same child. Reorders that do not meet are both kept; where they meet, ours' order is kept.
+  - A profile may name the comments that document a container (`MergeProfile::inner_comment`). They are a keyed child of their own and never part of the child below them.
+  - A comment separated from a child by a blank line belongs to no child. A comment that begins on a child's last line is the child's to its end.
+  - Blank lines that end a group are a gap with no child below it. The first child a group emits does not take a gap from a removed sibling above it.
+  - Without a base, an unordered group keeps both sides' children even when some are not keyed.
+  - `ast_merge::merge_profile::{merge_text, merge_text_two_way}` are the string facades for any profile.
+
 - **The blank lines above a keyed child are a unit of their own in the recursive walk** (spec slice 1060; `ast_merge::recursive_merge::LeadGap`, `MergeNode::lead`). The profile builder no longer makes them part of the child below them, and the walk merges them three ways apart from it.
   - One side may change the gap while the other changes the child.
   - A child one side removed takes its gap with it; in a delete-versus-edit conflict the gap is inside the conflict.

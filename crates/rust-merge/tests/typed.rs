@@ -326,6 +326,6 @@ fn edge_addition_composes_with_one_sided_reorder() {
     assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean, "{:?}", result.diagnostics);
     assert_eq!(
         result.output.as_deref(),
-        Some("fn b() {}\n/// ours docs\nfn ours() {}\nfn a() {}\n")
+        Some("/// ours docs\nfn ours() {}\nfn b() {}\nfn a() {}\n")
     );
 }
