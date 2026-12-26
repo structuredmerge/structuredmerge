@@ -92,7 +92,7 @@ class CorePackagingWorkflowTest(unittest.TestCase):
             if step.get("with", {}).get("repository")
             == "structuredmerge/structuredmerge-fixtures"
         )
-        assert fixtures["with"]["ref"] == "ab0549ede8e435f84d05ca03091e017cacc88473"
+        assert fixtures["with"]["ref"] == "426264be84dd24bfc571bb2005a6de1eff31b540"
         grammar = f"tmp/typed-tslp-cache/tree-sitter-language-pack/v{self.tslp_version()}/libs/libtree_sitter_json.so"
         legacy = [
             i
@@ -155,7 +155,7 @@ class CorePackagingWorkflowTest(unittest.TestCase):
         }
         for name, revision in consumers.items():
             with self.subTest(job=name):
-                assert revision == "ab0549ede8e435f84d05ca03091e017cacc88473"
+                assert revision == "426264be84dd24bfc571bb2005a6de1eff31b540"
 
     def test_export_compiles_then_packages_verifies_and_uploads_only_core(self):
         steps = self.jobs["ruby-package"]["steps"]

@@ -797,7 +797,7 @@ class TypedParserHostTest(unittest.TestCase):
                 core.unregister_parser_host("python.libcst")
             core.register_parser_host(self.host)
 
-    def test_common_json_merges_execute_in_rust_with_edit_evidence_and_conflicts(self):
+    def test_common_json_merges_execute_in_rust_with_byte_evidence_and_conflicts(self):
         provider_id = "python.common.json"
         core.register_language_pack_parser(provider_id, "json")
         try:
@@ -826,12 +826,13 @@ class TypedParserHostTest(unittest.TestCase):
                 )
 
             limits = core.ParseLimits(max_batch_items=3, max_input_bytes=10000, max_nodes=1000, max_diagnostics=20)
-            directional = core.execute_operation(request("merge2", ['{"x":{"add":2}}', '{"x":{"keep":1}}']), limits)
+            directional = core.execute_operation(
+                request("merge2", ['{"x":{"add":2},"y":0}', '{"x":{"keep":1}}']), limits
+            )
             assert directional.ok
-            assert json.loads(directional.output) == {"x": {"keep": 1, "add": 2}}
-            proof = json.loads(directional.render_report["evidence"])
-            assert proof["baseline"]["role"] == "current"
-            assert proof["edits"]
+            assert directional.output == '{"x":{"add":2,"keep":1},"y":0}'
+            assert json.loads(directional.render_report["strategy"]) == "directional-source-plan"
+            assert json.loads(directional.render_report["source_segments"])
             assert directional.verification.directional_roles_preserved
             merged = core.execute_operation(
                 request("merge3", ['{"a":1,"b":2}', '{"a":3,"b":2}', '{"a":1,"b":4}']), limits

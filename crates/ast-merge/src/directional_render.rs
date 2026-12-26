@@ -46,7 +46,7 @@ pub struct DirectionalRender {
 }
 
 /// Independently verify output partition, exact origins and complete, ordered
-/// retention of current bytes. Owner semantics still require a native reparse.
+/// retention of current bytes. Current bytes may also be copied elsewhere. Owner semantics still require a native reparse.
 pub fn verify_directional_segments(
     output: &[u8],
     incoming: &SourceDocument,
@@ -89,10 +89,13 @@ pub fn verify_directional_segments(
         if original != rendered || segment.sha256 != format!("{:x}", Sha256::digest(original)) {
             return Err("directional source bytes or digest mismatch".into());
         }
-        if segment.source_role == SourceRole::Current {
-            if segment.source_range.start_byte != current_cursor {
-                return Err("current bytes were omitted, duplicated or reordered".into());
-            }
+        // A current segment either continues the retained run or is a copy
+        // of current bytes placed elsewhere (a separator a member gains). A
+        // copy adds bytes; it never stands for the bytes it copies, so an
+        // omitted or reordered run still leaves the cursor short of the end.
+        if segment.source_role == SourceRole::Current
+            && segment.source_range.start_byte == current_cursor
+        {
             current_cursor = segment.source_range.end_byte;
         }
         cursor = segment.output_range.end_byte;

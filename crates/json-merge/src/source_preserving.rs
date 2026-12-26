@@ -109,7 +109,7 @@ pub(crate) fn document_from_nodes(
     Ok(JsonSyntaxDocument { source: source.to_string(), root, comment_augmentation })
 }
 
-fn validate_jsonc_nodes(nodes: &[NormalizedTreeNode]) -> Result<(), String> {
+pub(crate) fn validate_jsonc_nodes(nodes: &[NormalizedTreeNode]) -> Result<(), String> {
     for node in nodes {
         let reason = match node.kind.as_str() {
             "identifier" => Some("unquoted object keys are JSON5-only"),

@@ -13,6 +13,8 @@ pub(crate) fn validate(
             result.profile.profile_id.as_deref(),
             Some(
                 profiles::YAML_MAPPING
+                    | profiles::JSON_NESTED
+                    | profiles::GIT_JSON
                     | profiles::PYTHON_DECLARATIONS
                     | profiles::BASH_OWNERS
                     | profiles::GO_OWNERS

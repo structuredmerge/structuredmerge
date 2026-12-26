@@ -58,7 +58,7 @@ for (const family of ["json", "yaml", "typescript", "rust", "go", "bash", "pytho
   assert.ok(families.has(family), `operation catalog lists ${family}`);
 }
 
-// Directional merge keeps current's formatting and adds the template-only key.
+// Directional merge keeps current's bytes and copies the template-only key.
 const merge2 = core.executeOperation(
   request(
     "merge2",
@@ -71,7 +71,7 @@ const merge2 = core.executeOperation(
   limits,
 );
 assert.equal(merge2.ok, true);
-assert.equal(merge2.output, '{\n    "a": 5,\n    "b": 2\n}\n');
+assert.equal(merge2.output, '{\n    "a": 5,\n  "b": 2\n}\n');
 assert.equal(merge2.verification.outputReparsed, true);
 
 // The async form crosses the napi thread pool and returns the same bytes.

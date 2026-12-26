@@ -1,5 +1,25 @@
 # Typed Git rendering migration
 
+> **Superseded for merges (2026-12-26).** `kernel.git.json.v1` `merge3` is the
+> recursive walk (`json_merge::recursive::merge`, spec
+> `RECURSIVE_MERGE_CONTRACT.md`), run with the caller's marker width and labels.
+> `ast_merge_git::typed` is removed. What changed from the text below:
+>
+> - A conflict review merges everything outside its conflict blocks
+>   (`outside_conflicts: merged`). It no longer keeps ours there.
+> - Every conflict is rendered. Overlapping line ranges and absent alternatives
+>   are no longer unrenderable: a conflict among members that share a line is
+>   that line, and a side that holds nothing has an empty side in the block.
+> - The report is the walk's `scoped-conflict-review`; there is no line
+>   provenance or synthesized-fragment record, and no `render_error`.
+> - Validation replays the walk from the validated input parses and compares
+>   the review text byte for byte. A result does not authorize its own
+>   conflicts: the executor's decision ids must accompany it.
+> - An input the parser rejects is merged as text with a warning.
+>
+> Marker width and label limits are unchanged. The rest of this file is the
+> record of the engine this replaced.
+
 `ast_merge_git::typed::merge3` is the Rust engine behind the explicit common
 `kernel.git.json.v1` profile (provider `kernel.git.json`, family `json`). It consumes
 validated TreeHaver results for distinct base/ours/theirs sources and delegates

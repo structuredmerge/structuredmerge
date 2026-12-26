@@ -2406,7 +2406,6 @@ version = "0.6.0"
 dependencies = [
  "ast-crispr",
  "ast-merge",
- "ast-merge-git",
  "ast-template",
  "bash-merge",
  "go-merge",

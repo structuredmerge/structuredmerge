@@ -273,6 +273,23 @@ impl RecursiveMergeOutcome {
     /// holding ours, base and theirs. Everything outside the blocks is
     /// merged. Also gives each conflict's block as a range of the text.
     pub fn render_review(&self, sources: &MergeSources<'_>) -> (String, Vec<Range<usize>>) {
+        self.render_review_with(sources, &ReviewMarkers::default())
+    }
+
+    /// [`Self::render_review`] with the caller's marker width and labels.
+    pub fn render_review_with(
+        &self,
+        sources: &MergeSources<'_>,
+        markers: &ReviewMarkers,
+    ) -> (String, Vec<Range<usize>>) {
+        let line = |review: &mut String, mark: char, label: &str| {
+            review.extend(std::iter::repeat_n(mark, markers.size));
+            if !label.is_empty() {
+                review.push(' ');
+                review.push_str(label);
+            }
+            review.push('\n');
+        };
         let merged = self.render(sources);
         let mut review = String::with_capacity(merged.len());
         let mut blocks = Vec::with_capacity(self.conflicts.len());
@@ -292,17 +309,51 @@ impl RecursiveMergeOutcome {
                 review.push('\n');
             }
             let start = review.len();
-            review.push_str("<<<<<<< ours\n");
+            line(&mut review, '<', &markers.ours);
             side(&mut review, sources.ours, &conflict.ours);
-            review.push_str("||||||| base\n");
+            line(&mut review, '|', &markers.base);
             side(&mut review, sources.base, &conflict.base);
-            review.push_str("=======\n");
+            line(&mut review, '=', "");
             side(&mut review, sources.theirs, &conflict.theirs);
-            review.push_str(">>>>>>> theirs\n");
+            line(&mut review, '>', &markers.theirs);
             blocks.push(start..review.len());
         }
         review.push_str(&merged[at..]);
         (review, blocks)
+    }
+}
+
+/// The markers of a conflict review: their width and what each side is
+/// called.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReviewMarkers {
+    pub size: usize,
+    pub base: String,
+    pub ours: String,
+    pub theirs: String,
+}
+
+impl Default for ReviewMarkers {
+    fn default() -> Self {
+        Self { size: 7, base: "base".into(), ours: "ours".into(), theirs: "theirs".into() }
+    }
+}
+
+impl ReviewMarkers {
+    /// Bound the caller's marker width and refuse a label that is not one
+    /// line of text.
+    pub fn validate(&self) -> Result<(), String> {
+        if !(1..=1024).contains(&self.size) {
+            return Err("conflict marker size must be between 1 and 1024".into());
+        }
+        for label in [&self.base, &self.ours, &self.theirs] {
+            if label.is_empty() || label.len() > 1024 || label.chars().any(char::is_control) {
+                return Err(
+                    "conflict labels must be nonempty single-line text (max 1024 bytes)".into()
+                );
+            }
+        }
+        Ok(())
     }
 }
 
@@ -341,11 +392,19 @@ pub fn merge_trees(
         siblings: Vec::new(),
         ends: None,
         seal: usize::MAX,
-        spare: [(SourceRevision::Ours, ours), (SourceRevision::Theirs, theirs)]
-            .into_iter()
-            .find_map(|(revision, tree)| Some((revision, tree.first_separator()?))),
+        spare: None,
     };
+    // Without a base the destination's bytes are each kept once, so a
+    // separator is copied from the template when it has one.
+    let mut sides = [(SourceRevision::Ours, ours), (SourceRevision::Theirs, theirs)];
+    if mode != MergeMode::ThreeWay {
+        sides.reverse();
+    }
     let base = if mode == MergeMode::ThreeWay { base } else { None };
+    walk.spare = sides
+        .into_iter()
+        .chain(base.map(|base| (SourceRevision::Base, base)))
+        .find_map(|(revision, tree)| Some((revision, tree.first_separator()?)));
     walk.node("", "root", base, Some(ours), Some(theirs));
     walk.outcome
 }
@@ -1202,7 +1261,13 @@ impl<'a> Walk<'a> {
             let spaced = !rest.is_empty() && rest.bytes().all(|byte| byte == b' ' || byte == b'\t');
             Some(found.start..if spaced { tail.end } else { found.end })
         };
-        let spare = sides.iter().find_map(|(revision, items)| {
+        let mut copied = sides;
+        if self.mode != MergeMode::ThreeWay {
+            // The destination's bytes are each kept once: the template's
+            // separator is the one to copy.
+            copied.swap(0, 1);
+        }
+        let spare = copied.iter().find_map(|(revision, items)| {
             Some((*revision, items.iter().find_map(|item| spare(*revision, item))?))
         });
         self.siblings.push(Siblings {

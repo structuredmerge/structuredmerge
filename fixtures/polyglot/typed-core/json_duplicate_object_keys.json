@@ -1,6 +1,6 @@
 {
   "id": "json_duplicate_object_keys",
-  "description": "Duplicate JSON member names are retained by the Ruby source-preserving provider, while the Rust structural owner profile rejects ambiguous two-way analysis and reports conflicts when both merge3 tips change that member identity.",
+  "description": "Duplicate JSON member names are retained by the Ruby source-preserving provider. The Rust structural owner profile rejects ambiguous analysis and diff; its merges are the recursive walk, which pairs a name written twice by occurrence and reports a conflict when both merge3 tips change one occurrence.",
   "input": {
     "base": "{\"x\":1,\"x\":2}\n",
     "ours": "{\"x\":1,\"x\":3}\n",
@@ -42,8 +42,8 @@
         "diagnostic_category": "ambiguity"
       },
       "merge2": {
-        "ok": false,
-        "diagnostic_category": "ambiguity"
+        "ok": true,
+        "output": "{\"x\":1,\"x\":2}\n"
       },
       "merge3_exact": {
         "ok": true,
@@ -56,7 +56,7 @@
       "merge3_conflicting": {
         "ok": false,
         "conflict_category": "edit_edit",
-        "conflict_path": "/x"
+        "conflict_path": "/"
       }
     }
   }

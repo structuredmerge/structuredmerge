@@ -31,25 +31,6 @@
       ]
     },
     {
-      "package": "json-merge",
-      "version": "0.6.0",
-      "manifest": "crates/json-merge/Cargo.toml",
-      "local_dependencies": [
-        "ast-merge",
-        "tree-haver"
-      ]
-    },
-    {
-      "package": "ast-merge-git",
-      "version": "0.6.0",
-      "manifest": "crates/ast-merge-git/Cargo.toml",
-      "local_dependencies": [
-        "ast-merge",
-        "json-merge",
-        "tree-haver"
-      ]
-    },
-    {
       "package": "markdown-merge",
       "version": "0.6.0",
       "manifest": "crates/markdown-merge/Cargo.toml",
@@ -106,6 +87,15 @@
       ]
     },
     {
+      "package": "json-merge",
+      "version": "0.6.0",
+      "manifest": "crates/json-merge/Cargo.toml",
+      "local_dependencies": [
+        "ast-merge",
+        "tree-haver"
+      ]
+    },
+    {
       "package": "python-merge",
       "version": "0.6.0",
       "manifest": "crates/python-merge/Cargo.toml",
@@ -148,7 +138,6 @@
       "local_dependencies": [
         "ast-crispr",
         "ast-merge",
-        "ast-merge-git",
         "ast-template",
         "bash-merge",
         "go-merge",
@@ -158,6 +147,16 @@
         "tree-haver",
         "typescript-merge",
         "yaml-merge"
+      ]
+    },
+    {
+      "package": "ast-merge-git",
+      "version": "0.6.0",
+      "manifest": "crates/ast-merge-git/Cargo.toml",
+      "local_dependencies": [
+        "ast-merge",
+        "json-merge",
+        "tree-haver"
       ]
     },
     {
