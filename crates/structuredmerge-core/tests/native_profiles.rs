@@ -6,7 +6,7 @@ fn common_operation_catalog_lists_scoped_support_without_availability_or_authori
     let catalog = operation_profile_catalog();
     assert_eq!(catalog.schema, "structuredmerge.operation-profile-catalog/v1");
     assert_eq!(catalog, operation_profile_catalog());
-    assert_eq!(catalog.profiles.len(), 11);
+    assert_eq!(catalog.profiles.len(), 12);
     assert!(catalog.profiles.windows(2).all(|pair| pair[0].id < pair[1].id));
     for profile in &catalog.profiles {
         assert_eq!(profile.semantic_runtime, "rust");
@@ -22,7 +22,7 @@ fn common_operation_catalog_lists_scoped_support_without_availability_or_authori
                 vec![OperationKind::Analyze, OperationKind::Diff2, OperationKind::Merge3]
             }
             "kernel.git.json" => vec![OperationKind::Merge3],
-            "kernel.markdown" | "kernel.rbs" | "kernel.toml" => {
+            "kernel.markdown" | "kernel.rbs" | "kernel.ruby" | "kernel.toml" => {
                 vec![OperationKind::Merge2, OperationKind::Merge3]
             }
             "kernel.bash" | "kernel.go" | "kernel.json" | "kernel.python" | "kernel.rust"
