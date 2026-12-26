@@ -9,6 +9,6 @@
   },
   "expected": {
     "ok": true,
-    "output": "fn base() { 0 }\n\n// ours docs\nfn ours() { 1 }\n// theirs docs\nfn theirs() { 2 }\n"
+    "output": "fn base() { 0 }\n\n// ours docs\nfn ours() { 1 }\n\n// theirs docs\nfn theirs() { 2 }\n"
   }
 }

@@ -9,6 +9,7 @@ use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 // A Go file is its package clause, then its imports, then everything else:
 // the ranks below. A template-only child is placed within them.
 pub const GO_PROFILE: MergeProfile = MergeProfile {
+    inner_comment: None,
     rules: &[
         KindRule {
             kind: "source_file",

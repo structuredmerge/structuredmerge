@@ -1137,31 +1137,9 @@ mod tests {
         ))
         .unwrap();
         let incoming_source = fixture["input"]["base"].as_str().unwrap();
-        let registry = ParserRegistry::default();
-        registry.register(Arc::new(RustSynParserProvider::new("rust.syn.test"))).unwrap();
-        let snapshot = registry.snapshot().unwrap();
-        let service = TreeHaverParseService::default();
-        let incoming_parse = service
-            .parse_batch(vec![request(incoming_source)], &snapshot, &context())
-            .unwrap()
-            .remove(0);
-        let current_parse =
-            service.parse_batch(vec![request("")], &snapshot, &context()).unwrap().remove(0);
-        let incoming = crate::directional::owners(&incoming_parse).unwrap();
-        let current = crate::directional::owners(&current_parse).unwrap();
-        let insertions = crate::directional::plan_insertions(
-            &incoming_parse,
-            &incoming,
-            &current_parse,
-            &current,
-        )
-        .unwrap();
-        let selected = insertions
-            .iter()
-            .map(|insertion| {
-                &incoming_source[insertion.source_range.start_byte..insertion.source_range.end_byte]
-            })
-            .collect::<String>();
+        let selected =
+            crate::recursive::merge_text_two_way(incoming_source, "", crate::RustBackend::Native)
+                .unwrap();
         assert_eq!(selected, incoming_source);
     }
 

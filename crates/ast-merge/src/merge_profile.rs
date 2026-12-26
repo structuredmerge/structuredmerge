@@ -85,6 +85,9 @@ pub struct KindRule {
 #[derive(Clone, Copy)]
 pub struct MergeProfile {
     pub rules: &'static [KindRule],
+    /// Whether a comment documents what contains it (`//!` in Rust). Such a
+    /// comment is never part of the child below it.
+    pub inner_comment: Option<fn(&str) -> bool>,
 }
 
 /// Read a normalized tree through `profile`.
@@ -167,6 +170,62 @@ pub fn merge_parsed(
     ))
 }
 
+/// Three-way merge of source texts through the walk, parsed by `tree`. An
+/// input the parser rejects does not stop the merge: text is the floor, so
+/// the texts are merged as lines and the result says why.
+pub fn merge_text(
+    tree: &dyn Fn(&str) -> Result<MergeNode, String>,
+    base: &str,
+    ours: &str,
+    theirs: &str,
+) -> crate::ThreeWayMergeResult<String> {
+    let sources = MergeSources { base, ours, theirs };
+    let mode = MergeMode::ThreeWay;
+    let mut trees = Vec::with_capacity(3);
+    for (role, source) in [("base", base), ("ours", ours), ("theirs", theirs)] {
+        match tree(source) {
+            Ok(tree) => trees.push(tree),
+            Err(message) => {
+                let mut result =
+                    merge_with_floor(sources, None, mode, &|_| true).three_way_result(&sources);
+                result.diagnostics.insert(
+                    0,
+                    crate::Diagnostic {
+                        severity: crate::DiagnosticSeverity::Warning,
+                        category: crate::DiagnosticCategory::ParseError,
+                        message: format!("{role} parse error, merged as text: {message}"),
+                        path: None,
+                        review: None,
+                    },
+                );
+                return result;
+            }
+        }
+    }
+    let accepted =
+        |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &trees[1], &trees[2]));
+    merge_with_floor(sources, Some((Some(&trees[0]), &trees[1], &trees[2])), mode, &accepted)
+        .three_way_result(&sources)
+}
+
+/// Merge `template` into `destination` without a base, parsed by `tree`: the
+/// destination is preferred and what only the template has is added. The
+/// output parses and holds no keyed child that neither side has, or the texts
+/// are merged as text.
+pub fn merge_text_two_way(
+    tree: &dyn Fn(&str) -> Result<MergeNode, String>,
+    template: &str,
+    destination: &str,
+) -> Result<String, String> {
+    let (ours, theirs) = (tree(destination)?, tree(template)?);
+    let sources = MergeSources { base: "", ours: destination, theirs: template };
+    let accepted =
+        |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &ours, &theirs));
+    let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
+    let merged = merge_with_floor(sources, Some((None, &ours, &theirs)), mode, &accepted);
+    merged.outcome.is_clean().then_some(merged.output).ok_or("two-way merge left a conflict".into())
+}
+
 struct Builder<'a> {
     source: &'a str,
     nodes: &'a HashMap<&'a str, &'a NormalizedTreeNode>,
@@ -234,25 +293,53 @@ impl<'a> Builder<'a> {
                 .iter()
                 .rposition(|byte| *byte == b'\n')
                 .map_or(0, |at| at + 1);
-            let line_end = bytes[span.end_byte..]
+            let mut line_end = bytes[span.end_byte..]
                 .iter()
                 .position(|byte| *byte == b'\n')
                 .map_or(bytes.len(), |at| span.end_byte + at + 1);
+            // A comment that begins on the member's last line is the
+            // member's to its end, however many lines it runs.
+            for comment in &self.comments {
+                if comment.start >= span.end_byte
+                    && comment.start < line_end
+                    && comment.end > line_end
+                {
+                    line_end = bytes[comment.end..]
+                        .iter()
+                        .position(|byte| *byte == b'\n')
+                        .map_or(bytes.len(), |at| comment.end + at + 1);
+                }
+            }
             if line_start < cursor
                 || line_end > range.end
                 || !self.source[line_start..span.start_byte].trim().is_empty()
             {
                 return None;
             }
+            // What a member owns above its own lines: the comment lines
+            // directly above it, then the blank lines above those. A comment
+            // above that gap belongs to no member.
             let mut start = line_start;
+            let mut in_gap = false;
             while start > cursor {
                 let previous = bytes[..start - 1]
                     .iter()
                     .rposition(|byte| *byte == b'\n')
                     .map_or(0, |at| at + 1);
-                if previous < cursor || !self.is_trivia(previous..start) {
+                if previous < cursor
+                    || !self.is_trivia(previous..start)
+                    || self
+                        .profile
+                        .inner_comment
+                        .is_some_and(|inner| inner(self.source[previous..start].trim()))
+                {
                     break;
                 }
+                let blank = self.source[previous..start].trim().is_empty();
+                if in_gap && !blank {
+                    break;
+                }
+                in_gap = blank;
                 start = previous;
             }
             members.push((member.node, start..line_end, line_start));
@@ -262,7 +349,7 @@ impl<'a> Builder<'a> {
         let mut after = range.start;
         for (node, owned, line_start) in members {
             if owned.start > after {
-                children.push(MergeNode::text(after..owned.start));
+                children.extend(self.between(after..owned.start));
             }
             // The blank lines at the top of what the member owns are a gap
             // of their own when the member is keyed.
@@ -294,9 +381,55 @@ impl<'a> Builder<'a> {
             children.push(child);
         }
         if cursor < range.end {
-            children.push(MergeNode::text(cursor..range.end));
+            children.extend(self.between(cursor..range.end));
         }
         Some(MergeShape::Group { level: group.level.to_string(), order: group.order, children })
+    }
+
+    /// The text between two members. The lines that document the container,
+    /// down to the last of them, are a keyed child of its own, before every
+    /// ranked member: its lines are kept from both sides.
+    fn between(&self, range: Range<usize>) -> Vec<MergeNode> {
+        let text = &self.source[range.clone()];
+        let mut at = range.start;
+        let mut lines = Vec::new();
+        let mut docs_end = range.start;
+        for line in text.split_inclusive('\n') {
+            lines.push(at..at + line.len());
+            at += line.len();
+            if self.profile.inner_comment.is_some_and(|inner| inner(line.trim())) {
+                docs_end = at;
+            }
+        }
+        let mut nodes = Vec::new();
+        if docs_end > range.start {
+            let children = lines
+                .into_iter()
+                .filter(|line| line.end <= docs_end)
+                .map(|range| MergeNode {
+                    range,
+                    key: None,
+                    rank: None,
+                    lead: None,
+                    shape: MergeShape::Atom,
+                })
+                .collect();
+            nodes.push(MergeNode {
+                range: range.start..docs_end,
+                key: Some("inner-docs".to_string()),
+                rank: Some(0),
+                lead: None,
+                shape: MergeShape::Group {
+                    level: "lines".to_string(),
+                    order: ChildOrder::Unordered,
+                    children,
+                },
+            });
+        }
+        if docs_end < range.end {
+            nodes.push(MergeNode::text(docs_end..range.end));
+        }
+        nodes
     }
 
     /// A line that is blank or holds nothing but a comment.

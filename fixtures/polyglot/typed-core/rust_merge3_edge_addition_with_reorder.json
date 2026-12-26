@@ -9,7 +9,7 @@
   },
   "expected": {
     "outcome": "clean",
-    "output": "fn b() {}\n/// ours docs\nfn ours() {}\nfn a() {}\n"
+    "output": "/// ours docs\nfn ours() {}\nfn b() {}\nfn a() {}\n"
   },
   "ruby_native_expected": {
     "outcome": "clean",

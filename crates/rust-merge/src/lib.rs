@@ -1,11 +1,10 @@
 #![doc = include_str!("../README.md")]
 use ast_merge::{
     CommentAttachmentPolicy, ConformanceFamilyPlanContext, ConformanceFeatureProfileView,
-    Diagnostic, DiagnosticCategory, DiagnosticSeverity, FamilyFeatureProfile, MergeConflict,
-    MergeResult, NamedOwnerKind, NamedOwnerProjectionPolicy, ParseResult, PolicyReference,
-    PolicySurface, SourcePreservingOwnerDocument, ThreeWayMergeOutcome, ThreeWayMergeResult,
-    merge_source_preserving_owners, normalized_parse_error_result, parse_error_result,
-    project_named_top_level_owners, three_way_parse_error,
+    DiagnosticCategory, FamilyFeatureProfile, MergeResult, NamedOwnerKind,
+    NamedOwnerProjectionPolicy, ParseResult, PolicyReference, PolicySurface,
+    SourcePreservingOwnerDocument, ThreeWayMergeResult, normalized_parse_error_result,
+    parse_error_result, project_named_top_level_owners,
 };
 use syn::{File, Item, spanned::Spanned};
 use tree_haver::{
@@ -16,8 +15,9 @@ use tree_haver::{
 
 pub const PACKAGE_NAME: &str = "rust-merge";
 
-pub mod directional;
 pub mod impact;
+pub mod profile;
+pub mod recursive;
 pub mod syn_parser;
 pub mod typed;
 pub use syn_parser::RustSynParserProvider;
@@ -346,111 +346,7 @@ pub fn merge_rust_three_way_with_backend(
     _dialect: RustDialect,
     backend: RustBackend,
 ) -> ThreeWayMergeResult<String> {
-    if backend == RustBackend::Native {
-        return merge_rust_native_three_way_typed(base_source, ours_source, theirs_source);
-    }
-    let parse = match backend {
-        RustBackend::Native => parse_source_preserving_rust_native,
-        RustBackend::TreeSitter => parse_source_preserving_rust,
-    };
-    let base = match parse(base_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("base", message),
-    };
-    let ours = match parse(ours_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("ours", message),
-    };
-    let theirs = match parse(theirs_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("theirs", message),
-    };
-
-    if rust_membership_change_with_owner_edit(&base, &ours, &theirs) {
-        return conservative_membership_conflict();
-    }
-
-    merge_source_preserving_owners(base, ours, theirs, parse)
-}
-
-fn merge_rust_native_three_way_typed(
-    base_source: &str,
-    ours_source: &str,
-    theirs_source: &str,
-) -> ThreeWayMergeResult<String> {
-    use tree_haver::source::SourceRole;
-
-    let base = match parse_rust_with_syn_provider_role(base_source, SourceRole::Base) {
-        Ok(parsed) => parsed,
-        Err(message) => return three_way_parse_error("base", message),
-    };
-    let ours = match parse_rust_with_syn_provider_role(ours_source, SourceRole::Ours) {
-        Ok(parsed) => parsed,
-        Err(message) => return three_way_parse_error("ours", message),
-    };
-    let theirs = match parse_rust_with_syn_provider_role(theirs_source, SourceRole::Theirs) {
-        Ok(parsed) => parsed,
-        Err(message) => return three_way_parse_error("theirs", message),
-    };
-    match typed::merge3(&base, &ours, &theirs, |source| {
-        parse_rust_with_syn_provider_role(source, SourceRole::Output)
-    }) {
-        Ok(execution) => execution.evidence.result,
-        Err(message) => three_way_parse_error("source", message),
-    }
-}
-
-fn rust_membership_change_with_owner_edit(
-    base: &SourcePreservingOwnerDocument,
-    ours: &SourcePreservingOwnerDocument,
-    theirs: &SourcePreservingOwnerDocument,
-) -> bool {
-    let non_use_ids = |document: &SourcePreservingOwnerDocument| {
-        document
-            .owners
-            .iter()
-            .filter(|owner| !owner.id.starts_with("/use:"))
-            .map(|owner| owner.id.clone())
-            .collect::<std::collections::HashSet<_>>()
-    };
-    let base_ids = non_use_ids(base);
-    let ours_ids = non_use_ids(ours);
-    let theirs_ids = non_use_ids(theirs);
-    let membership_changed = base_ids != ours_ids || base_ids != theirs_ids;
-    membership_changed
-        && base.owners.iter().any(|base_owner| {
-            [&ours.owners, &theirs.owners].into_iter().any(|owners| {
-                owners
-                    .iter()
-                    .find(|owner| owner.id == base_owner.id)
-                    .is_some_and(|owner| owner.fingerprint != base_owner.fingerprint)
-            })
-        })
-}
-
-fn conservative_membership_conflict() -> ThreeWayMergeResult<String> {
-    let conflict = MergeConflict {
-        conflict_id: "rust-unmanaged-source".to_string(),
-        category: "unmanaged_source_change".to_string(),
-        path: "<unmanaged-source>".to_string(),
-        fallback_scope: "full_file".to_string(),
-        message: "Rust owner membership changed alongside an existing owner edit; source ownership is unproven"
-            .to_string(),
-        alternatives: vec![],
-    };
-    ThreeWayMergeResult {
-        outcome: ThreeWayMergeOutcome::Conflict,
-        diagnostics: vec![Diagnostic {
-            severity: DiagnosticSeverity::Error,
-            category: DiagnosticCategory::MergeConflict,
-            message: conflict.message.clone(),
-            path: Some(conflict.path.clone()),
-            review: None,
-        }],
-        conflicts: vec![conflict],
-        output: None,
-        policies: vec![],
-    }
+    recursive::merge_text(base_source, ours_source, theirs_source, backend)
 }
 
 fn parse_source_preserving_rust(source: &str) -> Result<SourcePreservingOwnerDocument, String> {
@@ -462,28 +358,6 @@ fn parse_source_preserving_rust(source: &str) -> Result<SourcePreservingOwnerDoc
         return Err("Rust parser did not retain source fragments".to_string());
     }
     project_named_top_level_owners(source, &parsed.root_id, &parsed.nodes, owner_policy())
-}
-
-fn parse_source_preserving_rust_native(
-    source: &str,
-) -> Result<SourcePreservingOwnerDocument, String> {
-    let parsed = parse_rust_with_syn_provider(source)?;
-    if !parsed.document.output().ok {
-        let message = parsed
-            .document
-            .output()
-            .diagnostics
-            .iter()
-            .map(|diagnostic| diagnostic.message.as_str())
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(if message.is_empty() {
-            "native Rust parser rejected input".into()
-        } else {
-            message
-        });
-    }
-    typed::analysis(&parsed).map(|analysis| analysis.document)
 }
 
 fn parse_source_preserving_rust_native_with_treesitter_comments(
@@ -796,18 +670,6 @@ pub fn merge_rust_with_backend(
     dialect: RustDialect,
     backend: RustBackend,
 ) -> MergeResult<String> {
-    if backend == RustBackend::Native {
-        if let Err(error) = syn::parse_file(template_source) {
-            return native_merge_error_result(error.to_string());
-        }
-        if let Err(error) = syn::parse_file(destination_source) {
-            return native_merge_error_result_with_category(
-                error.to_string(),
-                DiagnosticCategory::DestinationParseError,
-            );
-        }
-        return merge_rust_native_two_way(template_source, destination_source);
-    }
     let template = parse_rust_with_backend(template_source, dialect, backend);
     if !template.ok {
         return MergeResult {
@@ -837,160 +699,21 @@ pub fn merge_rust_with_backend(
         };
     }
 
-    merge_rust_native_two_way(template_source, destination_source)
-}
-
-fn native_merge_error_result(message: impl Into<String>) -> MergeResult<String> {
-    native_merge_error_result_with_category(message, DiagnosticCategory::ParseError)
-}
-
-fn native_merge_error_result_with_category(
-    message: impl Into<String>,
-    category: DiagnosticCategory,
-) -> MergeResult<String> {
-    let mut parse = parse_error_result::<()>(message);
-    if let Some(diagnostic) = parse.diagnostics.first_mut() {
-        diagnostic.category = category;
-    }
-    MergeResult { ok: false, diagnostics: parse.diagnostics, output: None, policies: vec![] }
-}
-
-fn merge_rust_native_two_way(
-    template_source: &str,
-    destination_source: &str,
-) -> MergeResult<String> {
-    use std::collections::{HashMap, HashSet};
-
-    let parse = |source: &str| -> Result<tree_haver::service::ParsedResult, String> {
-        let parsed = parse_rust_with_syn_provider(source)?;
-        if !parsed.document.output().ok {
-            let message = parsed
-                .document
-                .output()
-                .diagnostics
-                .iter()
-                .map(|diagnostic| diagnostic.message.as_str())
-                .collect::<Vec<_>>()
-                .join("; ");
-            return Err(if message.is_empty() {
-                "native Rust parser rejected input".into()
-            } else {
-                message
-            });
+    // Both inputs parse: the merge is the recursive walk without a base,
+    // the destination preferred and what only the template has added.
+    match recursive::merge_text_two_way(template_source, destination_source, backend) {
+        Ok(output) => {
+            MergeResult { ok: true, diagnostics: vec![], output: Some(output), policies: vec![] }
         }
-        Ok(parsed)
-    };
-    let incoming_parse = match parse(template_source) {
-        Ok(parsed) => parsed,
-        Err(message) => return native_merge_error_result(format!("template: {message}")),
-    };
-    let current_parse = match parse(destination_source) {
-        Ok(parsed) => parsed,
-        Err(message) => return native_merge_error_result(format!("destination: {message}")),
-    };
-    let incoming = match typed::source_line_analysis(&incoming_parse) {
-        Ok(analysis) => analysis,
-        Err(message) => return native_merge_error_result(format!("template ownership: {message}")),
-    };
-    let current = match typed::source_line_analysis(&current_parse) {
-        Ok(analysis) => analysis,
-        Err(message) => {
-            return native_merge_error_result(format!("destination ownership: {message}"));
-        }
-    };
-
-    let current_owner_ids = current
-        .owners
-        .document
-        .owners
-        .iter()
-        .map(|owner| owner.id.as_str())
-        .collect::<HashSet<_>>();
-    let mut owner_revisions = current
-        .owners
-        .document
-        .owners
-        .iter()
-        .map(|owner| (owner.id.clone(), ast_merge::SourceRevision::Ours))
-        .collect::<HashMap<_, _>>();
-    let additions = incoming
-        .owners
-        .document
-        .owners
-        .iter()
-        .filter(|owner| {
-            !owner.id.starts_with("/use:") && !current_owner_ids.contains(owner.id.as_str())
-        })
-        .collect::<Vec<_>>();
-    let addition_ids = additions.iter().map(|owner| owner.id.as_str()).collect::<HashSet<_>>();
-    for owner in &additions {
-        owner_revisions.insert(owner.id.clone(), ast_merge::SourceRevision::Theirs);
-    }
-
-    let sources = HashMap::from([
-        (ast_merge::SourceRevision::Ours, current.owners.document.source.clone()),
-        (ast_merge::SourceRevision::Theirs, incoming.owners.document.source.clone()),
-    ]);
-    let dispositions = HashMap::from([
-        (ast_merge::SourceRevision::Ours, current.dispositions.clone()),
-        (ast_merge::SourceRevision::Theirs, incoming.dispositions.clone()),
-    ]);
-    let selections = match ast_merge::source_line_selections_for_owner_revisions(
-        ast_merge::SourceRevision::Ours,
-        &dispositions,
-        &owner_revisions,
-    ) {
-        Ok(selections) => selections,
-        Err(error) => return native_merge_error_result(error.to_string()),
-    };
-    let plan = match ast_merge::source_render_plan_from_line_selections(
-        sources,
-        dispositions,
-        &selections,
-    ) {
-        Ok(plan) => plan,
-        Err(error) => return native_merge_error_result(error.to_string()),
-    };
-    let rendered = match ast_merge::render_source_plan(&plan) {
-        Ok(rendered) => rendered,
-        Err(error) => return native_merge_error_result(error.to_string()),
-    };
-    let verified = match parse_source_preserving_rust_native(&rendered.content) {
-        Ok(document) => document,
-        Err(message) => {
-            return native_merge_error_result(format!(
-                "native Rust output verification failed: {message}"
-            ));
-        }
-    };
-    let expected_owner_ids = current
-        .owners
-        .document
-        .owners
-        .iter()
-        .map(|owner| owner.id.as_str())
-        .chain(
-            incoming
-                .owners
-                .document
-                .owners
-                .iter()
-                .filter(|owner| addition_ids.contains(owner.id.as_str()))
-                .map(|owner| owner.id.as_str()),
-        )
-        .collect::<Vec<_>>();
-    if verified.owners.iter().map(|owner| owner.id.as_str()).collect::<Vec<_>>()
-        != expected_owner_ids
-    {
-        return native_merge_error_result(
-            "native Rust output changed destination-first owner selection or order",
-        );
-    }
-    MergeResult {
-        ok: true,
-        diagnostics: vec![],
-        output: Some(rendered.content),
-        policies: vec![destination_wins_array_policy()],
+        Err(message) => MergeResult {
+            ok: false,
+            diagnostics: vec![ast_merge::error_diagnostic(
+                DiagnosticCategory::UnsupportedFeature,
+                message,
+            )],
+            output: None,
+            policies: vec![],
+        },
     }
 }
 
