@@ -14,10 +14,9 @@ incomplete coverage, duplicate/empty IDs, missing revisions, invalid ranges,
 unequal bytes, and incorrect digests. Verification failure removes output;
 all non-clean results have no output-fragment records.
 
-The native merge facade binds revisions to the actual verified input IDs and
-roles, includes input/output source descriptors, and exposes generated typed
-`RetainedSourceSegment` records in both Ruby and Python. Output IDs avoid input
-ID collisions. Installed-artifact tests independently verify the partition and
+The common operation's render report lists a source segment for every output
+byte: the revision, its byte range there, the range in the output and the
+SHA-256 of the bytes. Installed-artifact tests independently verify the partition and
 digests using each runtime's own byte slicing and SHA-256 implementation.
 
 This is the exact output-partition component of Slice 1027, **not** the complete

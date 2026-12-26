@@ -1209,11 +1209,19 @@ class TypedParserHostTest(unittest.TestCase):
         assert report.operation_profiles[1].operation_family == "unknown"
         assert self.host.calls == 0
 
-    def merge(self, sources):
-        return core.merge_python_declarations(
-            self.merge_requests(sources),
-            core.ParseLimits(max_batch_items=3, max_input_bytes=10000, max_nodes=1000, max_diagnostics=20),
+    def merge(self, sources, limits=None, control=None):
+        """Three-way merge through the common operation, the only merge entry point."""
+        request = self.common_request("merge3", sources)
+        limits = limits or core.ParseLimits(
+            max_batch_items=3, max_input_bytes=10000, max_nodes=1000, max_diagnostics=20
         )
+        if control is None:
+            return core.execute_operation(request, limits)
+        return core.execute_operation_controlled(request, limits, control)
+
+    @staticmethod
+    def codes(result):
+        return [record.canonical.code for record in result.diagnostics]
 
     def setUp(self):
         assert Path(core.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), (
@@ -1240,7 +1248,7 @@ class TypedParserHostTest(unittest.TestCase):
                 core.unregister_parser_host("python.libcst")
                 gc.collect()
                 assert reference() is None, "unregister must release the callback"
-                assert self.merge(["a = 1\n"] * 3).input_failure.code == "selection.no_parser"
+                assert self.codes(self.merge(["a = 1\n"] * 3)) == ["selection.no_parser"]
         finally:
             # Restore the setup provider so the ordinary teardown remains valid.
             try:
@@ -1317,19 +1325,27 @@ class TypedParserHostTest(unittest.TestCase):
             core.register_parser_host(self.host)
 
     def test_deadlines_reject_before_dispatch_and_discard_late_native_results(self):
-        requests = self.merge_requests(["a = 1\nb = 2\n", "a = 3\nb = 2\n", "a = 1\nb = 4\n"])
+        sources = ["a = 1\nb = 2\n", "a = 3\nb = 2\n", "a = 1\nb = 4\n"]
+        requests = self.merge_requests(sources)
 
         def limits(millis):
             return core.ParseLimits(
                 max_batch_items=3, max_input_bytes=10000, max_nodes=1000, max_diagnostics=20, timeout_millis=millis
             )
 
-        for operation in (core.parse_sources, core.merge_python_declarations):
-            with pytest.raises(RuntimeError, match=r"execution\.deadline_exceeded:"):
-                operation(requests, limits(0))
+        # Before dispatch a spent deadline is an error, for a parse and a merge.
+        with pytest.raises(RuntimeError, match=r"execution\.deadline_exceeded:"):
+            core.parse_sources(requests, limits(0))
+        with pytest.raises(RuntimeError, match=r"execution\.deadline_exceeded:"):
+            self.merge(sources, limits(0))
         assert self.host.calls == 0
 
         original = self.host.parse_batch
+
+        def late(result):
+            assert not result.ok
+            assert result.output is None
+            assert self.codes(result) == ["execution.deadline_exceeded"]
 
         def slow_input(request):
             result = original(request)
@@ -1337,9 +1353,9 @@ class TypedParserHostTest(unittest.TestCase):
             return result
 
         self.host.parse_batch = slow_input
-        for operation in (core.parse_sources, core.merge_python_declarations):
-            with pytest.raises(RuntimeError, match=r"execution\.deadline_exceeded:"):
-                operation(requests, limits(100))
+        with pytest.raises(RuntimeError, match=r"execution\.deadline_exceeded:"):
+            core.parse_sources(requests, limits(100))
+        late(self.merge(sources, limits(100)))
         assert self.host.calls == 2
 
         def slow_verification(request):
@@ -1349,8 +1365,7 @@ class TypedParserHostTest(unittest.TestCase):
             return result
 
         self.host.parse_batch = slow_verification
-        with pytest.raises(RuntimeError, match=r"execution\.deadline_exceeded:"):
-            core.merge_python_declarations(requests, limits(100))
+        late(self.merge(sources, limits(100)))
         assert self.host.calls == 4
 
         def late_fault(request):
@@ -1359,12 +1374,12 @@ class TypedParserHostTest(unittest.TestCase):
             raise RuntimeError("native failure after deadline")
 
         self.host.parse_batch = late_fault
-        for operation in (core.parse_sources, core.merge_python_declarations):
-            with pytest.raises(RuntimeError, match=r"execution\.deadline_exceeded:"):
-                operation(requests, limits(100))
+        with pytest.raises(RuntimeError, match=r"execution\.deadline_exceeded:"):
+            core.parse_sources(requests, limits(100))
+        late(self.merge(sources, limits(100)))
         assert self.host.calls == 6
         self.host.parse_batch = original
-        assert core.merge_python_declarations(requests, limits(None)).output == "a = 3\nb = 4\n"
+        assert self.merge(sources, limits(None)).output == "a = 3\nb = 4\n"
 
     def test_cancellation_is_shared_and_rejects_late_input_and_verification(self):
         requests = self.merge_requests(["a = 1\nb = 2\n", "a = 3\nb = 2\n", "a = 1\nb = 4\n"])
@@ -1373,16 +1388,20 @@ class TypedParserHostTest(unittest.TestCase):
         assert not cancelled.is_cancelled()
         cancelled.cancel()
         cancelled.cancel()
-        for operation in (core.parse_sources_controlled, core.merge_python_declarations_controlled):
+        sources = ["a = 1\nb = 2\n", "a = 3\nb = 2\n", "a = 1\nb = 4\n"]
+
+        def parse(_requests, limits, control):
+            return core.parse_sources_controlled(requests, limits, control)
+
+        def merge(_requests, limits, control):
+            return self.merge(sources, limits, control)
+
+        for operation in (parse, merge):
             with pytest.raises(RuntimeError, match=r"execution\.cancelled:"):
                 operation(requests, limits, cancelled)
         assert self.host.calls == 0
         original = self.host.parse_batch
-        for operation, phase in (
-            (core.parse_sources_controlled, "input"),
-            (core.merge_python_declarations_controlled, "input"),
-            (core.merge_python_declarations_controlled, "output"),
-        ):
+        for operation, phase in ((parse, "input"), (merge, "input"), (merge, "output")):
             control = core.create_operation_control()
             arrived, release = threading.Event(), threading.Event()
 
@@ -1403,19 +1422,26 @@ class TypedParserHostTest(unittest.TestCase):
                     control.cancel()
                     assert control.is_cancelled()
                     release.set()
-                    with pytest.raises(RuntimeError, match=r"execution\.cancelled:"):
-                        pending.result(timeout=15)
+                    # A parse raises; a merge already under way reports it.
+                    if operation is parse:
+                        with pytest.raises(RuntimeError, match=r"execution\.cancelled:"):
+                            pending.result(timeout=15)
+                    else:
+                        result = pending.result(timeout=15)
+                        assert not result.ok
+                        assert result.output is None
+                        assert self.codes(result) == ["execution.cancelled"]
             finally:
                 release.set()
                 self.host.parse_batch = original
         fresh = core.create_operation_control()
         assert not fresh.is_cancelled()
-        assert core.merge_python_declarations_controlled(requests, limits, fresh).output == "a = 3\nb = 4\n"
+        assert self.merge(sources, limits, fresh).output == "a = 3\nb = 4\n"
 
     def test_cancelled_callback_failure_does_not_override_operation_control(self):
         requests = self.merge_requests(["a = 1\n"] * 3)
         limits = core.ParseLimits(max_batch_items=3, max_input_bytes=10000, max_nodes=1000, max_diagnostics=20)
-        for operation in (core.parse_sources_controlled, core.merge_python_declarations_controlled):
+        for merging in (False, True):
             control = core.create_operation_control()
 
             def fail_after_cancel(request):
@@ -1423,8 +1449,13 @@ class TypedParserHostTest(unittest.TestCase):
                 raise RuntimeError("native failure after cancellation")
 
             self.host.parse_batch = fail_after_cancel
-            with pytest.raises(RuntimeError, match=r"execution\.cancelled:"):
-                operation(requests, limits, control)
+            if merging:
+                result = self.merge(["a = 1\n"] * 3, limits, control)
+                assert not result.ok
+                assert self.codes(result) == ["execution.cancelled"]
+            else:
+                with pytest.raises(RuntimeError, match=r"execution\.cancelled:"):
+                    core.parse_sources_controlled(requests, limits, control)
 
     def test_native_profiles_declare_scope_without_default_approval(self):
         profiles = core.native_merge_profiles()
@@ -1880,14 +1911,14 @@ class TypedParserHostTest(unittest.TestCase):
         with pytest.raises(RuntimeError, match=r"request\.invalid:"):
             core.parse_sources([], limits)
         limited = core.ParseLimits(max_batch_items=3, max_input_bytes=0, max_nodes=1000, max_diagnostics=20)
-        for operation in (core.parse_sources, core.merge_python_declarations):
-            with pytest.raises(RuntimeError, match=r"resource\.limit:"):
-                operation(requests, limited)
+        with pytest.raises(RuntimeError, match=r"resource\.limit:"):
+            core.parse_sources(requests, limited)
+        with pytest.raises(RuntimeError, match=r"resource\.limit:"):
+            self.merge(["a = 1\n"] * 3, limited)
         assert self.host.calls == 0
         duplicated = self.merge_requests(["a = 1\n", "a = 2\n", "a = 3\n"], shared_source_id="duplicate")
-        for operation in (core.parse_sources, core.merge_python_declarations):
-            with pytest.raises(RuntimeError, match=r"source\.invalid:"):
-                operation(duplicated, limits)
+        with pytest.raises(RuntimeError, match=r"source\.invalid:"):
+            core.parse_sources(duplicated, limits)
         assert self.host.calls == 0
 
         def explode(request):
@@ -1898,38 +1929,25 @@ class TypedParserHostTest(unittest.TestCase):
         with pytest.raises(RuntimeError, match=r"parser\.provider_fault:.*native test failure"):
             core.parse_sources(requests, limits)
         assert self.host.calls == 1  # no retry or parser substitution
-        failed = core.merge_python_declarations(requests, limits)
-        assert failed.outcome == core.ThreeWayMergeOutcome.ERROR
-        assert failed.input_failure.code == "parser.provider_fault"
-        assert failed.input_failure.backend_id == "python.libcst"
-        assert failed.profile_id == "kernel.python.native_declarations.v1"
-        assert "native test failure" in failed.input_failure.native_message
+        failed = self.merge(["a = 1\n"] * 3)
+        assert not failed.ok
         assert failed.output is None
-        assert failed.output_parse is None
-        assert failed.input_parses == []
-        assert [source.source_id for source in failed.sources] == [
-            request.source.descriptor.source_id for request in requests[::-1]
-        ]
-        assert [source.sha256 for source in failed.sources] == [
-            request.source.descriptor.sha256 for request in requests[::-1]
-        ]
+        assert self.codes(failed) == ["parser.provider_fault"]
+        assert not failed.verification.classification_reached
         assert self.host.calls == 2
 
         self.host.parse_batch = lambda request: core.ParseBatchResult(items=[])
         with pytest.raises(RuntimeError, match=r"parser\.invalid_batch:"):
             core.parse_sources(requests, limits)
-        assert core.merge_python_declarations(requests, limits).input_failure.code == "parser.invalid_batch"
+        assert self.codes(self.merge(["a = 1\n"] * 3)) == ["parser.invalid_batch"]
 
         core.unregister_parser_host("python.libcst")
         try:
             with pytest.raises(RuntimeError, match=r"selection\.no_parser:"):
                 core.parse_sources(requests, limits)
-            failed = core.merge_python_declarations(requests, limits)
-            assert failed.input_failure.code == "selection.no_parser"
-            assert failed.input_failure.selection.requested.backend_id == "python.libcst"
-            assert failed.input_failure.selection.selected_backend is None
-            assert failed.input_failure.selection.digest
-            assert len(failed.sources) == 3
+            failed = self.merge(["a = 1\n"] * 3)
+            assert not failed.ok
+            assert self.codes(failed) == ["selection.no_parser"]
         finally:
             core.register_parser_host(self.host)
 
@@ -1940,99 +1958,28 @@ class TypedParserHostTest(unittest.TestCase):
             "\ufeff# header\r\né = 'one'  # stable\r\nbeta = 3",
         ]
         result = self.merge(sources)
-        assert result.outcome == core.ThreeWayMergeOutcome.CLEAN
-        assert result.profile_id == "kernel.python.native_declarations.v1"
+        assert result.ok, str(result.diagnostics)
         assert result.output == "\ufeff# header\r\né = 'ours'  # stable\r\nbeta = 3"
+        assert result.verification.output_reparsed
         assert self.host.calls == 2
-        assert [parsed.parsed.source.role for parsed in result.input_parses] == [
-            core.SourceRole.BASE,
-            core.SourceRole.OURS,
-            core.SourceRole.THEIRS,
-        ]
-        assert all(parsed.parsed.ok for parsed in result.input_parses)
-        assert {parsed.selection.selected_backend for parsed in result.input_parses} == {"python.libcst"}
-        assert len({parsed.selection.digest for parsed in result.input_parses}) == 1
         assert self.host.received_batch.items[0].source.descriptor.role == core.SourceRole.OUTPUT
-        by_role = dict(
-            zip(
-                [str(role) for role in [core.SourceRole.BASE, core.SourceRole.OURS, core.SourceRole.THEIRS]],
-                [source.encode() for source in sources],
-                strict=False,
-            )
-        )
+        # Every byte of the output is copied from a named revision.
+        by_revision = dict(zip(["base", "ours", "theirs"], [source.encode() for source in sources], strict=True))
         output = result.output.encode()
-        assert result.output_source.sha256 == hashlib.sha256(output).hexdigest()
-        assert result.output_source.byte_length == len(output)
-        assert result.output_parse.parsed.ok
-        assert result.output_parse.parsed.source.role == core.SourceRole.OUTPUT
-        assert result.output_parse.parsed.source.sha256 == result.output_source.sha256
-        assert result.output_parse.selection.selected_backend == "python.libcst"
-        descriptors = {source.source_id: source for source in result.sources}
-        assert result.output_source.source_id not in descriptors
         cursor = 0
-        assert result.source_segments
-        for segment in result.source_segments:
-            assert segment.output_range.start_byte == cursor
-            selected = by_role[str(segment.source_role)][
-                segment.source_range.start_byte : segment.source_range.end_byte
-            ]
-            rendered = output[segment.output_range.start_byte : segment.output_range.end_byte]
+        segments = json.loads(result.render_report["source_segments"])
+        assert segments
+        for segment in segments:
+            assert segment["output_range"]["start_byte"] == cursor
+            source_range = segment["source_range"]
+            selected = by_revision[segment["revision"]][source_range["start_byte"] : source_range["end_byte"]]
+            rendered = output[segment["output_range"]["start_byte"] : segment["output_range"]["end_byte"]]
             assert rendered == selected
-            assert segment.sha256 == hashlib.sha256(rendered).hexdigest()
-            assert descriptors[segment.source_id].role == segment.source_role
-            cursor = segment.output_range.end_byte
+            assert segment["sha256"] == hashlib.sha256(rendered).hexdigest()
+            cursor = segment["output_range"]["end_byte"]
         assert cursor == len(output)
 
-    def test_verification_rejection_retains_diagnostics_without_exposing_output(self):
-        original = self.host.parse_batch
-
-        def reject_output(request):
-            if request.items[0].source.descriptor.role != core.SourceRole.OUTPUT:
-                return original(request)
-            item = request.items[0]
-            # Controlled provider rejection tests the verification boundary,
-            # not LibCST's acceptance of this otherwise valid rendered source.
-            diagnostic = core.ParseDiagnostic(
-                id="verification.reject",
-                severity=core.ParseSeverity.ERROR,
-                category="parse_error",
-                message="controlled output rejection",
-                source_role=core.SourceRole.OUTPUT,
-                blocking=True,
-                metadata={},
-                extra={},
-                code="test.output_rejected",
-                span=None,
-                node_id=None,
-            )
-            return core.ParseBatchResult(
-                items=[
-                    native.ParseOutput(
-                        request_id=item.request_id,
-                        source=item.source.descriptor,
-                        ok=False,
-                        root_id=None,
-                        nodes=[],
-                        comments=[],
-                        diagnostics=[diagnostic],
-                        extensions=[],
-                        metadata={},
-                        extra={},
-                    )
-                ]
-            )
-
-        self.host.parse_batch = reject_output
-        result = self.merge(["a = 1\nb = 2\n", "a = 3\nb = 2\n", "a = 1\nb = 4\n"])
-        assert result.outcome == core.ThreeWayMergeOutcome.ERROR
-        assert result.output is None
-        assert result.output_source is None
-        assert result.source_segments == []
-        assert len(result.input_parses) == 3
-        assert not result.output_parse.parsed.ok
-        assert result.output_parse.parsed.diagnostics[0].code == "test.output_rejected"
-
-    def test_verification_service_failures_retain_structured_origin(self):
+    def test_verification_service_failures_fail_the_merge_without_output(self):
         original = self.host.parse_batch
         for mode, code in [("raise", "parser.provider_fault"), ("empty", "parser.invalid_batch")]:
             calls = []
@@ -2047,123 +1994,59 @@ class TypedParserHostTest(unittest.TestCase):
 
             self.host.parse_batch = fail_output
             result = self.merge(["a = 1\nb = 2\n", "a = 3\nb = 2\n", "a = 1\nb = 4\n"])
-            assert result.outcome == core.ThreeWayMergeOutcome.ERROR
+            assert not result.ok
             assert result.output is None
-            assert result.output_source is None
-            assert result.output_parse is None
-            assert result.source_segments == []
-            assert len(result.input_parses) == 3
-            assert result.verification_failure.code == code
-            assert result.verification_failure.backend_id == "python.libcst"
+            assert self.codes(result) == [code]
             assert calls == [mode]
-            if mode == "raise":
-                assert result.verification_failure.native_code
-                assert "verification exploded" in result.verification_failure.native_message
-            else:
-                assert result.verification_failure.native_code is None
 
-    def test_whole_source_selection_does_not_fabricate_verification_parse(self):
-        result = self.merge(["a = 1\n"] * 3)
-        assert result.output == "a = 1\n"
-        assert result.output_parse is None
-        assert self.host.calls == 1
-        assert len(result.input_parses) == 3
-
-    def test_function_and_class_bodies_merge_as_whole_declarations(self):
-        base = "def café():\n    return 1\n\nclass Thing:\n    value = 2\n"
-        result = self.merge([base, base.replace("return 1", "return 3"), base.replace("value = 2", "value = 4")])
-        assert result.outcome == core.ThreeWayMergeOutcome.CLEAN
-        assert result.output == base.replace("return 1", "return 3").replace("value = 2", "value = 4")
-
-    def test_conflict_retains_three_source_alternatives_without_markers(self):
-        result = self.merge(["a = 1\n", "a = 2\n", "a = 3\n"])
-        assert result.outcome == core.ThreeWayMergeOutcome.CONFLICT
-        assert result.output is None
-        assert result.output_source is None
-        assert result.source_segments == []
-        assert result.conflicts[0].path == "/a"
-        assert [item.revision for item in result.conflicts[0].alternatives] == [
-            core.SourceRevision.BASE,
-            core.SourceRevision.OURS,
-            core.SourceRevision.THEIRS,
-        ]
-
-    def test_native_syntax_failure_retains_failing_role(self):
-        result = self.merge(["a = 1\n", "a = 2\n", "def broken(:\n"])
-        assert len(result.sources) == 3
-        assert [source.role for source in result.sources] == [
-            core.SourceRole.BASE,
-            core.SourceRole.OURS,
-            core.SourceRole.THEIRS,
-        ]
-        assert result.outcome == core.ThreeWayMergeOutcome.ERROR
-        assert result.output is None
-        assert result.output_source is None
-        assert result.source_segments == []
-        assert result.rejected_parse.parsed.source.role == core.SourceRole.THEIRS
-        assert result.rejected_parse.parsed.diagnostics[0].code == "libcst.syntax"
-        assert len(result.diagnostics) == 1
-        assert result.diagnostics[0].severity == core.DiagnosticSeverity.ERROR
-        assert result.diagnostics[0].category == core.DiagnosticCategory.PARSE_ERROR
-
-    def test_native_failure_precedes_analysis_and_is_independent_of_request_order(self):
-        sources = ["import os\n", "def broken(:\n", "class broken(:\n"]
-        requests = self.merge_requests(sources)
-        limits = core.ParseLimits(max_batch_items=3, max_input_bytes=10000, max_nodes=1000, max_diagnostics=20)
-        for ordered in (requests, requests[::-1]):
-            result = core.merge_python_declarations(ordered, limits)
-            assert result.rejected_parse.parsed.source.role == core.SourceRole.OURS
-            assert result.output is None
-            assert result.output_source is None
-            assert result.source_segments == []
-            assert [source.sha256 for source in result.sources] == [
-                hashlib.sha256(source.encode()).hexdigest() for source in sources
-            ]
-            assert [parsed.parsed.source.sha256 for parsed in result.input_parses] == [
-                source.sha256 for source in result.sources
-            ]
-            rejected = [parsed for parsed in result.input_parses if not parsed.parsed.ok]
-            assert [parsed.parsed.source.role for parsed in rejected] == [core.SourceRole.OURS, core.SourceRole.THEIRS]
-            assert [parsed.parsed.diagnostics[0].code for parsed in rejected] == ["libcst.syntax", "libcst.syntax"]
-            assert {parsed.backend.id for parsed in rejected} == {"python.libcst"}
-
-    def test_changed_unowned_comment_layout_fails_closed(self):
-        result = self.merge(["# base\na = 1\nb = 2\n", "# edited\na = 3\nb = 2\n", "# base\na = 1\nb = 4\n"])
-        assert result.outcome == core.ThreeWayMergeOutcome.ERROR
-        assert result.output is None
-        assert result.diagnostics
-
-    def test_unsupported_top_level_and_ambiguous_names_fail_closed(self):
+    def test_statements_outside_the_named_ones_merge(self):
+        # Imports, chained and destructuring assignments, repeated names and
+        # decorated definitions are statements like any other.
         for source in [
             "import os\n",
             "a = 1; b = 2\n",
             "a = b = 1\n",
             "a, b = (1, 2)\n",
             "a = 1\na = 2\n",
-            "K = 1\nK = 2\n",
             "@decorator\ndef work():\n    pass\n",
         ]:
             with self.subTest(source=source):
                 result = self.merge([source] * 3)
-                assert result.outcome == core.ThreeWayMergeOutcome.ERROR
-                assert result.output is None
-                assert result.output_parse is None
-                assert result.source_segments == []
-                assert len(result.input_parses) == 3
-                assert all(parsed.parsed.ok for parsed in result.input_parses)
-                assert [rejection.source_role for rejection in result.analysis_rejections] == [
-                    core.SourceRole.BASE,
-                    core.SourceRole.OURS,
-                    core.SourceRole.THEIRS,
-                ]
-                assert {rejection.code for rejection in result.analysis_rejections} == {"analysis.unsupported_profile"}
-                assert all(rejection.message for rejection in result.analysis_rejections)
-                assert [rejection.source_id for rejection in result.analysis_rejections] == [
-                    source.source_id for source in result.sources
-                ]
+                assert result.ok, str(result.diagnostics)
+                assert result.output == source
+        base = "def café():\n    return 1\n\nclass Thing:\n    value = 2\n"
+        result = self.merge([base, base.replace("return 1", "return 3"), base.replace("value = 2", "value = 4")])
+        assert result.ok, str(result.diagnostics)
+        assert result.output == base.replace("return 1", "return 3").replace("value = 2", "value = 4")
+        # A comment one side edits beside the other side's statement.
+        result = self.merge(["# base\na = 1\nb = 2\n", "# edited\na = 3\nb = 2\n", "# base\na = 1\nb = 4\n"])
+        assert result.output == "# edited\na = 3\nb = 4\n"
 
-        result = self.merge(["a = 1\n", "import os\n", "a = 2\n"])
-        assert [rejection.source_role for rejection in result.analysis_rejections] == [core.SourceRole.OURS]
+    def test_conflict_is_scoped_and_offered_for_review(self):
+        result = self.merge(["a = 1\n", "a = 2\n", "a = 3\n"])
+        assert not result.ok
+        assert result.output is None
+        conflict = result.conflicts[0].canonical
+        assert conflict.code == "merge.edit_edit"
+        assert [str(role) for role in conflict.roles] == ["base", "ours", "theirs"]
+        assert result.conflicted_output == "<<<<<<< ours\na = 2\n||||||| base\na = 1\n=======\na = 3\n>>>>>>> theirs\n"
+
+    def test_input_the_parser_rejects_is_merged_as_text_with_a_warning(self):
+        broken = "def broken(:\n"
+        result = self.merge(
+            [f"a = 1\nk = 0\nb = 1\n{broken}", f"a = 2\nk = 0\nb = 1\n{broken}", f"a = 1\nk = 0\nb = 2\n{broken}"]
+        )
+        assert result.ok
+        assert result.output == f"a = 2\nk = 0\nb = 2\n{broken}"
+        assert self.codes(result) == ["parse.rejected_merged_as_text"] * 3
+        assert [str(record.canonical.source_refs[0].role) for record in result.diagnostics] == ["base", "ours", "theirs"]
+        assert all(str(record.canonical.severity) == "warning" for record in result.diagnostics)
+        assert not result.verification.output_reparsed
+        # Only the revision that failed is named.
+        result = self.merge(["a = 1\n", "a = 2\n", broken])
+        assert not result.ok
+        assert self.codes(result) == ["parse.rejected_merged_as_text", "merge.edit_edit"]
+        assert str(result.diagnostics[0].canonical.source_refs[0].role) == "theirs"
 
     def test_native_batch_and_native_syntax_failure(self):
         host = self.host

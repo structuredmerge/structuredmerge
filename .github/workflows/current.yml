@@ -39,7 +39,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: 51219b1908d90c3f08f715b2b7f0c23323af55e7
+          ref: ab0549ede8e435f84d05ca03091e017cacc88473
           path: shared-fixtures
       - name: Place tooling fixtures beside kernel
         shell: bash
@@ -193,7 +193,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: 51219b1908d90c3f08f715b2b7f0c23323af55e7
+          ref: ab0549ede8e435f84d05ca03091e017cacc88473
           path: shared-fixtures
           # Only what the kernel test reads: other fixture paths are too
           # long for a Windows checkout.
@@ -373,7 +373,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: 51219b1908d90c3f08f715b2b7f0c23323af55e7
+          ref: ab0549ede8e435f84d05ca03091e017cacc88473
           path: shared-fixtures
       - name: Place fixtures beside kernel
         shell: bash
@@ -465,7 +465,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: structuredmerge/structuredmerge-fixtures
-          ref: 51219b1908d90c3f08f715b2b7f0c23323af55e7
+          ref: ab0549ede8e435f84d05ca03091e017cacc88473
           path: shared-fixtures
       - name: Place fixtures beside kernel
         shell: bash

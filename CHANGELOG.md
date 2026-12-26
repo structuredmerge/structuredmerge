@@ -121,7 +121,15 @@
 
 ### Removed
 
+- **Breaking: `merge_python_declarations` and `merge_yaml_mapping` are removed**, with `merge_python_declarations_controlled`, `merge_yaml_mapping_controlled` and the `NativeMergeResult` and `RetainedSourceSegment` types, from core and from the Ruby, Python, Node, Go and C bindings. They ran the old owner model beside the recursive walk. `execute_operation` (`merge3`) is the one merge entry point and covers the same merges.
+  - To migrate: build an operation request for `merge3` with the three sources and call `execute_operation` or `execute_operation_controlled`. `output`, `conflicts` and `diagnostics` are on its result; the bytes each revision contributed are the render report's `source_segments`.
+  - What differs: a parser fault, an invalid batch, a missing parser, a deadline or a cancellation that happens during the merge is a failed result with one diagnostic (`parser.provider_fault`, `parser.invalid_batch`, `selection.no_parser`, `execution.deadline_exceeded`, `execution.cancelled`), not `input_failure`/`verification_failure` fields or a raised error. A deadline already spent, a cancelled control or an exceeded input budget before dispatch still raises.
+  - `native_merge_profiles` now names `execute_operation` as each profile's entry point and describes what the walk merges.
+  - The ten `python_native_merge` and `yaml_native_merge` shared fixtures are removed with them.
+
 ### Fixed
+
+- A parser that fails while a merged result is being verified is not asked a second time. The fault was reported, but the parser had been called again for the text baseline first.
 
 - The Python installed-artifact CI job checks out the shared fixtures: the kernel test that holds Python merges to them could not find them there and failed.
 

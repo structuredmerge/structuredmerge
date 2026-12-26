@@ -1,14 +1,11 @@
 //! Concrete binding projection of native-parser family operations.
 //! This is not yet the complete portable provider-result envelope.
-use crate::{CoreError, CoreParseResult, ParseLimits, ParseRequest};
-use ast_merge::typed_merge::{
-    NativeMergeError as MappingMergeError, NativeMergeExecution, merge_native_sources_with_evidence,
-};
+use crate::{CoreError, CoreParseResult, ParseLimits};
+use ast_merge::typed_merge::{NativeMergeError as MappingMergeError, NativeMergeExecution};
 use serde::{Deserialize, Serialize};
-use tree_haver::service::TreeHaverParseService;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct RetainedSourceSegment {
+pub(crate) struct RetainedSourceSegment {
     pub id: String,
     pub source_id: String,
     pub source_role: crate::SourceRole,
@@ -30,7 +27,7 @@ pub struct NativeAnalysisRejection {
 /// its conflicts, diagnostics, policies, or output. Native syntax rejection is
 /// separately retained as a typed parse result, including its revision role.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct NativeMergeResult {
+pub(crate) struct NativeMergeResult {
     pub profile_id: String,
     pub outcome: ast_merge::ThreeWayMergeOutcome,
     pub diagnostics: Vec<ast_merge::Diagnostic>,
@@ -53,69 +50,8 @@ pub struct NativeMergeResult {
     pub source_segments: Vec<RetainedSourceSegment>,
 }
 
-/// Experimental block-mapping profile. Native hosts provide syntax only;
-/// YAML analysis and shared matching/conflict/render execution remain Rust-owned.
-/// No implicit base, parser substitution, textual fallback, or host merge exists.
-pub fn merge_yaml_mapping(
-    requests: Vec<ParseRequest>,
-    limits: ParseLimits,
-) -> Result<NativeMergeResult, CoreError> {
-    merge_yaml_mapping_controlled(requests, limits, &crate::OperationControl::new())
-}
-
-pub fn merge_yaml_mapping_controlled(
-    requests: Vec<ParseRequest>,
-    limits: ParseLimits,
-    control: &crate::OperationControl,
-) -> Result<NativeMergeResult, CoreError> {
-    let context = limits.controlled_context(control)?;
-    let snapshot = crate::host::registry()
-        .snapshot()
-        .map_err(|error| CoreError { code: "registry".into(), message: format!("{error:?}") })?;
-    project_result(
-        crate::profiles::YAML_MAPPING,
-        merge_native_sources_with_evidence(
-            "yaml",
-            requests,
-            &TreeHaverParseService::default(),
-            &snapshot,
-            &context,
-            yaml_merge::typed::mapping_owners,
-        ),
-    )
-}
-
-/// Rust derives Python owners from LibCST facts and uses the same shared merge
-/// engine as YAML. This initial profile supports whole top-level declarations.
-pub fn merge_python_declarations(
-    requests: Vec<ParseRequest>,
-    limits: ParseLimits,
-) -> Result<NativeMergeResult, CoreError> {
-    merge_python_declarations_controlled(requests, limits, &crate::OperationControl::new())
-}
-
-pub fn merge_python_declarations_controlled(
-    requests: Vec<ParseRequest>,
-    limits: ParseLimits,
-    control: &crate::OperationControl,
-) -> Result<NativeMergeResult, CoreError> {
-    let context = limits.controlled_context(control)?;
-    let snapshot = crate::host::registry()
-        .snapshot()
-        .map_err(|error| CoreError { code: "registry".into(), message: format!("{error:?}") })?;
-    project_result(
-        crate::profiles::PYTHON_DECLARATIONS,
-        merge_native_sources_with_evidence(
-            "python",
-            requests,
-            &TreeHaverParseService::default(),
-            &snapshot,
-            &context,
-            python_merge::declaration_owners,
-        ),
-    )
-}
-
+/// Projects the failure of an owner-model execution. `diff_native_owners` is
+/// its only caller; merges run through `execute_operation`.
 pub(crate) fn project_result(
     profile_id: &str,
     result: Result<NativeMergeExecution, MappingMergeError>,
@@ -318,8 +254,8 @@ pub struct YamlTemplateMergeResult {
 }
 
 /// Directional YAML merge (template into destination) on yaml-merge's
-/// tree-sitter-language-pack backend. Unlike `merge_yaml_mapping`, it needs no
-/// host-registered parser, so hosts without one (Node) can merge YAML. Rust
+/// tree-sitter-language-pack backend. It needs no host-registered parser, so
+/// hosts without one (Node) can merge YAML. Rust
 /// owns parsing, matching and rendering; the result is not recoded.
 pub fn merge_yaml_template(
     template: String,

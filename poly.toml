@@ -238,7 +238,8 @@ disable = ["MD012", "MD013", "MD024", "MD033", "MD036", "MD041", "MD046", "MD051
 ]
 "**/api.py" = ["F401", "I001", "TC006", "UP035"]
 "**/*.pyi" = ["A002", "F401", "I001", "PYI033", "TC006", "UP035"]
-"**/options.py" = ["F401", "I001", "RUF100"]
+# S105: the generated `NodeRole` enum has a member named `token`; it is not a secret.
+"**/options.py" = ["F401", "I001", "RUF100", "S105"]
 "**/__init__.py" = ["I001"]
 
 [hooks]

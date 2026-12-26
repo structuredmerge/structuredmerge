@@ -9,7 +9,7 @@
 `python-merge` holds the Python merge profile for the recursive walk, and
 derives whole top-level Python declaration owners in Rust from facts supplied
 by a native Python parser ([LibCST](https://libcst.readthedocs.io)). The owners
-serve analysis, diff and the `merge_python_declarations` operation exposed by
+serve analysis and diff in
 [`structuredmerge-core`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/structuredmerge-core).
 
 This crate does not parse Python. A host (the generated Python package) parses
@@ -28,8 +28,7 @@ From those facts:
 
 ### Scope
 
-The scope below is the owner model's (analysis, diff and
-`merge_python_declarations`). The walk merges any module: a function, a class
+The scope below is the owner model's (analysis and diff). The walk merges any module: a function, a class
 and a single-name assignment are recognised by name, every other statement by
 its text, and with the tree-sitter tree function and class bodies are merged
 statement by statement.

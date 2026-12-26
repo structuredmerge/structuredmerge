@@ -1509,10 +1509,7 @@ RSpec.describe StructuredmergeCore do
       GC.start
       GC.compact if GC.respond_to?(:compact)
       expect(reference.weakref_alive?).to(be_truthy)
-      result = described_class.merge_yaml_mapping(
-        merge_requests(["a: one\nb: two\n", "a: ours\nb: two\n", "a: one\nb: theirs\n"]),
-        merge_limits
-      )
+      result = merge3(["a: one\nb: two\n", "a: ours\nb: two\n", "a: one\nb: theirs\n"])
       expect(result.output).to(eq("a: ours\nb: theirs\n"))
       described_class.unregister_parser_host("ruby.typed.psych")
       # The generated dispatcher exits asynchronously after its final sender drops.
@@ -1523,8 +1520,7 @@ RSpec.describe StructuredmergeCore do
       end
 
       expect(reference.weakref_alive?).to(be_falsey)
-      failed = described_class.merge_yaml_mapping(merge_requests(["a: one\n"] * 3), merge_limits)
-      expect(failed.input_failure.code).to(eq("selection.no_parser"))
+      expect(diagnostic_codes(merge3(["a: one\n"] * 3))).to(eq(["selection.no_parser"]))
     end
 
   ensure
@@ -1618,7 +1614,8 @@ RSpec.describe StructuredmergeCore do
   it "rejects expired deadlines and discards late input and verification results" do
     host = TypedPsychHost.new
     described_class.register_parser_host(host)
-    requests = merge_requests(["a: one\nb: two\n", "a: ours\nb: two\n", "a: one\nb: theirs\n"])
+    sources = ["a: one\nb: two\n", "a: ours\nb: two\n", "a: one\nb: theirs\n"]
+    requests = merge_requests(sources)
     limits = lambda do |millis|
       described_class::ParseLimits.new(
         max_batch_items: 3,
@@ -1628,13 +1625,17 @@ RSpec.describe StructuredmergeCore do
         timeout_millis: millis
       )
     end
-
-    %i[parse_sources merge_yaml_mapping].each do |operation|
-      expect { described_class.public_send(operation, requests, limits.call(0)) }.to(
-        raise_error(RuntimeError, /execution\.deadline_exceeded:/)
-      )
+    late = lambda do |result|
+      expect(result.ok).to(be(false))
+      expect(result.output).to(be_nil)
+      expect(diagnostic_codes(result)).to(eq(["execution.deadline_exceeded"]))
     end
 
+    # Before dispatch a spent deadline is an error, for a parse and a merge.
+    expect { described_class.parse_sources(requests, limits.call(0)) }.to(
+      raise_error(RuntimeError, /execution\.deadline_exceeded:/)
+    )
+    expect { merge3(sources, limits.call(0)) }.to(raise_error(RuntimeError, /execution\.deadline_exceeded:/))
     expect(host.calls).to(eq(0))
     host.define_singleton_method(:parse_batch) do |request|
       result = super(request)
@@ -1642,12 +1643,10 @@ RSpec.describe StructuredmergeCore do
       result
     end
 
-    %i[parse_sources merge_yaml_mapping].each do |operation|
-      expect { described_class.public_send(operation, requests, limits.call(100)) }.to(
-        raise_error(RuntimeError, /execution\.deadline_exceeded:/)
-      )
-    end
-
+    expect { described_class.parse_sources(requests, limits.call(100)) }.to(
+      raise_error(RuntimeError, /execution\.deadline_exceeded:/)
+    )
+    late.call(merge3(sources, limits.call(100)))
     expect(host.calls).to(eq(2))
     host.define_singleton_method(:parse_batch) do |request|
       result = super(request)
@@ -1655,9 +1654,7 @@ RSpec.describe StructuredmergeCore do
       result
     end
 
-    expect { described_class.merge_yaml_mapping(requests, limits.call(100)) }.to(
-      raise_error(RuntimeError, /execution\.deadline_exceeded:/)
-    )
+    late.call(merge3(sources, limits.call(100)))
     expect(host.calls).to(eq(4))
     host.define_singleton_method(:parse_batch) do |request|
       super(request)
@@ -1665,15 +1662,13 @@ RSpec.describe StructuredmergeCore do
       raise "native failure after deadline"
     end
 
-    %i[parse_sources merge_yaml_mapping].each do |operation|
-      expect { described_class.public_send(operation, requests, limits.call(100)) }.to(
-        raise_error(RuntimeError, /execution\.deadline_exceeded:/)
-      )
-    end
-
+    expect { described_class.parse_sources(requests, limits.call(100)) }.to(
+      raise_error(RuntimeError, /execution\.deadline_exceeded:/)
+    )
+    late.call(merge3(sources, limits.call(100)))
     expect(host.calls).to(eq(6))
     host.singleton_class.remove_method(:parse_batch)
-    expect(described_class.merge_yaml_mapping(requests, limits.call(nil)).output).to(eq("a: ours\nb: theirs\n"))
+    expect(merge3(sources, limits.call(nil)).output).to(eq("a: ours\nb: theirs\n"))
   ensure
     described_class.unregister_parser_host("ruby.typed.psych")
   end
@@ -1681,23 +1676,22 @@ RSpec.describe StructuredmergeCore do
   it "shares cancellation across threads and rejects late input and verification" do
     host = TypedPsychHost.new
     described_class.register_parser_host(host)
-    requests = merge_requests(["a: one\nb: two\n", "a: ours\nb: two\n", "a: one\nb: theirs\n"])
+    sources = ["a: one\nb: two\n", "a: ours\nb: two\n", "a: one\nb: theirs\n"]
+    requests = merge_requests(sources)
     limits = merge_limits
     cancelled = described_class.create_operation_control
     expect(cancelled.is_cancelled).to(be(false))
     2.times { cancelled.cancel }
-    %i[parse_sources_controlled merge_yaml_mapping_controlled].each do |operation|
-      expect { described_class.public_send(operation, requests, limits, cancelled) }.to(
-        raise_error(RuntimeError, /execution\.cancelled:/)
-      )
+    operations = {
+      parse: ->(control) { described_class.parse_sources_controlled(requests, limits, control) },
+      merge: ->(control) { merge3(sources, limits, control) }
+    }
+    operations.each_value do |operation|
+      expect { operation.call(cancelled) }.to(raise_error(RuntimeError, /execution\.cancelled:/))
     end
 
     expect(host.calls).to(eq(0))
-    [
-      [:parse_sources_controlled, false],
-      [:merge_yaml_mapping_controlled, false],
-      [:merge_yaml_mapping_controlled, true]
-    ].each do |operation, output_phase|
+    [[:parse, false], [:merge, false], [:merge, true]].each do |operation, output_phase|
       control = described_class.create_operation_control
       arrivals = Queue.new
       releases = Queue.new
@@ -1712,7 +1706,7 @@ RSpec.describe StructuredmergeCore do
       end
 
       worker = Thread.new do
-        described_class.public_send(operation, requests, limits, control)
+        operations.fetch(operation).call(control)
       rescue RuntimeError => e
         e
       end
@@ -1723,8 +1717,15 @@ RSpec.describe StructuredmergeCore do
         expect(control.is_cancelled).to(be(true))
         releases << true
         expect(worker.join(15)).to(eq(worker))
-        expect(worker.value).to(be_a(RuntimeError))
-        expect(worker.value.message).to(start_with("execution.cancelled:"))
+        # A parse raises; a merge already under way reports it.
+        if operation == :parse
+          expect(worker.value).to(be_a(RuntimeError))
+          expect(worker.value.message).to(start_with("execution.cancelled:"))
+        else
+          expect(worker.value.ok).to(be(false))
+          expect(worker.value.output).to(be_nil)
+          expect(diagnostic_codes(worker.value)).to(eq(["execution.cancelled"]))
+        end
       ensure
         releases << true
         worker.join(15)
@@ -1734,7 +1735,7 @@ RSpec.describe StructuredmergeCore do
 
     fresh = described_class.create_operation_control
     expect(fresh.is_cancelled).to(be(false))
-    expect(described_class.merge_yaml_mapping_controlled(requests, limits, fresh).output).to(eq("a: ours\nb: theirs\n"))
+    expect(merge3(sources, limits, fresh).output).to(eq("a: ours\nb: theirs\n"))
   ensure
     described_class.unregister_parser_host("ruby.typed.psych")
   end
@@ -1743,16 +1744,22 @@ RSpec.describe StructuredmergeCore do
     host = TypedPsychHost.new
     described_class.register_parser_host(host)
     requests = merge_requests(["a: one\n"] * 3)
-    %i[parse_sources_controlled merge_yaml_mapping_controlled].each do |operation|
+    [false, true].each do |merging|
       control = described_class.create_operation_control
       host.define_singleton_method(:parse_batch) do |_request|
         control.cancel
         raise "native failure after cancellation"
       end
 
-      expect { described_class.public_send(operation, requests, merge_limits, control) }.to(
-        raise_error(RuntimeError, /execution\.cancelled:/)
-      )
+      if merging
+        result = merge3(["a: one\n"] * 3, merge_limits, control)
+        expect(result.ok).to(be(false))
+        expect(diagnostic_codes(result)).to(eq(["execution.cancelled"]))
+      else
+        expect { described_class.parse_sources_controlled(requests, merge_limits, control) }.to(
+          raise_error(RuntimeError, /execution\.cancelled:/)
+        )
+      end
     end
 
   ensure
@@ -1787,19 +1794,13 @@ RSpec.describe StructuredmergeCore do
       max_nodes: 1000,
       max_diagnostics: 20
     )
-    %i[parse_sources merge_yaml_mapping].each do |operation|
-      expect { described_class.public_send(operation, requests, limited) }.to(
-        raise_error(RuntimeError, /resource\.limit:/)
-      )
-    end
-
+    expect { described_class.parse_sources(requests, limited) }.to(raise_error(RuntimeError, /resource\.limit:/))
+    expect { merge3(["a: one\n"] * 3, limited) }.to(raise_error(RuntimeError, /resource\.limit:/))
     expect(host.calls).to(eq(0))
     duplicated = merge_requests(["a: one\n", "a: two\n", "a: three\n"], shared_source_id: "duplicate")
-    %i[parse_sources merge_yaml_mapping].each do |operation|
-      expect { described_class.public_send(operation, duplicated, merge_limits) }.to(
-        raise_error(RuntimeError, /source\.invalid:/)
-      )
-    end
+    expect { described_class.parse_sources(duplicated, merge_limits) }.to(
+      raise_error(RuntimeError, /source\.invalid:/)
+    )
 
     expect(host.calls).to(eq(0))
     host.define_singleton_method(:parse_batch) do |_request|
@@ -1811,19 +1812,10 @@ RSpec.describe StructuredmergeCore do
       raise_error(RuntimeError, /parser\.provider_fault:.*native test failure/)
     )
     expect(host.calls).to(eq(1))
-    failed = described_class.merge_yaml_mapping(requests, merge_limits)
-    expect(failed.outcome.to_s).to(eq("error"))
-    expect(failed.input_failure.code).to(eq("parser.provider_fault"))
-    expect(failed.input_failure.backend_id).to(eq("ruby.typed.psych"))
-    expect(failed.profile_id).to(eq("kernel.yaml.native_mapping.v1"))
-    expect(failed.input_failure.native_message).to(include("native test failure"))
+    failed = merge3(["a: one\n"] * 3)
+    expect(failed.ok).to(be(false))
     expect(failed.output).to(be_nil)
-    expect(failed.output_parse).to(be_nil)
-    expect(failed.input_parses).to(be_empty)
-    expect(failed.sources.map(&:source_id)).to(
-      eq(requests.reverse.map { |request| request.source.descriptor.source_id })
-    )
-    expect(failed.sources.map(&:sha256)).to(eq(requests.reverse.map { |request| request.source.descriptor.sha256 }))
+    expect(diagnostic_codes(failed)).to(eq(["parser.provider_fault"]))
     expect(host.calls).to(eq(2))
     host.define_singleton_method(:parse_batch) do |_request|
       StructuredmergeCore::ParseBatchResult.new(items: [])
@@ -1832,18 +1824,15 @@ RSpec.describe StructuredmergeCore do
     expect { described_class.parse_sources(requests, merge_limits) }.to(
       raise_error(RuntimeError, /parser\.invalid_batch:/)
     )
-    expect(described_class.merge_yaml_mapping(requests, merge_limits).input_failure.code).to(eq("parser.invalid_batch"))
+    expect(diagnostic_codes(merge3(["a: one\n"] * 3))).to(eq(["parser.invalid_batch"]))
     described_class.unregister_parser_host("ruby.typed.psych")
     begin
       expect { described_class.parse_sources(requests, merge_limits) }.to(
         raise_error(RuntimeError, /selection\.no_parser:/)
       )
-      failed = described_class.merge_yaml_mapping(requests, merge_limits)
-      expect(failed.input_failure.code).to(eq("selection.no_parser"))
-      expect(failed.input_failure.selection.requested.backend_id).to(eq("ruby.typed.psych"))
-      expect(failed.input_failure.selection.selected_backend).to(be_nil)
-      expect(failed.input_failure.selection.digest).not_to(be_empty)
-      expect(failed.sources.length).to(eq(3))
+      failed = merge3(["a: one\n"] * 3)
+      expect(failed.ok).to(be(false))
+      expect(diagnostic_codes(failed)).to(eq(["selection.no_parser"]))
     ensure
       described_class.register_parser_host(host)
     end
@@ -1860,102 +1849,52 @@ RSpec.describe StructuredmergeCore do
       "\uFEFF# header\r\né: 'ours'  # stable\r\nbeta: two",
       "\uFEFF# header\r\né: 'one'  # stable\r\nbeta: theirs"
     ]
-    result = described_class.merge_yaml_mapping(merge_requests(sources), merge_limits)
-    expect(result.outcome.to_s).to(eq("clean"))
-    expect(result.profile_id).to(eq("kernel.yaml.native_mapping.v1"))
+    result = merge3(sources)
+    expect(result.ok).to(be(true))
     expect(result.output).to(eq("\uFEFF# header\r\né: 'ours'  # stable\r\nbeta: theirs"))
     expect(result.conflicts).to(be_empty)
-    expect(result.rejected_parse).to(be_nil)
-    expect(result.input_parses.map { |parsed| parsed.parsed.source.role.to_s }).to(eq(%w[base ours theirs]))
-    expect(result.input_parses.all? { |parsed| parsed.parsed.ok }).to(be(true))
-    expect(result.input_parses.map { |parsed| parsed.selection.selected_backend }.uniq).to(eq(["ruby.typed.psych"]))
-    expect(result.input_parses.map { |parsed| parsed.selection.digest }.uniq.length).to(eq(1))
-    # input batch and Rust-requested output verification
+    expect(result.verification.output_reparsed).to(be(true))
     expect(host.calls).to(eq(2))
-    expect(host.received_batch.items.first.source.descriptor.role.to_s).to(eq("output"))
-    by_role = %w[base ours theirs].zip(sources).to_h
-    descriptors = result.sources.to_h { |source| [source.source_id, source] }
-    expect(descriptors).not_to(have_key(result.output_source.source_id))
-    expect(result.output_source.sha256).to(eq(Digest::SHA256.hexdigest(result.output)))
-    expect(result.output_source.byte_length).to(eq(result.output.bytesize))
-    expect(result.output_parse.parsed.ok).to(be(true))
-    expect(result.output_parse.parsed.source.role.to_s).to(eq("output"))
-    expect(result.output_parse.parsed.source.sha256).to(eq(result.output_source.sha256))
-    expect(result.output_parse.selection.selected_backend).to(eq("ruby.typed.psych"))
+    # Every byte of the output is copied from a named revision.
+    by_revision = %w[base ours theirs].zip(sources.map(&:b)).to_h
+    output = result.output.b
     cursor = 0
-    expect(result.source_segments).not_to(be_empty)
-    result.source_segments.each do |segment|
-      expect(segment.output_range.start_byte).to(eq(cursor))
-      selected = by_role
-        .fetch(segment.source_role.to_s)
-        .byteslice(segment.source_range.start_byte...segment.source_range.end_byte)
-      rendered = result.output.byteslice(segment.output_range.start_byte...segment.output_range.end_byte)
+    segments = JSON.parse(result.render_report.fetch("source_segments"))
+    expect(segments).not_to(be_empty)
+    segments.each do |segment|
+      source_range, output_range = segment.values_at("source_range", "output_range")
+      expect(output_range["start_byte"]).to(eq(cursor))
+      rendered = output.byteslice(output_range["start_byte"]...output_range["end_byte"])
+      selected = by_revision.fetch(segment["revision"]).byteslice(source_range["start_byte"]...source_range["end_byte"])
       expect(rendered).to(eq(selected))
-      expect(segment.sha256).to(eq(Digest::SHA256.hexdigest(rendered)))
-      expect(descriptors.fetch(segment.source_id).role.to_s).to(eq(segment.source_role.to_s))
-      cursor = segment.output_range.end_byte
+      expect(segment["sha256"]).to(eq(Digest::SHA256.hexdigest(rendered)))
+      cursor = output_range["end_byte"]
     end
 
-    expect(cursor).to(eq(result.output.bytesize))
+    expect(cursor).to(eq(output.bytesize))
   ensure
     described_class.unregister_parser_host("ruby.typed.psych")
   end
 
-  it "retains output verification rejection without exposing unverified output" do
-    host = TypedPsychHost.new
-    original = host.method(:parse_batch)
-    host.define_singleton_method(:parse_batch) do |request|
-      item = request.items.first
-      next original.call(request) unless item.source.descriptor.role.to_s == "output"
-      # Controlled provider rejection, not a claim about Psych accepting these bytes.
-      diagnostic = StructuredmergeCore::ParseDiagnostic.new(
-        id: "verification.reject",
-        severity: "error",
-        category: "parse_error",
-        message: "controlled output rejection",
-        source_role: "output",
-        blocking: true,
-        metadata: {},
-        extra: {},
-        code: "test.output_rejected",
-        span: nil,
-        node_id: nil
-      )
-      StructuredmergeCore::ParseBatchResult.new(
-        items: [
-          StructuredmergeCore::ParseOutput.new(
-            request_id: item.request_id,
-            source: item.source.descriptor,
-            ok: false,
-            root_id: nil,
-            nodes: [],
-            comments: [],
-            diagnostics: [diagnostic],
-            extensions: [],
-            metadata: {},
-            extra: {}
-          )
-        ]
-      )
-    end
-
-    described_class.register_parser_host(host)
-    result = described_class.merge_yaml_mapping(
-      merge_requests(["a: 1\nb: 2\n", "a: 3\nb: 2\n", "a: 1\nb: 4\n"]),
-      merge_limits
+  it "merges nested mappings entry by entry" do
+    described_class.register_parser_host(TypedPsychHost.new)
+    result = merge3(
+      [
+        "parent:\n  # about nested\n  nested: base\n  kept: 1\nother: base\n",
+        "parent:\n  # about nested\n  nested: ours\n  kept: 1\nother: base\n",
+        "parent:\n  # about nested\n  nested: base\n  kept: 1\n  new: 2\nother: theirs\n"
+      ]
     )
-    expect(result.outcome.to_s).to(eq("error"))
-    expect(result.output).to(be_nil)
-    expect(result.output_source).to(be_nil)
-    expect(result.source_segments).to(be_empty)
-    expect(result.input_parses.length).to(eq(3))
-    expect(result.output_parse.parsed.ok).to(be(false))
-    expect(result.output_parse.parsed.diagnostics.first.code).to(eq("test.output_rejected"))
+    expect(result.ok).to(be(true))
+    expect(result.output).to(eq("parent:\n  # about nested\n  nested: ours\n  kept: 1\n  new: 2\nother: theirs\n"))
+    # A comment one side edits beside the other side's entry.
+    result = merge3(["# base\na: one\nb: two\n", "# changed\na: ours\nb: two\n", "# base\na: one\nb: theirs\n"])
+    expect(result.output).to(eq("# changed\na: ours\nb: theirs\n"))
   ensure
     described_class.unregister_parser_host("ruby.typed.psych")
   end
 
-  it "retains structured verification callback faults and invalid batches" do
+  it "fails the merge without output when verification faults or returns an invalid batch" do
     host = TypedPsychHost.new
     original = host.method(:parse_batch)
     described_class.register_parser_host(host)
@@ -1968,156 +1907,56 @@ RSpec.describe StructuredmergeCore do
         StructuredmergeCore::ParseBatchResult.new(items: [])
       end
 
-      result = described_class.merge_yaml_mapping(
-        merge_requests(["a: 1\nb: 2\n", "a: 3\nb: 2\n", "a: 1\nb: 4\n"]),
-        merge_limits
-      )
-      expect(result.outcome.to_s).to(eq("error"))
+      result = merge3(["a: 1\nb: 2\n", "a: 3\nb: 2\n", "a: 1\nb: 4\n"])
+      expect(result.ok).to(be(false))
       expect(result.output).to(be_nil)
-      expect(result.output_source).to(be_nil)
-      expect(result.output_parse).to(be_nil)
-      expect(result.source_segments).to(be_empty)
-      expect(result.input_parses.length).to(eq(3))
-      expect(result.verification_failure.code).to(eq(code))
-      expect(result.verification_failure.backend_id).to(eq("ruby.typed.psych"))
+      expect(diagnostic_codes(result)).to(eq([code]))
+      # A parser that failed is not asked again.
       expect(calls).to(eq([mode]))
-      if mode == :raise
-        expect(result.verification_failure.native_code).not_to(be_empty)
-        expect(result.verification_failure.native_message).to(include("verification exploded"))
-      else
-        expect(result.verification_failure.native_code).to(be_nil)
-      end
     end
 
   ensure
     described_class.unregister_parser_host("ruby.typed.psych")
   end
 
-  it "does not fabricate a verification parse for whole-source selection" do
-    host = TypedPsychHost.new
-    described_class.register_parser_host(host)
-    result = described_class.merge_yaml_mapping(merge_requests(["a: one\n"] * 3), merge_limits)
-    expect(result.output).to(eq("a: one\n"))
-    expect(result.output_parse).to(be_nil)
-    expect(result.input_parses.length).to(eq(3))
-    expect(host.calls).to(eq(1))
+  it "scopes a conflict to its entry and offers it for review" do
+    described_class.register_parser_host(TypedPsychHost.new)
+    result = merge3(["anchor: kept\na: one\n", "anchor: kept\na: ours\n", "anchor: kept\na: theirs\n"])
+    expect(result.ok).to(be(false))
+    expect(result.output).to(be_nil)
+    conflict = result.conflicts.fetch(0).canonical
+    expect(conflict.code).to(eq("merge.edit_edit"))
+    expect(conflict.roles.map(&:to_s)).to(eq(%w[base ours theirs]))
+    expect(result.conflicted_output).to(
+      eq("anchor: kept\n<<<<<<< ours\na: ours\n||||||| base\na: one\n=======\na: theirs\n>>>>>>> theirs\n")
+    )
   ensure
     described_class.unregister_parser_host("ruby.typed.psych")
   end
 
-  it "returns Rust-classified conflicts with all three revision alternatives" do
+  it "merges input the parser rejects as text, with a warning naming the revision" do
     described_class.register_parser_host(TypedPsychHost.new)
-    result = described_class.merge_yaml_mapping(
-      merge_requests(
-        [
-          "a: one\n",
-          "a: ours\n",
-          "a: theirs\n"
-        ]
-      ),
-      merge_limits
-    )
-    expect(result.outcome.to_s).to(eq("conflict"))
-    expect(result.output).to(be_nil)
-    expect(result.output_source).to(be_nil)
-    expect(result.source_segments).to(be_empty)
-    expect(result.conflicts.length).to(eq(1))
-    expect(result.conflicts.first.path).to(eq("/a"))
-    expect(result.conflicts.first.alternatives.map { |alternative| alternative.revision.to_s }).to(
+    result = merge3(["a: [\nb: 1\n", "a: [\nb: 2\n", "a: [\nb: 1\n"])
+    expect(result.ok).to(be(true))
+    expect(result.output).to(eq("a: [\nb: 2\n"))
+    expect(diagnostic_codes(result)).to(eq(["parse.rejected_merged_as_text"] * 3))
+    expect(result.diagnostics.map { |record| record.canonical.source_refs.fetch(0).role.to_s }).to(
       eq(%w[base ours theirs])
     )
+    expect(result.diagnostics.map { |record| record.canonical.severity.to_s }.uniq).to(eq(["warning"]))
+    expect(result.verification.output_reparsed).to(be(false))
   ensure
     described_class.unregister_parser_host("ruby.typed.psych")
   end
 
-  it "keeps malformed revision diagnostics and never emits fabricated merge output" do
+  it "merges documents the owner model refused" do
     described_class.register_parser_host(TypedPsychHost.new)
-    result = described_class.merge_yaml_mapping(
-      merge_requests(
-        [
-          "a: one\n",
-          "a: [\n",
-          "a: theirs\n"
-        ]
-      ),
-      merge_limits
-    )
-    expect(result.outcome.to_s).to(eq("error"))
-    expect(result.output).to(be_nil)
-    expect(result.output_source).to(be_nil)
-    expect(result.source_segments).to(be_empty)
-    expect(result.rejected_parse.parsed.source.role.to_s).to(eq("ours"))
-    expect(result.sources.map { |source| source.role.to_s }).to(eq(%w[base ours theirs]))
-    expect(result.rejected_parse.parsed.diagnostics.first.code).to(eq("psych.syntax"))
-    expect(result.diagnostics.length).to(eq(1))
-    expect(result.diagnostics.first.severity.to_s).to(eq("error"))
-    expect(result.diagnostics.first.category.to_s).to(eq("parse_error"))
-  ensure
-    described_class.unregister_parser_host("ruby.typed.psych")
-  end
-
-  it "prioritizes native failures before analysis with order-independent source provenance" do
-    described_class.register_parser_host(TypedPsychHost.new)
-    sources = ["- unsupported sequence\n", "a: [\n", "b: [\n"]
-    requests = merge_requests(sources)
-    [requests, requests.reverse].each do |ordered|
-      result = described_class.merge_yaml_mapping(ordered, merge_limits)
-      expect(result.rejected_parse.parsed.source.role.to_s).to(eq("ours"))
-      expect(result.output).to(be_nil)
-      expect(result.output_source).to(be_nil)
-      expect(result.source_segments).to(be_empty)
-      expect(result.sources.map(&:sha256)).to(eq(sources.map { |source| Digest::SHA256.hexdigest(source) }))
-      expect(result.input_parses.map { |parsed| parsed.parsed.source.sha256 }).to(eq(result.sources.map(&:sha256)))
-      rejected = result.input_parses.reject { |parsed| parsed.parsed.ok }
-      expect(rejected.map { |parsed| parsed.parsed.source.role.to_s }).to(eq(%w[ours theirs]))
-      expect(rejected.map { |parsed| parsed.parsed.diagnostics.first.code }).to(eq(["psych.syntax", "psych.syntax"]))
-      expect(rejected.map { |parsed| parsed.backend.id }.uniq).to(eq(["ruby.typed.psych"]))
+    ["a: &item one\nb: *item\n", "{a: one}\n", "true: one\n", "? [a, b]\n: value\n", "a: one\na: two\n"].each do |source|
+      result = merge3([source] * 3)
+      expect(result.ok).to(be(true))
+      expect(result.output).to(eq(source))
     end
 
-  ensure
-    described_class.unregister_parser_host("ruby.typed.psych")
-  end
-
-  it "reports unsupported analysis with complete parsed input evidence" do
-    host = TypedPsychHost.new
-    described_class.register_parser_host(host)
-    result = described_class.merge_yaml_mapping(
-      merge_requests(["a: one\n", "- unsupported sequence\n", "a: two\n"]),
-      merge_limits
-    )
-    expect(result.outcome.to_s).to(eq("error"))
-    expect(result.output).to(be_nil)
-    expect(result.output_source).to(be_nil)
-    expect(result.output_parse).to(be_nil)
-    expect(result.source_segments).to(be_empty)
-    expect(result.input_parses.length).to(eq(3))
-    expect(result.input_parses.all? { |parsed| parsed.parsed.ok }).to(be(true))
-    expect(result.analysis_rejections.length).to(eq(1))
-    rejection = result.analysis_rejections.first
-    expect(rejection.code).to(eq("analysis.unsupported_profile"))
-    expect(rejection.source_role.to_s).to(eq("ours"))
-    expect(rejection.source_id).to(eq("ours"))
-    expect(rejection.message).not_to(be_empty)
-    expect(host.calls).to(eq(1))
-  ensure
-    described_class.unregister_parser_host("ruby.typed.psych")
-  end
-
-  it "fails closed when changed unowned comments cannot be preserved" do
-    described_class.register_parser_host(TypedPsychHost.new)
-    result = described_class.merge_yaml_mapping(
-      merge_requests(
-        [
-          "# base\na: one\nb: two\n",
-          "# changed\na: ours\nb: two\n",
-          "# base\na: one\nb: theirs\n"
-        ]
-      ),
-      merge_limits
-    )
-    expect(result.outcome.to_s).to(eq("error"))
-    expect(result.output).to(be_nil)
-    expect(result.diagnostics).not_to(be_empty)
   ensure
     described_class.unregister_parser_host("ruby.typed.psych")
   end

@@ -24,27 +24,15 @@ Ruby and Python bindings are generated from the active `alef.toml` with the upst
 release pinned in `workspace-scripts/alef-version` (bumped to the latest release often;
 no local Alef fork is used). `alef verify` must stay clean.
 
-The facade also exposes `merge_yaml_mapping`, a concrete projection of the
-existing YAML block-mapping operation. Generated Ruby/Psych tests exercise real
-Rust-owned analysis, matching, conflicts, and rendering. Shared result fields
-are retained, and native syntax rejection carries a typed parse result with its
-source role. This profile-specific entry point is not the complete Slice 1025
-provider-result envelope; service and unsupported-profile failures still use
-the preliminary `CoreError` bridge.
-
-`merge_python_declarations` now derives whole top-level Python owners in Rust
-from native LibCST syntax facts. It shares parse/verification orchestration and
-the owner merge engine with YAML. Installed-wheel tests cover assignments,
-function/class bodies, conflicts, syntax failure, exact-byte retention, and
-unsupported forms. See [`python-merge`](../python-merge/README.md) for the bounded
-profile and remaining gates. Both operations return `NativeMergeResult`.
-
-Successful native merges now include verified input/output source descriptors
-and typed `RetainedSourceSegment` records for every output byte. Installed Ruby
-and Python tests independently check each cited source slice and SHA-256. See
-the [byte-evidence contract](../ast-merge/BYTE_EVIDENCE.md) for scope: exact output
-partitions are implemented; protected-region dispositions and complete
-policy-specific preservation envelopes remain open.
+Merges have one entry point, `execute_operation`. The profile-specific
+`merge_yaml_mapping` and `merge_python_declarations` are removed: YAML and
+Python `merge3` run the recursive walk through the common operation, as Go,
+Rust, TypeScript and Bash do. Installed Ruby and Python tests check, through
+real Psych and LibCST callbacks, merges, scoped conflicts, input the parser
+rejects, deadlines, cancellation and parser faults, and that every output byte
+is a cited slice of a named revision with a matching SHA-256 (the render
+report's `source_segments`). See the
+[byte-evidence contract](../ast-merge/BYTE_EVIDENCE.md).
 
 The complete operation and typed failure/preservation envelopes,
 runtime lifecycle stress tests, the full Ruby artifact matrix, broader

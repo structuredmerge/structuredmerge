@@ -1,13 +1,13 @@
 {
   "schema": "structuredmerge.typed-api-review-baseline/v1",
   "target": "python",
-  "review_reason": "Additive: process_source and ProcessReport records exported; no existing signature changed",
+  "review_reason": "Remove merge_python_declarations and merge_yaml_mapping (and their controlled forms, NativeMergeResult, RetainedSourceSegment): merges run through execute_operation only. Breaking; major version bump.",
   "files": {
-    "structuredmerge_core/__init__.py": "e0a1af671ed9d94b2355c9feaa85257a3f79943a39aa35fa4ecea65ff4fdb49c",
-    "structuredmerge_core/_native.pyi": "67fc03f97373acccee821ecec20ca7b81c8274a567cdb79118df5d2ba950a9d9",
-    "structuredmerge_core/api.py": "4b944ca9b20e8c6af8c5fd7a013f9ffff5f1aea87d6b32097e3ae83ef84ce6e2",
+    "structuredmerge_core/__init__.py": "d87f71b936fb126541b08a87ea3d2400372efc1eb9f6a592fd8f65a9556ffb4d",
+    "structuredmerge_core/_native.pyi": "ac1c6f085c1a97b91716c1104fd0f9420e0494dd3c98d351ab79d5f48bf5bb40",
+    "structuredmerge_core/api.py": "f50d64988a9e2616c170025c8b8a36659627c0b347895dd3e743f84fbfe0fad7",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
-    "structuredmerge_core/options.py": "bd4cf941ccbd622f743a2364253365206b922ee2f48597fe2bfd62a9fd115640",
+    "structuredmerge_core/options.py": "8c676972d8845c24f3ab83f531d67cd3c28bcc4903c7cdacf4fc04156eabcbeb",
     "structuredmerge_core/py.typed": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
 }
