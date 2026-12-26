@@ -35,7 +35,9 @@ pub enum MergeShape {
     /// One line: its children are its tokens.
     Line,
     /// A node a profile describes: `children` partition the node's range.
-    Group { level: String, order: ChildOrder, children: Vec<MergeNode> },
+    /// An `inline` group is written on one line, which its members share: a
+    /// conflict among them is the whole node.
+    Group { level: String, order: ChildOrder, inline: bool, children: Vec<MergeNode> },
 }
 
 /// One node of a merge tree.
@@ -770,7 +772,7 @@ impl<'a> Walk<'a> {
                     .collect();
                 ("tokens".to_string(), ChildOrder::Ordered, nodes)
             }
-            MergeShape::Group { level, order, children } => {
+            MergeShape::Group { level, order, children, .. } => {
                 let mut children = children.clone();
                 if self.mode != MergeMode::ThreeWay {
                     // Without a base a gap has no history to merge: it stays
@@ -872,7 +874,10 @@ impl<'a> Walk<'a> {
                             base.map_or(self.text(Ours, ours), |base| self.text(Base, base));
                         // A conflict is never smaller than a line: a line whose
                         // tokens conflict is itself the conflict.
-                        let line = matches!(ours.shape, MergeShape::Line).then(|| {
+                        // Nor is it smaller than a group its line holds.
+                        let inline = !two_way
+                            && matches!(ours.shape, MergeShape::Group { inline: true, .. });
+                        let line = (inline || matches!(ours.shape, MergeShape::Line)).then(|| {
                             (
                                 self.outcome.pieces.len(),
                                 self.outcome.pieces.last().cloned(),
@@ -1189,6 +1194,17 @@ impl<'a> Walk<'a> {
                 .map(|tail| tail.separator.clone())
                 .filter(|range| !range.is_empty())
         };
+        // A copied separator brings the space that follows it on a line the
+        // members share.
+        let spare = |revision: SourceRevision, item: &Item<'a>| {
+            let (found, tail) = (separator(item)?, item.node.tail.as_ref()?);
+            let rest = &self.sources.of(revision)[found.end..tail.end];
+            let spaced = !rest.is_empty() && rest.bytes().all(|byte| byte == b' ' || byte == b'\t');
+            Some(found.start..if spaced { tail.end } else { found.end })
+        };
+        let spare = sides.iter().find_map(|(revision, items)| {
+            Some((*revision, items.iter().find_map(|item| spare(*revision, item))?))
+        });
         self.siblings.push(Siblings {
             base: Siblings::members(base),
             ours: Siblings::members(ours),
@@ -1196,9 +1212,7 @@ impl<'a> Walk<'a> {
             previous: None,
             emitted: false,
             slot: None,
-            spare: sides
-                .iter()
-                .find_map(|(revision, items)| Some((*revision, items.iter().find_map(separator)?))),
+            spare,
             trailing: sides[..2]
                 .iter()
                 .find_map(|(_, items)| items.iter().rev().find(|item| item.node.tail.is_some()))

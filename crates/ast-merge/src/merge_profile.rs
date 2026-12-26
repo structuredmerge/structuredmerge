@@ -345,6 +345,11 @@ impl<'a> Builder<'a> {
                 None => return None,
             }
         }
+        if let Some(separator) = group.separator
+            && let Some(shape) = self.inline_group(&holder, range, group, separator)
+        {
+            return Some(shape);
+        }
         let bytes = self.source.as_bytes();
         // Each member with the lines it owns: its own, and the blank and
         // comment lines directly above it.
@@ -524,7 +529,81 @@ impl<'a> Builder<'a> {
         if cursor < range.end {
             children.extend(self.between(cursor..range.end));
         }
-        Some(MergeShape::Group { level: group.level.to_string(), order: group.order, children })
+        Some(MergeShape::Group {
+            level: group.level.to_string(),
+            order: group.order,
+            inline: false,
+            children,
+        })
+    }
+
+    /// A separated group written on one line: its members are told apart by
+    /// their separators, not by their lines. A member's tail runs to the
+    /// member after it; the last one's ends with its separator, when it has
+    /// one. `None` when the group is not on one line.
+    fn inline_group(
+        &self,
+        holder: &ProfileNode<'a>,
+        range: &Range<usize>,
+        group: &ChildGroupRule,
+        separator: &str,
+    ) -> Option<MergeShape> {
+        let span = &holder.node.span.range;
+        if span.start_byte < range.start
+            || span.end_byte > range.end
+            || self.source[span.start_byte..span.end_byte].contains('\n')
+            || self.profile.pair_fields.is_some()
+        {
+            return None;
+        }
+        let members = holder
+            .children()
+            .filter(|member| member.node.named && member.node.role != NodeRole::Comment)
+            .collect::<Vec<_>>();
+        // Where the members end: at the delimiter that closes the group.
+        let close = holder
+            .children()
+            .last()
+            .filter(|last| last.node.role == NodeRole::Delimiter)
+            .map_or(span.end_byte, |last| last.node.span.range.start_byte);
+        let mut children = Vec::new();
+        let mut after = range.start;
+        for (index, member) in members.iter().enumerate() {
+            let start = member.node.span.range.start_byte;
+            let end = start + self.source[start..member.node.span.range.end_byte].trim_end().len();
+            let next = members.get(index + 1).map(|next| next.node.span.range.start_byte);
+            if start < after || end > next.unwrap_or(close) {
+                return None;
+            }
+            let found = self.separator_after(end, next.unwrap_or(close), separator);
+            let tail = match next {
+                // Two members with nothing between them are not separated.
+                Some(_) if found.is_empty() => return None,
+                Some(next) => Tail { separator: found, end: next },
+                None => Tail { end: found.end, separator: found },
+            };
+            if start > after {
+                children.push(MergeNode::text(after..start));
+            }
+            after = tail.end;
+            let mut child = self.member(member.node, start..end, &HashMap::new());
+            child.tail = Some(tail);
+            children.push(child);
+        }
+        // With no member, what closes the group is apart from what opens it.
+        if members.is_empty() && close > after && close < range.end {
+            children.push(MergeNode::text(after..close));
+            after = close;
+        }
+        if after < range.end {
+            children.push(MergeNode::text(after..range.end));
+        }
+        Some(MergeShape::Group {
+            level: group.level.to_string(),
+            order: group.order,
+            inline: true,
+            children,
+        })
     }
 
     /// The text between two members. The lines that document the container,
@@ -567,6 +646,7 @@ impl<'a> Builder<'a> {
                 shape: MergeShape::Group {
                     level: "lines".to_string(),
                     order: ChildOrder::Unordered,
+                    inline: false,
                     children,
                 },
             });

@@ -4,8 +4,8 @@
 //! group of members keyed by their names; an array is an ordered group of
 //! elements, each identified by its text. A comma separates the members of
 //! both, and belongs to the group. A member is shaped by its value: an object
-//! or an array is descended into, anything else is text. A collection written
-//! on one line is text too.
+//! or an array is descended into, anything else is text. A collection may be
+//! written on one line or on many.
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};

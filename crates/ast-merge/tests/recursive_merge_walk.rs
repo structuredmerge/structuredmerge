@@ -34,6 +34,7 @@ fn lines(source: &str, level: &str, key: fn(&str) -> Option<String>) -> MergeNod
         lead: None,
         tail: None,
         shape: MergeShape::Group {
+            inline: false,
             level: level.to_string(),
             order: ChildOrder::Unordered,
             children,
@@ -119,6 +120,7 @@ fn a_run_that_cannot_be_paired_child_by_child_is_merged_as_lines() {
             lead: None,
             tail: None,
             shape: MergeShape::Group {
+                inline: false,
                 level: "statements".to_string(),
                 order: ChildOrder::Ordered,
                 children,

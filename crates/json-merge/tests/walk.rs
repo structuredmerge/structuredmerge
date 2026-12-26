@@ -78,7 +78,7 @@ fn the_walk_merges_json_members_and_places_their_commas() {
             ["[\n  1,\n  2,\n  3\n]\n", "[\n  1,\n  2,\n  3,\n  4\n]\n", "[\n  2,\n  3\n]\n"],
             "[\n  2,\n  3,\n  4\n]\n",
         ),
-        // A collection on one line is text, merged by word.
+        // A collection on one line is merged member by member too.
         (
             [
                 "{\n  \"a\": [1, 2],\n  \"b\": 1\n}\n",
@@ -196,5 +196,84 @@ fn a_json_conflict_review_shows_whole_lines_and_merges_the_rest() {
             "<<<<<<< ours\n  \"a\": 2,\n||||||| base\n  \"a\": 1,\n=======\n  \"a\": 3,\n>>>>>>> theirs\n",
             "  \"b\": 5,\n  \"c\": 1\n}\n",
         )
+    );
+}
+
+#[test]
+fn the_walk_merges_json_written_on_one_line() {
+    for (texts, expected) in [
+        (["{\"x\":0,\"y\":0}", "{\"x\":1,\"y\":0}", "{\"x\":0,\"y\":2}"], "{\"x\":1,\"y\":2}"),
+        // Each side adds a member; the copied comma brings its space.
+        (
+            [
+                "{\"a\": 1, \"z\": 0}\n",
+                "{\"a\": 1, \"z\": 0, \"b\": 2}\n",
+                "{\"a\": 1, \"z\": 0, \"c\": 3}\n",
+            ],
+            "{\"a\": 1, \"z\": 0, \"b\": 2, \"c\": 3}\n",
+        ),
+        // One side removes the last member, the other changes the first.
+        (["{\"a\": 1, \"b\": 2}\n", "{\"a\": 1}\n", "{\"a\": 9, \"b\": 2}\n"], "{\"a\": 9}\n"),
+        // Nested, and inside a member that has its own line.
+        (
+            [
+                "{\n  \"o\": {\"x\": [1, 2], \"y\": 1},\n  \"k\": 1\n}\n",
+                "{\n  \"o\": {\"x\": [1, 2, 3], \"y\": 1},\n  \"k\": 1\n}\n",
+                "{\n  \"o\": {\"x\": [0, 1, 2], \"y\": 5},\n  \"k\": 2\n}\n",
+            ],
+            "{\n  \"o\": {\"x\": [0, 1, 2, 3], \"y\": 5},\n  \"k\": 2\n}\n",
+        ),
+        // The first members of an empty one-line object. Their group has
+        // no comma, so the copy is the file's first, without a space.
+        (
+            [
+                "{\n  \"o\": {},\n  \"k\": [1, 2]\n}\n",
+                "{\n  \"o\": {\"a\": 1},\n  \"k\": [1, 2]\n}\n",
+                "{\n  \"o\": {\"b\": 2},\n  \"k\": [1, 2]\n}\n",
+            ],
+            "{\n  \"o\": {\"a\": 1,\"b\": 2},\n  \"k\": [1, 2]\n}\n",
+        ),
+    ] {
+        let merged = merge_text(&tree, texts[0], texts[1], texts[2]);
+        assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{:?}", merged.conflicts);
+        assert_eq!(merged.output.as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn a_conflict_in_json_on_one_line_is_the_line() {
+    let sources = MergeSources {
+        base: "{\n  \"o\": {\"x\": 0, \"y\": 0},\n  \"k\": 1\n}\n",
+        ours: "{\n  \"o\": {\"x\": 1, \"y\": 0},\n  \"k\": 1\n}\n",
+        theirs: "{\n  \"o\": {\"x\": 2, \"y\": 0},\n  \"k\": 2\n}\n",
+    };
+    let (base, ours, theirs) =
+        (tree(sources.base).unwrap(), tree(sources.ours).unwrap(), tree(sources.theirs).unwrap());
+    let outcome = merge_trees(sources, Some(&base), &ours, &theirs, MergeMode::ThreeWay);
+    assert_eq!(outcome.conflicts.len(), 1);
+    assert_eq!(outcome.conflicts[0].path, "/key:o");
+    let (review, _) = outcome.render_review(&sources);
+    assert_eq!(
+        review,
+        concat!(
+            "{\n<<<<<<< ours\n  \"o\": {\"x\": 1, \"y\": 0},\n||||||| base\n",
+            "  \"o\": {\"x\": 0, \"y\": 0},\n=======\n  \"o\": {\"x\": 2, \"y\": 0},\n",
+            ">>>>>>> theirs\n  \"k\": 2\n}\n",
+        )
+    );
+    // A whole file on one line: the conflict is the file.
+    let merged = merge_text(&tree, "{\"x\":0}", "{}", "{\"x\":2}");
+    assert_eq!(merged.outcome, ThreeWayMergeOutcome::Conflict);
+    assert_eq!(merged.conflicts.len(), 1);
+    let ours = &merged.conflicts[0].alternatives[1].regions[0];
+    assert_eq!((ours.start_byte, ours.end_byte), (0, 2));
+}
+
+#[test]
+fn a_json_template_adds_members_to_an_object_on_one_line() {
+    assert_eq!(
+        merge_text_two_way(&tree, "{\"a\": 1, \"b\": 2, \"c\": 3}\n", "{\"b\": 5, \"a\": 7}\n")
+            .as_deref(),
+        Ok("{\"b\": 5, \"a\": 7, \"c\": 3}\n")
     );
 }
