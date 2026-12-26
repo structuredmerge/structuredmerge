@@ -5,7 +5,10 @@
 use crate::{
     ByteRange, CoreError, CoreParseResult, DiagnosticSeverity, Metadata, OperationKind,
     ParseRequest, SourceEncoding, SourceRole,
-    native_operation::{diagnostic, execution_failure, finalize, retain_parses, service_failure},
+    native_operation::{
+        diagnostic, execution_failure, finalize, parser_diagnostic_span, retain_parses,
+        service_failure,
+    },
     operation::ValidatedOperationRequest,
     operation_result::*,
     portable_conflict::*,
@@ -16,7 +19,7 @@ use ast_merge::{
     SourceRevision,
     recursive_merge::{
         FlooredMerge, MergeConflictKind, MergeMode, MergeSources, RecursiveMergeOutcome,
-        ScopedConflict,
+        ScopedConflict, merge_with_floor,
     },
     typed_merge::NativeMergeError,
 };
@@ -83,13 +86,6 @@ pub(crate) fn execute_merge3(
         execution_failure(&mut result, NativeMergeError::InvalidInputs);
         return finalize(result, request, &none, context);
     }
-    if parsed.iter().any(|item| !item.document.output().ok) {
-        execution_failure(
-            &mut result,
-            NativeMergeError::NativeParseRejected { parses: parsed, sources: vec![] },
-        );
-        return finalize(result, request, &none, context);
-    }
     retain_parses(&mut result, &parsed);
     let texts = parsed
         .iter()
@@ -100,6 +96,46 @@ pub(crate) fn execute_merge3(
             message: error.to_string(),
         })?;
     let sources = MergeSources { base: texts[0], ours: texts[1], theirs: texts[2] };
+    result.verification.base_participated = Some(true);
+    result.verification.consumed_source_roles = Some(ROLES.to_vec());
+
+    // Text is the floor. An input the parser rejects has no structure to
+    // walk, so the three files are merged as text and the result says so.
+    if parsed.iter().any(|item| !item.document.output().ok) {
+        for item in parsed.iter().filter(|item| !item.document.output().ok) {
+            diagnostic(
+                &mut result,
+                PortableCategory::ParseError,
+                "parse.rejected_merged_as_text",
+                "the parser rejected this input; the files were merged as text",
+                DiagnosticLayer::Parser,
+                vec![DiagnosticSourceRef {
+                    source_id: item.source.descriptor().source_id.clone(),
+                    role: item.source.descriptor().role,
+                    span: parser_diagnostic_span(item),
+                    extra: Metadata::new(),
+                }],
+            );
+            if let Some(DiagnosticRecord::Canonical(record)) = result.diagnostics.last_mut() {
+                record.severity = DiagnosticSeverity::Warning;
+                record.blocking = false;
+            }
+        }
+        let merged = merge_with_floor(sources, None, MergeMode::ThreeWay, &|_| true);
+        result.verification.classification_reached = Some(true);
+        result.verification.extra.insert("merge_decisions".into(), decisions(&merged.outcome));
+        result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
+        if !merged.outcome.is_clean() {
+            let evidence = conflicts(&mut result, request, provider, &merged.outcome, &sources)?;
+            return finalize(result, request, &evidence, context);
+        }
+        let segments = merged.outcome.source_segments(&sources);
+        result.ok = true;
+        result.output = Some(merged.output);
+        result.verification.output_reparsed = Some(false);
+        clean(&mut result, request, provider, "text-source-plan", segments);
+        return finalize(result, request, &none, context);
+    }
 
     let mut output_id = "merge-output".to_owned();
     while input.sources.values().any(|source| source.source_id == output_id) {
@@ -151,8 +187,6 @@ pub(crate) fn execute_merge3(
         }
     };
     result.verification.classification_reached = Some(true);
-    result.verification.base_participated = Some(true);
-    result.verification.consumed_source_roles = Some(ROLES.to_vec());
     result.verification.extra.insert("merge_decisions".into(), decisions(&merged.outcome));
     result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
 
@@ -209,6 +243,19 @@ pub(crate) fn execute_merge3(
     result.output = Some(merged.output);
     result.verification.output_reparsed = Some(true);
     result.verification.structural_equivalence = Some(true);
+    clean(&mut result, request, provider, "source-plan", segments);
+    finalize(result, request, &none, context)
+}
+
+/// Report a clean output as a partition of exact input byte ranges.
+fn clean(
+    result: &mut OperationResult,
+    request: &ValidatedOperationRequest,
+    provider: &str,
+    strategy: &str,
+    segments: Vec<ast_merge::byte_evidence::SourceByteSegment>,
+) {
+    let input = request.request();
     result.verification.preservation = Some(vec![PreservationProperty {
         property: "exact-source-partition".into(),
         required: true,
@@ -240,11 +287,10 @@ pub(crate) fn execute_merge3(
     );
     result.render_report = [
         ("producer".into(), serde_json::json!(provider)),
-        ("strategy".into(), serde_json::json!("source-plan")),
+        ("strategy".into(), serde_json::json!(strategy)),
         ("source_segments".into(), serde_json::to_value(segments).unwrap()),
     ]
     .into();
-    finalize(result, request, &none, context)
 }
 
 /// The walk's decisions as report evidence. A child is shown by its first

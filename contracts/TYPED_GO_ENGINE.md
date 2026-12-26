@@ -34,6 +34,10 @@ and the line-selection recovery are not run and no longer exist for Go.
   into; a function body is statements, a statement is lines, a line is words.
 - A text with no package clause is refused as not a Go source file. Nothing
   else about an input is refused by the family.
+- An input the parser rejects is not an error. The three files are merged as
+  text (spec slice 1058). The result carries one non-blocking `parse_error`
+  warning per rejected input, code `parse.rejected_merged_as_text`, and
+  `verification.floor: input_has_no_structure`.
 - A clean result must parse again with the selected backend and hold no keyed
   child that neither side has. A structured result that is not accepted, or
   that has more conflicts than the same inputs merged as text, is replaced by
@@ -46,6 +50,12 @@ partition the output into input ranges, matching
 `verification.retained_source_regions`, a fresh `output_parse`, and
 `verification.merge_decisions`: one record per decision with `path`, `level`,
 `child` (its first line) and `rule`.
+
+Clean text merge of a rejected input: the same byte segments under
+`render_report.strategy: text-source-plan`, `verification.output_reparsed:
+false`, no `structural_equivalence` and no `output_parse`. The result contract
+accepts this shape only when an input parse was rejected, and rejects a
+`text-source-plan` result that claims a parsed output.
 
 Conflict: no `output`. One canonical conflict per conflict of the walk:
 

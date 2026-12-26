@@ -65,24 +65,48 @@ fn consumes_shared_conflict_fixture_and_records_diagnostic_category() {
 }
 
 #[test]
-fn merge3_recovery_fixture_fails_closed_for_every_input_role() {
+fn an_input_the_parser_rejects_is_merged_as_text() {
     let fixture = read_fixture(&["go", "slice-114-native", "merge3-one-sided-parser-failure.json"]);
     for case in fixture["cases"].as_array().unwrap() {
-        let result = merge_go_three_way(
-            case["base_source"].as_str().unwrap(),
-            case["ours_source"].as_str().unwrap(),
-            case["theirs_source"].as_str().unwrap(),
-            GoDialect::Go,
+        let source = |key: &str| case[key].as_str().unwrap();
+        let (base, ours, theirs) =
+            (source("base_source"), source("ours_source"), source("theirs_source"));
+        let result = merge_go_three_way(base, ours, theirs, GoDialect::Go);
+        let name = source("name");
+        let expected = &case["expected_merge"];
+        let warning = &result.diagnostics[0];
+        assert_eq!(warning.severity, ast_merge::DiagnosticSeverity::Warning, "{name}");
+        assert_eq!(warning.category, ast_merge::DiagnosticCategory::ParseError, "{name}");
+        assert!(
+            warning
+                .message
+                .starts_with(&format!("{} parse error, merged as text", source("failed_role"))),
+            "{name}: {}",
+            warning.message
         );
-        let name = case["name"].as_str().unwrap();
-        assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Error, "{name}: {result:?}");
-        assert_eq!(result.output, None, "{name}: {result:?}");
-        assert!(result.conflicts.is_empty(), "{name}: {result:?}");
+        if expected["ok"] == true {
+            assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean, "{name}");
+            assert_eq!(result.output.as_deref(), expected["output"].as_str(), "{name}");
+            continue;
+        }
+        assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Conflict, "{name}");
+        assert_eq!(result.output, None, "{name}");
         assert_eq!(
-            result.diagnostics.first().map(|diagnostic| diagnostic.category),
-            Some(ast_merge::DiagnosticCategory::ParseError),
-            "{name}: {result:?}"
+            result.conflicts.len() as u64,
+            expected["conflicts"].as_u64().unwrap(),
+            "{name}"
         );
+        let sources = ast_merge::recursive_merge::MergeSources { base, ours, theirs };
+        let review = ast_merge::recursive_merge::merge_with_floor(
+            sources,
+            None,
+            ast_merge::recursive_merge::MergeMode::ThreeWay,
+            &|_| true,
+        )
+        .outcome
+        .render_review(&sources)
+        .0;
+        assert_eq!(Some(review.as_str()), expected["conflicted_output"].as_str(), "{name}");
     }
 }
 
@@ -120,7 +144,7 @@ fn preserves_the_package_clause_in_two_way_merges() {
 }
 
 #[test]
-fn conflicts_are_scoped_and_unparsed_inputs_are_errors() {
+fn conflicts_are_scoped_to_their_lines() {
     let base = "package main\n\nfunc value() int { return 1 }\n";
     let ours = "package main\n\nfunc value() int { return 2 }\n";
     let theirs = "package main\n\nfunc value() int { return 3 }\n";
@@ -140,11 +164,6 @@ fn conflicts_are_scoped_and_unparsed_inputs_are_errors() {
         );
         assert_eq!((region.start_line, region.end_line), (3, 3));
     }
-
-    let malformed =
-        merge_go_three_way(base, ours, "package main\n\nfunc value( {\n", GoDialect::Go);
-    assert_eq!(malformed.outcome, ast_merge::ThreeWayMergeOutcome::Error);
-    assert_eq!(malformed.diagnostics[0].category, ast_merge::DiagnosticCategory::ParseError);
 
     // A package rename on one side and an edit on the other are two changes
     // to two children.

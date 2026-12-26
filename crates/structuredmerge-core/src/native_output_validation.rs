@@ -45,6 +45,16 @@ pub(crate) fn validate(
             .and_then(|value| serde_json::from_value(value).ok()),
         _ => None,
     };
+    // A text merge stands on no parse: at least one input was rejected, and
+    // the output is claimed only as a partition of input bytes.
+    let text_floor = result.operation == OperationKind::Merge3
+        && result.render_report.get("strategy").and_then(|value| value.as_str())
+            == Some("text-source-plan");
+    if text_floor
+        && (inputs.iter().all(|input| input.parsed.ok) || result.extra.contains_key("output_parse"))
+    {
+        return Err(Invalid);
+    }
     for (parsed, role) in inputs.iter().zip(roles) {
         let source = request
             .sources()
@@ -53,13 +63,20 @@ pub(crate) fn validate(
         validate_parse_with_failure(
             parsed,
             source,
-            exact_selected_role.is_some_and(|selected| *role != selected),
+            text_floor || exact_selected_role.is_some_and(|selected| *role != selected),
         )?;
         if parsed.selection.generation != first.generation
             || parsed.selection.digest != first.digest
         {
             return Err(Invalid);
         }
+    }
+    if text_floor {
+        return validate_partition(
+            result,
+            request,
+            result.output.as_ref().ok_or(Invalid)?.as_bytes(),
+        );
     }
     let output: CoreParseResult =
         serde_json::from_value(result.extra.get("output_parse").ok_or(Invalid)?.clone())
@@ -201,7 +218,13 @@ fn validate_partition(
             &segment.sha256,
         )?;
     } else {
-        strategy = "source-plan";
+        strategy = if result.render_report.get("strategy").and_then(|value| value.as_str())
+            == Some("text-source-plan")
+        {
+            "text-source-plan"
+        } else {
+            "source-plan"
+        };
         let segments: Vec<byte_evidence::SourceByteSegment> =
             serde_json::from_value(raw.clone()).map_err(|_| Invalid)?;
         let sources = [

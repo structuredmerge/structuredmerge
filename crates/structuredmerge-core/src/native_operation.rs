@@ -301,7 +301,7 @@ fn analysis_failure_diagnostic(
     }
 }
 
-fn parser_diagnostic_span(parsed: &ParsedResult) -> Option<ResultSpan> {
+pub(crate) fn parser_diagnostic_span(parsed: &ParsedResult) -> Option<ResultSpan> {
     let span = parsed
         .document
         .output()
