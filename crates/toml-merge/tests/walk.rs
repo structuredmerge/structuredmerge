@@ -60,6 +60,9 @@ fn the_walk_merges_toml_tables_pairs_and_collections() {
             ],
             "deps = [\n  \"0\",\n  \"a\",\n  \"b\",\n  \"c\",\n]\n",
         ),
+        // An empty inline table gains a distinct pair from each side.
+        (["t = {}\n", "t = {x = 1}\n", "t = {y = 2}\n"], "t = {x = 1,y = 2}\n"),
+        (["t = {}\n", "t = { a = 1 }\n", "t = { b = 2 }\n"], "t = { a = 1,b = 2 }\n"),
         // An inline table: one side adds a pair, the other changes one.
         (
             ["p = { x = 1, y = 2 }\n", "p = { x = 1, y = 2, z = 3 }\n", "p = { x = 9, y = 2 }\n"],

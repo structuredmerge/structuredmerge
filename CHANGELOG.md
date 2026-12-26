@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Three-way TOML merges keep distinct pairs added to the same empty inline table, even when both sides add spaces inside the braces. The walk writes the comma between the pairs if no input has one to copy.
+
 - A member a two-way merge adds from the template brings the blank line that followed it there, when the current member that now follows it has none above it. The template wrote that line to keep the addition apart from what follows, so it is the addition's. It was lost when the current file's first member had a comment above it (`gem "a"`, a blank line, `gem "b"` merged into `# mine` / `gem "b"` gave `gem "a"` directly above `# mine`), and when the member that follows is one only the current file has. A current member that has its own blank line keeps it, and none is added.
 
 ### Added
@@ -12,7 +14,6 @@
   - The evidence says so: such a piece is a `MergePiece` with `written`, and a source segment (`SourceByteSegment`, `DirectionalByteSegment`) with `written` holding the text, an empty `source_range` at the place it goes, and the text's digest. It has no entry in `retained_source_regions`. Everything else is still a copy of input bytes.
   - Validation accepts a written segment only when its text is a separator the result's profile declares (`MergeProfile::separators`), and never in a text merge.
   - `Tail` gains `text`, the separator its group is written with.
-  - **Known gap:** an empty TOML inline table (`t = {}`) to which each side adds its first pair is still a conflict.
 - **The caller chooses what two different additions at one place are.** `ThreeWayMergePolicy.concurrent_additions` is `conflict` (the default, and the behaviour so far) or `keep_both`: the different children two sides add at one place of an ordered group are both kept, ours first. A Gemfile where each side adds a gem at the same line merges with `keep_both` and conflicts without it. Any other value is an unsupported policy.
   - It applies to the groups a profile declares (a file's statements, a block's, an array's elements, a document's blocks). The lines of a text and the tokens of a line still conflict, so a method body both sides extend at one place does.
   - In the walk it is `MergeMode::ThreeWay { additions }` (`Additions::Conflict`, `Additions::KeepBoth`); `MergeMode::three_way()` is the default mode. **Breaking:** `MergeMode::ThreeWay` is no longer a unit variant.
