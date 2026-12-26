@@ -111,7 +111,14 @@ pub fn build_merge_tree(
         .map(|node| node.span.range.start_byte..node.span.range.end_byte)
         .collect::<Vec<_>>();
     comments.sort_by_key(|range| range.start);
-    let builder = Builder { source, nodes: &by_id, comments, profile };
+    // Where every node but the root begins and ends: a line none of them
+    // touches is one the parser gave to no node.
+    let inner = || nodes.iter().filter(|node| node.id != root_id).map(|node| &node.span.range);
+    let mut starts = inner().map(|range| range.start_byte).collect::<Vec<_>>();
+    let mut ends = inner().map(|range| range.end_byte).collect::<Vec<_>>();
+    starts.sort_unstable();
+    ends.sort_unstable();
+    let builder = Builder { source, nodes: &by_id, comments, starts, ends, profile };
     Ok(builder.node(root, 0..source.len()))
 }
 
@@ -236,6 +243,9 @@ struct Builder<'a> {
     source: &'a str,
     nodes: &'a HashMap<&'a str, &'a NormalizedTreeNode>,
     comments: Vec<Range<usize>>,
+    /// The start of every node but the root, sorted; and the end of each.
+    starts: Vec<usize>,
+    ends: Vec<usize>,
     profile: &'a MergeProfile,
 }
 
@@ -336,7 +346,9 @@ impl<'a> Builder<'a> {
                 cursor = above.1.end;
                 continue;
             }
-            if line_start < cursor || !self.source[line_start..span.start_byte].trim().is_empty() {
+            // A byte order mark begins the file, not the member's line.
+            let before = self.source[line_start..span.start_byte].trim_start_matches('\u{feff}');
+            if line_start < cursor || !before.trim().is_empty() {
                 return None;
             }
             // What a member owns above its own lines: the comment lines
@@ -480,6 +492,14 @@ impl<'a> Builder<'a> {
         }
         let start = line.start + (text.len() - text.trim_start().len());
         let end = start + trimmed.len();
-        self.comments.iter().any(|comment| comment.start <= start && comment.end >= end)
+        if self.comments.iter().any(|comment| comment.start <= start && comment.end >= end) {
+            return true;
+        }
+        // A parser that reports no comments leaves their lines to no node:
+        // a line on which no node begins or ends is layout.
+        let begins = self.starts.partition_point(|at| *at < start);
+        let finishes = self.ends.partition_point(|at| *at <= start);
+        self.starts.get(begins).is_none_or(|at| *at >= end)
+            && self.ends.get(finishes).is_none_or(|at| *at > end)
     }
 }

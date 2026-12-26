@@ -12,6 +12,17 @@
 
 ### Changed
 
+- **Python common merges are the recursive walk** (`kernel.python.native_declarations.v1` `merge3` and `merge2`). The Python insertion planner (`python_merge::directional`) and the kernel's directional owner path are removed.
+  - Any module merges through the common operations: imports, decorated definitions and other statements are identified by their text instead of being unsupported.
+  - A function, a class and a single-name assignment share one namespace and are keyed by the NFKC-normalised name. With the tree-sitter tree, function and class bodies are merged statement by statement; the LibCST projection stops at the module's statements.
+  - A conflict is the smallest node both sides changed, never smaller than a line. An input the parser rejects is merged as text with a `parse_error` warning (`merge3` only).
+  - `merge2` no longer refuses reordered anchors (`merge2.plan_unsupported` is gone) and reports no `changes`; what it copied is in the render report's source segments.
+  - **Behaviour change:** a comment directly above the first statement is that statement's, not a document header, so an incoming statement placed before it goes above the comment.
+  - **Not changed:** `merge_python_declarations` (the older native-merge entry point), Python `analyze` and `diff2` are still the owner model.
+  - **Removed:** `python_merge::directional`.
+
+- **Lines the parser gave to no node are layout** (`ast_merge::merge_profile`; spec slice 1064). A parser that reports no comment nodes (LibCST) left comment lines owned by nothing, so an added statement could land between a statement and its comment. A line between members on which no node begins or ends is now owned as a comment line is. A byte order mark no longer makes a file's first member, and so the file, text.
+
 - **Bash merges are the recursive walk, and only the walk** (`kernel.bash.owners.v1` `merge3` and `merge2`, `bash_merge::merge_bash_three_way`, every binding). The Bash owner merge, its unmanaged-source guard, its line-selection recovery and its insertion planner are removed.
   - Any script merges. A top-level command, loop or condition is a statement identified by its text; before, it was an unsupported construct and the merge failed.
   - A function body is merged statement by statement.

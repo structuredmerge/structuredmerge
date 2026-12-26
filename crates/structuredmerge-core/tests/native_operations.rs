@@ -422,12 +422,9 @@ fn python_common_merge2_keeps_direction_and_reports_verified_changes() {
     );
     assert_eq!(result.verification.base_participated, None);
     assert_eq!(result.verification.output_reparsed, Some(true));
-    assert_eq!(result.changes.len(), 1);
-    assert_eq!(
-        result.changes[0].source_spans.keys().copied().collect::<Vec<_>>(),
-        vec![SourceRole::Incoming]
-    );
-    assert_eq!(result.changes[0].path.as_deref(), Some("/b"));
+    // The walk reports what it copied as source segments, not as changes.
+    assert!(result.changes.is_empty());
+    assert_eq!(result.render_report["strategy"], "directional-source-plan");
     assert_eq!(parser.calls.load(Ordering::SeqCst), 2);
     result.validate_against(&request).unwrap();
     let reverse = python_request("merge2", &["a = 9 # keep\n", "a = 1\nb = 2\n"]);
@@ -442,9 +439,10 @@ fn python_common_merge2_rejects_unsupported_plans_policies_and_failed_verificati
     let (_, snapshot, context) = setup_runtime(Runtime::Python, Behavior::Normal);
     let reordered = python_request("merge2", &["a = 1\nb = 2\nc = 3\n", "c = 30\na = 10\n"]);
     let result = execute_native_operation(&reordered, &snapshot, &context).unwrap();
-    assert!(!result.ok);
-    assert_eq!(code(&result), "merge2.plan_unsupported");
-    assert!(result.output.is_none());
+    // An addition follows the incoming statement before it, once the
+    // current source has reached that statement.
+    assert!(result.ok);
+    assert_eq!(result.output.as_deref(), Some("c = 30\na = 10\nb = 2\n"));
     let (parser, snapshot, context) = setup_runtime(Runtime::Python, Behavior::Normal);
     let mut unsupported = wire("merge2", &["a = 1\n", "a = 2\n"]);
     unsupported["provider_selection"]["provider_id"] = json!("kernel.python");
@@ -487,7 +485,8 @@ fn python_directional_family_placement_preserves_native_trivia() {
         (
             "first = 1\nsecond = 2\nanchor = 3\n",
             "# header\nanchor = 9",
-            "# header\nfirst = 1\nsecond = 2\nanchor = 9",
+            // A comment directly above a statement is that statement's.
+            "first = 1\nsecond = 2\n# header\nanchor = 9",
         ),
         ("alpha = 1\n", "alpha = 9 # no final newline", "alpha = 9 # no final newline"),
         ("é = 1 # Unicode\r\n", "# header\r\n", "# header\r\né = 1 # Unicode\r\n"),
@@ -499,33 +498,17 @@ fn python_directional_family_placement_preserves_native_trivia() {
     ];
     for (incoming, current, expected) in cases {
         let (parser, snapshot, context) = setup_runtime(Runtime::Python, Behavior::Normal);
-        let result = ast_merge::typed_merge2::merge_directional_native_sources(
-            "python",
-            directional_requests(Runtime::Python, incoming, current),
-            &TreeHaverParseService::default(),
+        let result = execute_native_operation(
+            &python_request("merge2", &[incoming, current]),
             &snapshot,
             &context,
-            python_merge::declaration_owners,
-            python_merge::directional::plan_insertions,
         )
         .unwrap();
-        assert_eq!(result.rendered.unwrap().output, expected);
-        assert!(result.output_parse.is_some());
+        assert!(result.ok, "{incoming:?} into {current:?}");
+        assert_eq!(result.output.as_deref(), Some(expected), "{incoming:?} into {current:?}");
+        assert_eq!(result.verification.output_reparsed, Some(true));
         assert_eq!(parser.calls.load(Ordering::SeqCst), 2);
     }
-    let (_, snapshot, context) = setup_runtime(Runtime::Python, Behavior::Normal);
-    let result = ast_merge::typed_merge2::merge_directional_native_sources(
-        "python",
-        directional_requests(Runtime::Python, "a = 1\nb = 2\nc = 3\n", "c = 30\na = 10\n"),
-        &TreeHaverParseService::default(),
-        &snapshot,
-        &context,
-        python_merge::declaration_owners,
-        python_merge::directional::plan_insertions,
-    )
-    .unwrap();
-    assert!(result.rendered.unwrap_err().contains("reordered"));
-    assert!(result.output_parse.is_none());
 }
 
 struct FacadeHost {
@@ -1209,4 +1192,52 @@ fn batch_surfaces_profile_rejection_diagnostic_not_executor_identity_error() {
     assert!(!result.ok);
     assert_eq!(code(result), "operation.unsupported_requirements");
     assert_eq!(result.provider.provider_id.as_deref(), Some("kernel.yaml"));
+}
+
+/// The assertions the bindings' generated tests make from the shared Python
+/// fixtures hold in the kernel: `ok`, `output`, and the conflict and change
+/// counts.
+#[test]
+#[ignore = "requires native Python/LibCST"]
+fn python_shared_fixture_assertions_hold_for_merges() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../fixtures/polyglot/typed-core");
+    let mut checked = 0;
+    for (name, operation, roles) in [
+        ("python_common_byte_preservation", "merge3", ["base", "ours", "theirs"].as_slice()),
+        ("python_common_conflicting_merge", "merge3", &["base", "ours", "theirs"]),
+        ("python_common_independent_merge", "merge3", &["base", "ours", "theirs"]),
+        ("python_common_merge2_current_preferred", "merge2", &["incoming", "current"]),
+        ("python_common_merge2_insert", "merge2", &["incoming", "current"]),
+        ("python_common_merge2_reordered_anchors", "merge2", &["incoming", "current"]),
+    ] {
+        let fixture: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap(),
+        )
+        .unwrap();
+        let texts: Vec<&str> =
+            roles.iter().map(|role| fixture["input"][*role].as_str().unwrap()).collect();
+        let (_, snapshot, context) = setup_runtime(Runtime::Python, Behavior::Normal);
+        let result =
+            execute_native_operation(&python_request(operation, &texts), &snapshot, &context)
+                .unwrap();
+        for assertion in fixture["assertions"].as_array().unwrap() {
+            let value = &assertion["value"];
+            match (assertion["field"].as_str().unwrap(), assertion["type"].as_str().unwrap()) {
+                ("ok", "equals") => assert_eq!(Some(result.ok), value.as_bool(), "{name}"),
+                ("output", "equals") => {
+                    assert_eq!(result.output.as_deref(), value.as_str(), "{name}")
+                }
+                ("conflicts", "count_equals") => {
+                    assert_eq!(Some(result.conflicts.len() as u64), value.as_u64(), "{name}")
+                }
+                ("changes", "count_equals") => {
+                    assert_eq!(Some(result.changes.len() as u64), value.as_u64(), "{name}")
+                }
+                _ => {}
+            }
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 6);
 }
