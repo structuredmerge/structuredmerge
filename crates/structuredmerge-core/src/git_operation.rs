@@ -1,7 +1,7 @@
 //! Git-specific policy and evidence on the common operation carrier. Neither
 //! host adapters nor the carrier infer merge decisions from rendered text.
 use crate::{operation_result::*, *};
-use ast_merge::recursive_merge::{MergeMode, MergeSources, ReviewMarkers};
+use ast_merge::recursive_merge::{MergeSources, ReviewMarkers};
 
 pub(crate) fn options(policy: &OperationPolicy) -> Result<ReviewMarkers, String> {
     let OperationPolicy::Merge3(policy) = policy else {
@@ -78,7 +78,7 @@ pub(crate) fn validate(
         Some(&parses[0]),
         &parses[1],
         &parses[2],
-        MergeMode::ThreeWay,
+        input.operation.three_way_mode(),
         &|_| None,
     )
     .map_err(|_| Invalid)?;

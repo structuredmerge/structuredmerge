@@ -38,7 +38,7 @@ def run_python_common_analyze(source):
     return run_python_common("analyze", [source])
 
 
-def run_json_common(operation, dialect, sources, git_options=None, family="json"):
+def run_json_common(operation, dialect, sources, git_options=None, family="json", additions=None):
     provider_id = f"python.fixture.{family}"
     core.register_language_pack_parser(provider_id, dialect if family in ("bash", "go", "markdown", "rbs", "ruby", "rust", "toml", "typescript") else ("json" if dialect == "json" else "json5"))
     try:
@@ -46,6 +46,9 @@ def run_json_common(operation, dialect, sources, git_options=None, family="json"
         policy = original.operation if git_options is None else core.OperationPolicy.from_merge3(
             core.ThreeWayMergePolicy(render_policy="source-preserving", conflict_marker_size=git_options[0],
                 labels={"ours": git_options[1]}, extra={}))
+        if additions is not None:
+            policy = core.OperationPolicy.from_merge3(core.ThreeWayMergePolicy(
+                render_policy="source-preserving", concurrent_additions=additions, extra={}))
         request = core.OperationRequest(schema=original.schema, request_id=original.request_id,
             operation=policy, sources=original.sources, extensions=[], metadata={}, extra={},
             provider_selection=core.MergeProviderSelection(provider_id=f"kernel.{family}" if family in ("bash", "go", "markdown", "rbs", "ruby", "rust", "toml", "typescript") else ("kernel.json" if git_options is None else "kernel.git.json"), family=family, dialect=dialect,
@@ -194,3 +197,7 @@ def run_ruby_common_merge2(incoming, current):
 
 def run_ruby_common_merge3(base, ours, theirs):
     return run_json_common("merge3", "ruby", [base, ours, theirs], family="ruby")
+
+
+def run_ruby_common_merge3_additions(base, ours, theirs, concurrent_additions):
+    return run_json_common("merge3", "ruby", [base, ours, theirs], family="ruby", additions=concurrent_additions)

@@ -1009,14 +1009,39 @@ fn common_directional_json_copies_what_the_template_adds() {
         assert!(result.ok, "{:?}", result.diagnostics);
         assert_eq!(result.output.as_deref(), Some(expected));
     }
-    // Neither source has a comma to copy, and a merge writes no byte: the
-    // structured result does not parse, so the text merge decides, and it
-    // keeps the current line. The report says the floor was used.
-    let (result, _) =
+    // Neither source has a comma to copy: the member that gains a sibling
+    // gains the separator its group declares, and the report says it was
+    // written, not copied.
+    let (result, validated) =
         run(request("merge2", "json", &["{\"x\":{\"add\":2}}", "{\"x\":{\"keep\":1}}"]));
-    assert!(result.ok);
-    assert_eq!(result.output.as_deref(), Some("{\"x\":{\"keep\":1}}"));
-    assert_eq!(result.verification.extra["floor"], "structured_output_rejected");
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some("{\"x\":{\"add\":2,\"keep\":1}}"));
+    assert!(result.verification.extra.get("floor").is_none_or(Value::is_null));
+    let segments = result.render_report["source_segments"].as_array().unwrap();
+    let written: Vec<_> =
+        segments.iter().filter(|segment| segment.get("written").is_some()).collect();
+    assert_eq!(written.len(), 1);
+    assert_eq!(written[0]["written"], ",");
+    assert_eq!(written[0]["source_range"]["start_byte"], written[0]["source_range"]["end_byte"]);
+    assert_eq!(
+        result.verification.retained_source_regions.as_ref().unwrap().len(),
+        segments.len() - 1
+    );
+    // Only a separator the profile declares may be written.
+    let mut forged = result.clone();
+    let at = segments.iter().position(|segment| segment.get("written").is_some()).unwrap();
+    forged.render_report.get_mut("source_segments").unwrap()[at]["written"] = json!(";");
+    forged.render_report.get_mut("source_segments").unwrap()[at]["sha256"] =
+        json!("41b805ea7ac014e23556e98bb374702a08344268f92489a02f0880849394a1e4");
+    *forged.output.as_mut().unwrap() = "{\"x\":{\"add\":2;\"keep\":1}}".into();
+    assert!(forged.validate_against(&validated).is_err());
+    // Both sides of a merge3 add the first member of an object, and no
+    // revision has a comma.
+    let (result, _) =
+        run(request("merge3", "json", &["{\"o\":{}}", "{\"o\":{\"a\":1}}", "{\"o\":{\"b\":2}}"]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some("{\"o\":{\"a\":1,\"b\":2}}"));
+    assert_eq!(result.render_report["strategy"], "source-plan");
     // A current source the parser rejects stops a directional merge.
     let (result, _) = run(request("merge2", "json", &["{\"a\": 1}\n", "{\"a\": 1,}\n"]));
     assert!(!result.ok && result.output.is_none());

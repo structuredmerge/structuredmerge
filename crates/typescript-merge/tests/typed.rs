@@ -212,7 +212,7 @@ fn the_walk_merges_parsed_typescript_sources() {
             Some(&base),
             &ours,
             &theirs,
-            MergeMode::ThreeWay,
+            MergeMode::three_way(),
             &|text| Some(parser.parse(text, SourceRole::Output)),
         )
         .unwrap();

@@ -164,3 +164,14 @@ fn a_toml_template_pair_goes_above_the_tables_of_the_destination() {
         Ok("name = \"t\"\n# mine\n[a]\nx = 1\n")
     );
 }
+
+#[test]
+fn a_toml_template_member_brings_the_comma_no_source_has() {
+    // Neither source has a comma to copy: the one the group declares is
+    // written after the member that gains a sibling.
+    assert_eq!(
+        merge_text_two_way(&tree, "t = {add = 2}\n", "t = {keep = 1}\n").as_deref(),
+        Ok("t = {add = 2,keep = 1}\n")
+    );
+    assert_eq!(merge_text_two_way(&tree, "l = [2]\n", "l = [1]\n").as_deref(), Ok("l = [1]\n"));
+}

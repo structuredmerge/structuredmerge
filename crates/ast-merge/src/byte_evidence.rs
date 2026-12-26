@@ -14,6 +14,10 @@ pub struct SourceByteSegment {
     pub output_range: ByteRange,
     pub sha256: String,
     pub owner_id: Option<String>,
+    /// The bytes of a segment that copies none: a separator the merge
+    /// wrote. Its source range is empty, and is where the separator goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,8 +49,20 @@ pub fn verify_source_byte_segments(
             output.get(out.start_byte..out.end_byte).ok_or(ByteEvidenceError::InvalidRange)?;
         let source = sources.get(&segment.revision).ok_or(ByteEvidenceError::MissingSource)?;
         let range = &segment.source_range;
-        let source_bytes =
-            source.get(range.start_byte..range.end_byte).ok_or(ByteEvidenceError::InvalidRange)?;
+        let source_bytes = match &segment.written {
+            Some(written) => {
+                if range.start_byte != range.end_byte
+                    || range.end_byte > source.len()
+                    || written.is_empty()
+                {
+                    return Err(ByteEvidenceError::InvalidRange);
+                }
+                written.as_bytes()
+            }
+            None => source
+                .get(range.start_byte..range.end_byte)
+                .ok_or(ByteEvidenceError::InvalidRange)?,
+        };
         if source_bytes != output_bytes {
             return Err(ByteEvidenceError::ByteMismatch);
         }
@@ -59,6 +75,11 @@ pub fn verify_source_byte_segments(
         return Err(ByteEvidenceError::InvalidPartition);
     }
     Ok(())
+}
+
+/// The digest a segment records for its bytes.
+pub fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 pub(crate) fn append_source_segment(
@@ -82,6 +103,29 @@ pub(crate) fn append_source_segment(
         output_range: ByteRange { start_byte, end_byte: output.len() },
         sha256: format!("{:x}", Sha256::digest(bytes.as_bytes())),
         owner_id,
+        written: None,
+    });
+}
+
+/// Append a segment that copies no input: `written`, placed at `at` of
+/// `revision`.
+pub(crate) fn append_written_segment(
+    output: &mut String,
+    segments: &mut Vec<SourceByteSegment>,
+    written: &str,
+    revision: SourceRevision,
+    at: usize,
+) {
+    let start_byte = output.len();
+    output.push_str(written);
+    segments.push(SourceByteSegment {
+        id: format!("source-fragment-{}", segments.len()),
+        revision,
+        source_range: ByteRange { start_byte: at, end_byte: at },
+        output_range: ByteRange { start_byte, end_byte: output.len() },
+        sha256: format!("{:x}", Sha256::digest(written.as_bytes())),
+        owner_id: None,
+        written: Some(written.to_owned()),
     });
 }
 

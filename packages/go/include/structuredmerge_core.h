@@ -11520,6 +11520,15 @@ int32_t smc_three_way_merge_policy_has_conflict_marker_size(SmcHandle handle);
 char *smc_three_way_merge_policy_labels(SmcHandle handle);
 
 /**
+ * Get the `concurrent_additions` field from a `ThreeWayMergePolicy`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_three_way_merge_policy_concurrent_additions(SmcHandle handle);
+
+/**
  * Get the `extra` field from a `ThreeWayMergePolicy`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.
@@ -11527,6 +11536,13 @@ char *smc_three_way_merge_policy_labels(SmcHandle handle);
  * Pointer must be a valid handle returned by this library.
  */
 char *smc_three_way_merge_policy_extra(SmcHandle handle);
+
+/**
+ * Whether `concurrent_additions` names a policy.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
+ */
+int32_t smc_three_way_merge_policy_concurrent_additions_known(SmcHandle this_);
 
 /**
  * Create a `WorkflowBatchRequest` from a JSON string. Returns null on failure.

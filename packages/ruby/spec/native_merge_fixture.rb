@@ -440,7 +440,7 @@ module NativeMergeFixture
     run_yaml_common("analyze", [source])
   end
 
-  def run_json_common(operation, dialect, sources, git_options = nil, family = "json")
+  def run_json_common(operation, dialect, sources, git_options = nil, family = "json", additions = nil)
     provider_id = "ruby.fixture.#{family}"
     StructuredmergeCore.register_language_pack_parser(
       provider_id,
@@ -458,6 +458,14 @@ module NativeMergeFixture
             render_policy: "source-preserving",
             conflict_marker_size: git_options[0],
             labels: {"ours" => git_options[1]},
+            extra: {}
+          )
+        )
+      elsif additions
+        StructuredmergeCore::OperationPolicyMerge3.new(
+          value: StructuredmergeCore::ThreeWayMergePolicy.new(
+            render_policy: "source-preserving",
+            concurrent_additions: additions,
             extra: {}
           )
         )
@@ -616,6 +624,10 @@ module NativeMergeFixture
 
   def run_markdown_common_merge3(base, ours, theirs)
     run_json_common("merge3", "markdown", [base, ours, theirs], nil, "markdown")
+  end
+
+  def run_ruby_common_merge3_additions(base, ours, theirs, concurrent_additions)
+    run_json_common("merge3", "ruby", [base, ours, theirs], nil, "ruby", concurrent_additions)
   end
 
   def run_ruby_common_merge2(incoming, current)

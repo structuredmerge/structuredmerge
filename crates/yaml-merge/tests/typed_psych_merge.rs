@@ -485,7 +485,7 @@ fn walk(sources: [&str; 3]) -> ast_merge::recursive_merge::FlooredMerge {
         Some(&parsed[0]),
         &parsed[1],
         &parsed[2],
-        ast_merge::recursive_merge::MergeMode::ThreeWay,
+        ast_merge::recursive_merge::MergeMode::three_way(),
         &reparse,
     )
     .unwrap()

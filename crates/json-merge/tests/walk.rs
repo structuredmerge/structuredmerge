@@ -187,7 +187,7 @@ fn a_json_conflict_review_shows_whole_lines_and_merges_the_rest() {
     };
     let (base, ours, theirs) =
         (tree(sources.base).unwrap(), tree(sources.ours).unwrap(), tree(sources.theirs).unwrap());
-    let outcome = merge_trees(sources, Some(&base), &ours, &theirs, MergeMode::ThreeWay);
+    let outcome = merge_trees(sources, Some(&base), &ours, &theirs, MergeMode::three_way());
     let (review, _) = outcome.render_review(&sources);
     assert_eq!(
         review,
@@ -233,6 +233,14 @@ fn the_walk_merges_json_written_on_one_line() {
             ],
             "{\n  \"o\": {\"a\": 1,\"b\": 2},\n  \"k\": [1, 2]\n}\n",
         ),
+        // No revision has a comma to copy: the one the group declares is
+        // written.
+        (
+            ["{\"o\": {}}\n", "{\"o\": {\"a\": 1}}\n", "{\"o\": {\"b\": 2}}\n"],
+            "{\"o\": {\"a\": 1,\"b\": 2}}\n",
+        ),
+        (["[\n  1\n]\n", "[\n  1\n]\n", "[\n  1,\n  2\n]\n"], "[\n  1,\n  2\n]\n"),
+        (["{\n  \"a\": 1\n}\n", "{\n  \"a\": 1\n}\n", "{\n  \"a\": 1\n}\n"], "{\n  \"a\": 1\n}\n"),
     ] {
         let merged = merge_text(&tree, texts[0], texts[1], texts[2]);
         assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{:?}", merged.conflicts);
@@ -249,7 +257,7 @@ fn a_conflict_in_json_on_one_line_is_the_line() {
     };
     let (base, ours, theirs) =
         (tree(sources.base).unwrap(), tree(sources.ours).unwrap(), tree(sources.theirs).unwrap());
-    let outcome = merge_trees(sources, Some(&base), &ours, &theirs, MergeMode::ThreeWay);
+    let outcome = merge_trees(sources, Some(&base), &ours, &theirs, MergeMode::three_way());
     assert_eq!(outcome.conflicts.len(), 1);
     assert_eq!(outcome.conflicts[0].path, "/key:o");
     let (review, _) = outcome.render_review(&sources);

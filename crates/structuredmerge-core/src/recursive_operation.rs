@@ -199,7 +199,7 @@ pub(crate) fn execute(
                 record.blocking = false;
             }
         }
-        let merged = merge_with_floor(sources, None, MergeMode::ThreeWay, &|_| true);
+        let merged = merge_with_floor(sources, None, MergeMode::three_way(), &|_| true);
         result.verification.classification_reached = Some(true);
         result.verification.extra.insert("merge_decisions".into(), decisions(&merged.outcome));
         result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
@@ -257,7 +257,7 @@ pub(crate) fn execute(
         let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
         walk(None, &parsed[1], &parsed[0], mode, &reparse)
     } else {
-        walk(Some(&parsed[0]), &parsed[1], &parsed[2], MergeMode::ThreeWay, &reparse)
+        walk(Some(&parsed[0]), &parsed[1], &parsed[2], input.operation.three_way_mode(), &reparse)
     };
     if let Some(error) = failure.borrow_mut().take() {
         service_failure(&mut result, error);
@@ -319,16 +319,21 @@ pub(crate) fn execute(
                 if piece.revision == SourceRevision::Theirs { incoming } else { current };
             let source_range =
                 ByteRange { start_byte: piece.range.start, end_byte: piece.range.end };
-            let output_range = ByteRange { start_byte: at, end_byte: at + piece.range.len() };
+            let output_range = ByteRange { start_byte: at, end_byte: at + piece.len() };
             at = output_range.end_byte;
+            let digest = match piece.written {
+                Some(written) => ast_merge::byte_evidence::digest(written.as_bytes()),
+                None => document.range_digest(source_range.clone()).map_err(|error| CoreError {
+                    code: "operation.invalid_evidence".into(),
+                    message: error.to_string(),
+                })?,
+            };
             segments.push(DirectionalByteSegment {
                 id: format!("directional-fragment-{index}"),
                 source_id: document.descriptor().source_id.clone(),
                 source_role: document.descriptor().role,
-                sha256: document.range_digest(source_range.clone()).map_err(|error| CoreError {
-                    code: "operation.invalid_evidence".into(),
-                    message: error.to_string(),
-                })?,
+                sha256: digest,
+                written: piece.written.map(str::to_owned),
                 source_range,
                 output_range,
             });
@@ -369,6 +374,7 @@ pub(crate) fn execute(
         result.verification.retained_source_regions = Some(
             segments
                 .iter()
+                .filter(|segment| segment.written.is_none())
                 .map(|segment| ResultSourceRegion {
                     source_id: segment.source_id.clone(),
                     source_role: segment.source_role,
@@ -449,6 +455,7 @@ fn clean(
     result.verification.retained_source_regions = Some(
         segments
             .iter()
+            .filter(|segment| segment.written.is_none())
             .map(|segment| {
                 let role = role_of(segment.revision);
                 ResultSourceRegion {

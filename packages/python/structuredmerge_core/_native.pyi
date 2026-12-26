@@ -2395,6 +2395,7 @@ class ThreeWayMergePolicy:
     fallback_policy: str | None
     conflict_marker_size: int | None
     labels: dict[str, str] | None
+    concurrent_additions: str | None
     extra: dict[str, str]
     def __init__(
         self,
@@ -2403,6 +2404,7 @@ class ThreeWayMergePolicy:
         fallback_policy: str | None = None,
         conflict_marker_size: int | None = None,
         labels: dict[str, str] | None = None,
+        concurrent_additions: str | None = None,
     ) -> None: ...
     @staticmethod
     def from_json(json_str: str) -> ThreeWayMergePolicy: ...

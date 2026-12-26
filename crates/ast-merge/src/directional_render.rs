@@ -35,6 +35,10 @@ pub struct DirectionalByteSegment {
     pub source_range: ByteRange,
     pub output_range: ByteRange,
     pub sha256: String,
+    /// The bytes of a segment that copies none: a separator the merge
+    /// wrote. Its source range is empty, and is where the separator goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -67,7 +71,9 @@ pub fn verify_directional_segments(
             || !ids.insert(&segment.id)
             || segment.output_range.start_byte != cursor
             || segment.output_range.end_byte <= cursor
-            || segment.source_range.start_byte >= segment.source_range.end_byte
+            || (segment.source_range.start_byte >= segment.source_range.end_byte)
+                != segment.written.is_some()
+            || segment.source_range.start_byte > segment.source_range.end_byte
         {
             return Err("invalid directional output partition".into());
         }
@@ -83,6 +89,7 @@ pub fn verify_directional_segments(
             .bytes()
             .get(segment.source_range.start_byte..segment.source_range.end_byte)
             .ok_or("invalid directional source range")?;
+        let original = segment.written.as_ref().map_or(original, |written| written.as_bytes());
         let rendered = output
             .get(segment.output_range.start_byte..segment.output_range.end_byte)
             .ok_or("invalid directional output range")?;
@@ -122,6 +129,7 @@ fn append(
         id: format!("directional-fragment-{}", segments.len()),
         source_id: source.descriptor().source_id.clone(),
         source_role: source.descriptor().role,
+        written: None,
         source_range: range,
         output_range: ByteRange { start_byte, end_byte: output.len() },
         sha256: format!("{:x}", Sha256::digest(bytes)),

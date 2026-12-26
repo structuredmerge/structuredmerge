@@ -98,7 +98,7 @@ fn go_profile_conforms_to_the_recursive_merge_cases() {
                 Some(&parser.parse(text("base_source"), SourceRole::Base)),
                 &parser.parse(text("ours_source"), SourceRole::Ours),
                 &parser.parse(text("theirs_source"), SourceRole::Theirs),
-                MergeMode::ThreeWay,
+                MergeMode::three_way(),
                 &reparses,
             )
         }

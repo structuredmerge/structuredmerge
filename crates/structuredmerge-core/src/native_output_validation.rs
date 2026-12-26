@@ -175,10 +175,14 @@ fn validate_partition(
                 &segments,
             )
             .map_err(|_| Invalid)?;
+            let written = segments.iter().filter_map(|segment| segment.written.as_deref());
+            validate_written(result, written)?;
+            let segments: Vec<_> =
+                segments.iter().filter(|segment| segment.written.is_none()).collect();
             if regions.len() != segments.len() {
                 return Err(Invalid);
             }
-            for (region, segment) in regions.iter().zip(&segments) {
+            for (region, segment) in regions.iter().zip(segments) {
                 validate_region(
                     region,
                     &segment.source_id,
@@ -249,10 +253,13 @@ fn validate_partition(
         .into();
         byte_evidence::verify_source_byte_segments(output, &sources, &segments)
             .map_err(|_| Invalid)?;
+        validate_written(result, segments.iter().filter_map(|segment| segment.written.as_deref()))?;
+        let segments: Vec<_> =
+            segments.iter().filter(|segment| segment.written.is_none()).collect();
         if regions.len() != segments.len() {
             return Err(Invalid);
         }
-        for (region, segment) in regions.iter().zip(&segments) {
+        for (region, segment) in regions.iter().zip(segments) {
             let role = match segment.revision {
                 SourceRevision::Base => SourceRole::Base,
                 SourceRevision::Ours => SourceRole::Ours,
@@ -275,6 +282,31 @@ fn validate_partition(
         return Err(Invalid);
     }
     validate_property(result, "exact-source-partition")
+}
+
+/// A segment that copies no input holds only a separator the result's
+/// profile declares, and only in a merge that stands on a parse.
+fn validate_written<'a>(
+    result: &OperationResult,
+    mut written: impl Iterator<Item = &'a str>,
+) -> Result<(), ResultContractError> {
+    let declared: Vec<&str> = match result.profile.profile_id.as_deref() {
+        _ if result.render_report.get("strategy").and_then(|value| value.as_str())
+            == Some("text-source-plan") =>
+        {
+            Vec::new()
+        }
+        Some(profiles::JSON_NESTED | profiles::GIT_JSON) => {
+            json_merge::profile::JSON_PROFILE.separators().collect()
+        }
+        Some(profiles::TOML_DOCUMENT) => toml_merge::profile::TOML_PROFILE.separators().collect(),
+        _ => Vec::new(),
+    };
+    if written.all(|text| declared.contains(&text)) {
+        Ok(())
+    } else {
+        Err(ResultContractError::InvalidSourceEvidence)
+    }
 }
 
 fn validate_region(

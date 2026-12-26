@@ -73,6 +73,8 @@ pub struct Tail {
     /// the member has none.
     pub separator: Range<usize>,
     pub end: usize,
+    /// What the group writes its separator as.
+    pub text: &'static str,
 }
 
 /// The blank lines between a keyed child and what is above it: they run from
@@ -141,10 +143,31 @@ impl MergeNode {
 }
 
 /// A run of output bytes and the input bytes it copies.
+///
+/// One kind of piece copies nothing: a separator its group declares, written
+/// after a member that gained a sibling where no revision has a separator to
+/// copy. Its range is empty, and is where the separator goes in `revision`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MergePiece {
     pub revision: SourceRevision,
     pub range: Range<usize>,
+    pub written: Option<&'static str>,
+}
+
+impl MergePiece {
+    /// The piece's bytes in the output.
+    pub fn text<'a>(&self, sources: &MergeSources<'a>) -> &'a str {
+        self.written.unwrap_or_else(|| &sources.of(self.revision)[self.range.clone()])
+    }
+
+    /// How many bytes of output the piece is.
+    pub fn len(&self) -> usize {
+        self.written.map_or(self.range.len(), str::len)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -228,9 +251,42 @@ pub struct MergeDecision {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MergeMode {
     /// `Base`, `Ours` and `Theirs` are all read.
-    ThreeWay,
+    ThreeWay {
+        /// What becomes of the different children two sides add at one
+        /// place of an ordered group.
+        additions: Additions,
+    },
     /// No base. `Ours` is the destination and `Theirs` the template.
     TwoWay { prefer_template: bool, add_template_only: bool },
+}
+
+impl MergeMode {
+    /// A three-way merge in which different additions at one place of an
+    /// ordered group conflict.
+    pub const fn three_way() -> Self {
+        Self::ThreeWay { additions: Additions::Conflict }
+    }
+
+    pub const fn is_three_way(self) -> bool {
+        matches!(self, Self::ThreeWay { .. })
+    }
+
+    fn keeps_both(self) -> bool {
+        matches!(self, Self::ThreeWay { additions: Additions::KeepBoth })
+    }
+}
+
+/// What becomes of the different children two sides add at one place of an
+/// ordered group. Their order cannot be proven, so it is the caller's to
+/// choose: what suits a list of dependencies does not suit a program.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Additions {
+    /// They are a conflict.
+    #[default]
+    Conflict,
+    /// Both are kept, ours first. The lines of a text and the tokens of a
+    /// line still conflict.
+    KeepBoth,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -247,7 +303,7 @@ impl RecursiveMergeOutcome {
 
     /// The merged text. With conflicts, each one holds ours' side.
     pub fn render(&self, sources: &MergeSources<'_>) -> String {
-        self.pieces.iter().map(|piece| &sources.of(piece.revision)[piece.range.clone()]).collect()
+        self.pieces.iter().map(|piece| piece.text(sources)).collect()
     }
 
     /// The merged text as the input bytes it copies, in output order.
@@ -257,6 +313,16 @@ impl RecursiveMergeOutcome {
     ) -> Vec<crate::byte_evidence::SourceByteSegment> {
         let (mut output, mut segments) = (String::new(), Vec::new());
         for piece in &self.pieces {
+            if let Some(written) = piece.written {
+                crate::byte_evidence::append_written_segment(
+                    &mut output,
+                    &mut segments,
+                    written,
+                    piece.revision,
+                    piece.range.start,
+                );
+                continue;
+            }
             crate::byte_evidence::append_source_segment(
                 &mut output,
                 &mut segments,
@@ -397,10 +463,10 @@ pub fn merge_trees(
     // Without a base the destination's bytes are each kept once, so a
     // separator is copied from the template when it has one.
     let mut sides = [(SourceRevision::Ours, ours), (SourceRevision::Theirs, theirs)];
-    if mode != MergeMode::ThreeWay {
+    if !mode.is_three_way() {
         sides.reverse();
     }
-    let base = if mode == MergeMode::ThreeWay { base } else { None };
+    let base = if mode.is_three_way() { base } else { None };
     walk.spare = sides
         .into_iter()
         .chain(base.map(|base| (SourceRevision::Base, base)))
@@ -471,6 +537,7 @@ struct Trail {
     start: usize,
     separator: Range<usize>,
     end: usize,
+    text: &'static str,
 }
 
 /// Where a separator goes after the member a group emitted last, once
@@ -481,6 +548,9 @@ struct Slot {
     offset: usize,
     /// The member's own separator.
     own: Option<(SourceRevision, Range<usize>)>,
+    /// Where the member's separator would go, and what the group writes
+    /// one as.
+    write: (SourceRevision, usize, &'static str),
     /// The conflict whose stand-in the slot is inside.
     conflict: Option<usize>,
 }
@@ -576,13 +646,14 @@ impl<'a> Walk<'a> {
         self.length += range.len();
         if self.outcome.pieces.len() != self.seal
             && let Some(last) = self.outcome.pieces.last_mut()
+            && last.written.is_none()
             && last.revision == revision
             && last.range.end == range.start
         {
             last.range.end = range.end;
             return;
         }
-        self.outcome.pieces.push(MergePiece { revision, range });
+        self.outcome.pieces.push(MergePiece { revision, range, written: None });
     }
 
     /// A child that began a line in its own revision begins one in the
@@ -613,8 +684,9 @@ impl<'a> Walk<'a> {
             if wanted == 0 {
                 break;
             }
-            let taken = wanted.min(piece.range.len());
-            parts.push(&self.sources.of(piece.revision)[piece.range.end - taken..piece.range.end]);
+            let text = piece.text(&self.sources);
+            let taken = wanted.min(text.len());
+            parts.push(&text[text.len() - taken..]);
             wanted -= taken;
         }
         parts.into_iter().rev().collect()
@@ -629,6 +701,7 @@ impl<'a> Walk<'a> {
             start: item.node.range.end,
             separator: tail.separator.clone(),
             end: tail.end,
+            text: tail.text,
         })
     }
 
@@ -662,17 +735,23 @@ impl<'a> Walk<'a> {
 
     /// Give the member the group emitted last a separator: another member
     /// follows it, or it ends a group that ends with one. The separator is
-    /// the member's own, or a copy of another.
+    /// the member's own, or a copy of another. When no revision has one to
+    /// copy, it is written: a member that gains a sibling gains a
+    /// separator, as it would in the tree.
     fn separate(&mut self) {
         let Some(group) = self.siblings.last_mut() else { return };
         let Some(slot) = group.slot.take() else { return };
-        let Some((revision, range)) =
-            slot.own.clone().or_else(|| group.spare.clone()).or_else(|| self.spare.clone())
-        else {
-            return;
-        };
-        let length = range.len();
-        self.outcome.pieces.insert(slot.piece, MergePiece { revision, range });
+        let piece =
+            match slot.own.clone().or_else(|| group.spare.clone()).or_else(|| self.spare.clone()) {
+                Some((revision, range)) => MergePiece { revision, range, written: None },
+                None if slot.write.2.is_empty() => return,
+                None => {
+                    let (revision, at, text) = slot.write;
+                    MergePiece { revision, range: at..at, written: Some(text) }
+                }
+            };
+        let length = piece.len();
+        self.outcome.pieces.insert(slot.piece, piece);
         self.length += length;
         if self.seal != usize::MAX && self.seal >= slot.piece {
             self.seal += 1;
@@ -716,6 +795,7 @@ impl<'a> Walk<'a> {
             piece: self.outcome.pieces.len(),
             offset: self.length,
             own: (!trail.separator.is_empty()).then(|| (trail.revision, trail.separator.clone())),
+            write: (trail.revision, trail.separator.start, trail.text),
             conflict: None,
         };
         self.seal = slot.piece;
@@ -833,7 +913,7 @@ impl<'a> Walk<'a> {
             }
             MergeShape::Group { level, order, children, .. } => {
                 let mut children = children.clone();
-                if self.mode != MergeMode::ThreeWay {
+                if !self.mode.is_three_way() {
                     // Without a base a gap has no history to merge: it stays
                     // with the child below it.
                     for child in &mut children {
@@ -877,7 +957,7 @@ impl<'a> Walk<'a> {
         // Blank lines that end a group of keyed children are a gap with no
         // child below it, not a child.
         let mut end = node.range.end..node.range.end;
-        if self.mode == MergeMode::ThreeWay
+        if self.mode.is_three_way()
             && matches!(node.shape, MergeShape::Group { .. })
             && items.len() > 1
             && items.last().is_some_and(|last| last.id.is_none() && last.text.trim().is_empty())
@@ -898,7 +978,7 @@ impl<'a> Walk<'a> {
         theirs: Option<&MergeNode>,
     ) {
         use SourceRevision::{Base, Ours, Theirs};
-        let two_way = self.mode != MergeMode::ThreeWay;
+        let two_way = !self.mode.is_three_way();
         match (base, ours, theirs) {
             (_, None, None) => {}
             (_, Some(ours), Some(theirs)) if self.text(Ours, ours) == self.text(Theirs, theirs) => {
@@ -1262,7 +1342,7 @@ impl<'a> Walk<'a> {
             Some(found.start..if spaced { tail.end } else { found.end })
         };
         let mut copied = sides;
-        if self.mode != MergeMode::ThreeWay {
+        if !self.mode.is_three_way() {
             // The destination's bytes are each kept once: the template's
             // separator is the one to copy.
             copied.swap(0, 1);
@@ -1326,7 +1406,7 @@ impl<'a> Walk<'a> {
         ours: &[Item<'a>],
         theirs: &[Item<'a>],
     ) {
-        if self.mode != MergeMode::ThreeWay {
+        if !self.mode.is_three_way() {
             return self.two_way(path, level, ours, theirs);
         }
         if base.is_empty() {
@@ -1631,6 +1711,13 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Whether the caller keeps both sides' different additions at one
+    /// place of a group at `level`. A text's lines and a line's tokens are
+    /// not a group a profile declares: they conflict.
+    fn keeps_both(&self, level: &str) -> bool {
+        self.mode.keeps_both() && level != "lines" && level != "tokens"
+    }
+
     /// A run of keyed children only: each identity is resolved on its own.
     fn keyed_run(
         &mut self,
@@ -1650,6 +1737,7 @@ impl<'a> Walk<'a> {
         // Both sides add different children to an ordered run: their order is
         // undecided, so the additions are the conflict.
         let undecided = order == ChildOrder::Ordered
+            && !self.keeps_both(level)
             && ours.iter().any(|item| added(item, theirs))
             && theirs.iter().any(|item| added(item, ours));
         for item in ours {
@@ -1915,7 +2003,11 @@ impl<'a> Walk<'a> {
                 .find_map(|index| Some((index, in_theirs[index].filter(|at| *at >= theirs_at)?)));
             let (ours_to, theirs_to) = stable.unwrap_or((ours.len(), theirs.len()));
             let (ours_run, theirs_run) = (&ours[ours_at..ours_to], &theirs[theirs_at..theirs_to]);
-            if ours_run.is_empty() || theirs_run.is_empty() || order == ChildOrder::Unordered {
+            if ours_run.is_empty()
+                || theirs_run.is_empty()
+                || order == ChildOrder::Unordered
+                || self.keeps_both(level)
+            {
                 // Both sides' children are kept, ours first within a rank.
                 // An unranked child stays with the ranked one before it.
                 let ranks = |run: &[Item<'a>]| {

@@ -87,8 +87,20 @@ pub struct ThreeWayMergePolicy {
     pub conflict_marker_size: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub labels: Option<BTreeMap<String, String>>,
+    /// What becomes of the different children two sides add at one place
+    /// of an ordered group: `conflict` (the default) or `keep_both`, ours
+    /// first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concurrent_additions: Option<String>,
     #[serde(flatten)]
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl ThreeWayMergePolicy {
+    /// Whether `concurrent_additions` names a policy.
+    pub fn concurrent_additions_known(&self) -> bool {
+        matches!(self.concurrent_additions.as_deref(), None | Some("conflict" | "keep_both"))
+    }
 }
 
 /// The operation discriminator determines the policy type, not argument order.
@@ -108,6 +120,16 @@ impl OperationPolicy {
             Self::Diff2(_) => OperationKind::Diff2,
             Self::Merge2(_) => OperationKind::Merge2,
             Self::Merge3(_) => OperationKind::Merge3,
+        }
+    }
+
+    /// The mode a three-way walk runs in under this policy.
+    pub(crate) fn three_way_mode(&self) -> ast_merge::recursive_merge::MergeMode {
+        use ast_merge::recursive_merge::{Additions, MergeMode};
+        let keep_both = matches!(self, Self::Merge3(policy)
+            if policy.concurrent_additions.as_deref() == Some("keep_both"));
+        MergeMode::ThreeWay {
+            additions: if keep_both { Additions::KeepBoth } else { Additions::Conflict },
         }
     }
 
