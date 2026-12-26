@@ -12,8 +12,8 @@ use std::ops::Range;
 use tree_haver::{NodeRole, NormalizedTreeNode};
 
 use crate::recursive_merge::{
-    ChildOrder, FlooredMerge, MergeMode, MergeNode, MergeShape, MergeSources, identities_kept,
-    merge_with_floor,
+    ChildOrder, FlooredMerge, LeadGap, MergeMode, MergeNode, MergeShape, MergeSources,
+    identities_kept, merge_with_floor,
 };
 use tree_haver::service::ParsedResult;
 
@@ -196,7 +196,7 @@ impl<'a> Builder<'a> {
             .and_then(|rule| rule.children)
             .and_then(|group| self.group(&view, &range, &group))
             .unwrap_or(MergeShape::Text);
-        MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), shape }
+        MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), lead: None, shape }
     }
 
     /// Partition `range` into the members of the group and the text between
@@ -221,7 +221,9 @@ impl<'a> Builder<'a> {
             }
         }
         let bytes = self.source.as_bytes();
-        let mut children = Vec::new();
+        // Each member with the lines it owns: its own, and the blank and
+        // comment lines directly above it.
+        let mut members: Vec<(&'a NormalizedTreeNode, Range<usize>, usize)> = Vec::new();
         let mut cursor = range.start;
         for member in holder.children() {
             if !member.node.named || member.node.role == NodeRole::Comment {
@@ -242,7 +244,6 @@ impl<'a> Builder<'a> {
             {
                 return None;
             }
-            // Blank and comment lines directly above the member belong to it.
             let mut start = line_start;
             while start > cursor {
                 let previous = bytes[..start - 1]
@@ -254,11 +255,43 @@ impl<'a> Builder<'a> {
                 }
                 start = previous;
             }
-            if start > cursor {
-                children.push(MergeNode::text(cursor..start));
-            }
-            children.push(self.node(member.node, start..line_end));
+            members.push((member.node, start..line_end, line_start));
             cursor = line_end;
+        }
+        let mut children: Vec<MergeNode> = Vec::new();
+        let mut after = range.start;
+        for (node, owned, line_start) in members {
+            if owned.start > after {
+                children.push(MergeNode::text(after..owned.start));
+            }
+            // The blank lines at the top of what the member owns are a gap
+            // of their own when the member is keyed.
+            let mut gap_end = owned.start;
+            while gap_end < line_start {
+                let next = bytes[gap_end..line_start]
+                    .iter()
+                    .position(|byte| *byte == b'\n')
+                    .map_or(line_start, |at| gap_end + at + 1);
+                if !self.source[gap_end..next].trim().is_empty() {
+                    break;
+                }
+                gap_end = next;
+            }
+            let mut child = self.node(node, gap_end..owned.end);
+            if gap_end > owned.start {
+                if child.key.is_some() {
+                    child.lead = Some(LeadGap {
+                        start: owned.start,
+                        held_by_previous: gap_end < line_start
+                            && owned.start == after
+                            && children.last().is_some_and(|above| above.key.is_some()),
+                    });
+                } else {
+                    child = self.node(node, owned.clone());
+                }
+            }
+            after = owned.end;
+            children.push(child);
         }
         if cursor < range.end {
             children.push(MergeNode::text(cursor..range.end));

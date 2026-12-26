@@ -49,12 +49,30 @@ pub struct MergeNode {
     /// orders kinds: a lower rank comes before a higher one. `None` may sit
     /// anywhere.
     pub rank: Option<u8>,
+    /// The blank lines directly above the node, which `range` leaves out.
+    pub lead: Option<LeadGap>,
     pub shape: MergeShape,
+}
+
+/// The blank lines between a keyed child and what is above it: they run from
+/// `start` to the child's range. The gap is a unit of its own, placed above
+/// the child and merged apart from it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LeadGap {
+    pub start: usize,
+    /// The child begins with a comment and a keyed sibling ends right above
+    /// the gap: the gap stays below that sibling when the child is removed.
+    pub held_by_previous: bool,
 }
 
 impl MergeNode {
     pub fn text(range: Range<usize>) -> Self {
-        Self { range, key: None, rank: None, shape: MergeShape::Text }
+        Self { range, key: None, rank: None, lead: None, shape: MergeShape::Text }
+    }
+
+    /// The node's range with the gap above it.
+    fn span(&self) -> Range<usize> {
+        self.lead.as_ref().map_or(self.range.start, |lead| lead.start)..self.range.end
     }
 }
 
@@ -126,7 +144,7 @@ fn regions<'i>(items: impl IntoIterator<Item = &'i MergeNode>) -> Vec<Range<usiz
     let mut joined = Vec::<Range<usize>>::new();
     for node in items {
         match joined.last_mut() {
-            Some(last) if last.end == node.range.start => last.end = node.range.end,
+            Some(last) if last.end == node.span().start => last.end = node.range.end,
             _ if node.range.is_empty() => {}
             _ => joined.push(node.range.clone()),
         }
@@ -256,6 +274,7 @@ pub fn merge_trees(
         outcome: RecursiveMergeOutcome::default(),
         length: 0,
         added_twice: HashMap::new(),
+        siblings: Vec::new(),
     };
     let base = if mode == MergeMode::ThreeWay { base } else { None };
     walk.node("", "root", base, Some(ours), Some(theirs));
@@ -305,6 +324,78 @@ struct Walk<'a> {
     /// Theirs' copy of a keyed child both sides added, by group path and
     /// identity, until ours' copy is reached.
     added_twice: HashMap<(String, String), Item<'a>>,
+    /// The groups being merged, innermost last.
+    siblings: Vec<Siblings>,
+}
+
+/// A child of a group as its gap rules see it.
+struct Member {
+    id: Option<String>,
+    gap: Option<Range<usize>>,
+    held: bool,
+}
+
+/// One group's children in every revision, and the keyed child emitted last.
+#[derive(Default)]
+struct Siblings {
+    base: Vec<Member>,
+    ours: Vec<Member>,
+    theirs: Vec<Member>,
+    previous: Option<String>,
+}
+
+impl Siblings {
+    fn members(items: &[Item<'_>]) -> Vec<Member> {
+        items
+            .iter()
+            .map(|item| Member {
+                id: item.id.clone(),
+                gap: item.node.lead.as_ref().map(|lead| lead.start..item.node.range.start),
+                held: item.node.lead.as_ref().is_some_and(|lead| lead.held_by_previous),
+            })
+            .collect()
+    }
+
+    fn of(&self, revision: SourceRevision) -> &[Member] {
+        match revision {
+            SourceRevision::Base => &self.base,
+            SourceRevision::Ours => &self.ours,
+            SourceRevision::Theirs => &self.theirs,
+        }
+    }
+
+    fn at(&self, revision: SourceRevision, id: &str) -> Option<usize> {
+        self.of(revision).iter().position(|member| member.id.as_deref() == Some(id))
+    }
+
+    /// A base child a side removed.
+    fn gone(&self, id: &str) -> bool {
+        use SourceRevision::{Base, Ours, Theirs};
+        self.at(Base, id).is_some()
+            && (self.at(Ours, id).is_none() || self.at(Theirs, id).is_none())
+    }
+
+    /// The gap the child keeps below it in `revision`: the one it held
+    /// above a sibling that was removed.
+    fn kept_below(&self, revision: SourceRevision, id: &str) -> Option<Range<usize>> {
+        let at = self.at(revision, id)?;
+        let below = self.of(revision).get(at + 1);
+        Some(
+            below
+                .filter(|below| {
+                    below.held && below.id.as_deref().is_some_and(|below| self.gone(below))
+                })
+                .and_then(|below| below.gap.clone())
+                .unwrap_or(0..0),
+        )
+    }
+
+    /// The gap above the child in `revision`. `None` when the revision has
+    /// no such child.
+    fn own(&self, revision: SourceRevision, id: &str) -> Option<Range<usize>> {
+        let at = self.at(revision, id)?;
+        Some(self.of(revision)[at].gap.clone().unwrap_or(0..0))
+    }
 }
 
 impl<'a> Walk<'a> {
@@ -407,6 +498,7 @@ impl<'a> Walk<'a> {
                         range: at..at + line.len(),
                         key: None,
                         rank: None,
+                        lead: None,
                         shape: MergeShape::Line,
                     });
                     at += line.len();
@@ -435,13 +527,29 @@ impl<'a> Walk<'a> {
                         range: node.range.start + range.start..node.range.start + range.end,
                         key: None,
                         rank: None,
+                        lead: None,
                         shape: MergeShape::Atom,
                     })
                     .collect();
                 ("tokens".to_string(), ChildOrder::Ordered, nodes)
             }
             MergeShape::Group { level, order, children } => {
-                (level.clone(), *order, children.clone())
+                let mut children = children.clone();
+                if self.mode != MergeMode::ThreeWay {
+                    // Without a base a gap has no history to merge: it stays
+                    // with the child below it.
+                    for child in &mut children {
+                        let gap = child.span().start..child.range.start;
+                        if let MergeShape::Group { children: inner, .. } = &mut child.shape
+                            && !gap.is_empty()
+                        {
+                            inner.insert(0, MergeNode::text(gap.clone()));
+                        }
+                        child.range.start = gap.start;
+                        child.lead = None;
+                    }
+                }
+                (level.clone(), *order, children)
             }
         };
         let mut totals = HashMap::<&str, usize>::new();
@@ -642,6 +750,93 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// One gap out of the three revisions' gaps for one controller: the
+    /// side that changed it decides, and ours when both did.
+    fn gap_of(
+        &self,
+        gap: impl Fn(SourceRevision) -> Option<Range<usize>>,
+    ) -> Option<(SourceRevision, Range<usize>)> {
+        use SourceRevision::{Base, Ours, Theirs};
+        let text = |revision, range: &Range<usize>| &self.sources.of(revision)[range.clone()];
+        let chosen = match (gap(Base), gap(Ours), gap(Theirs)) {
+            (Some(base), Some(ours), Some(theirs))
+                if text(Base, &base) == text(Ours, &ours)
+                    && text(Ours, &ours) != text(Theirs, &theirs) =>
+            {
+                (Theirs, theirs)
+            }
+            (_, Some(ours), _) => (Ours, ours),
+            (_, None, Some(theirs)) => (Theirs, theirs),
+            _ => return None,
+        };
+        (!chosen.1.is_empty()).then_some(chosen)
+    }
+
+    /// Emit the gap above `item`: the one the child emitted before it kept
+    /// from a removed sibling, or else its own, or else the gap that followed
+    /// the child before it where one side alone added that child.
+    fn boundary(&mut self, item: &Item<'a>) {
+        use SourceRevision::{Base, Ours, Theirs};
+        let (Some(group), Some(id)) = (self.siblings.last(), item.id.as_deref()) else {
+            return;
+        };
+        let kept = group
+            .previous
+            .as_deref()
+            .and_then(|above| self.gap_of(|revision| group.kept_below(revision, above)));
+        let gap = kept.or_else(|| self.gap_of(|revision| group.own(revision, id))).or_else(|| {
+            let above = group.previous.as_deref()?;
+            if group.at(Base, above).is_some() {
+                return None;
+            }
+            let revision = match (group.at(Ours, above), group.at(Theirs, above)) {
+                (Some(_), None) => Ours,
+                (None, Some(_)) => Theirs,
+                _ => return None,
+            };
+            let below = group.of(revision).get(group.at(revision, above)? + 1)?;
+            let gap = below.gap.clone()?;
+            (below.id.as_deref() != Some(id)).then_some((revision, gap))
+        });
+        if let Some((revision, range)) = gap {
+            self.emit(revision, range);
+        }
+    }
+
+    /// Emit a child of a group with the gap above it. The gap is not kept
+    /// when the child turns out to emit nothing.
+    fn member(&mut self, item: &Item<'a>, emit: impl FnOnce(&mut Self)) {
+        let mark = (
+            self.outcome.pieces.len(),
+            self.outcome.pieces.last().cloned(),
+            self.length,
+            self.outcome.conflicts.len(),
+        );
+        self.boundary(item);
+        let after_gap = self.length;
+        emit(self);
+        if self.length == after_gap && self.outcome.conflicts.len() == mark.3 {
+            self.outcome.pieces.truncate(mark.0);
+            if let (Some(held), Some(last)) = (self.outcome.pieces.last_mut(), mark.1) {
+                *held = last;
+            }
+            self.length = mark.2;
+        } else if let Some(group) = self.siblings.last_mut() {
+            group.previous = item.id.clone();
+        }
+    }
+
+    /// A run of children emitted as one: the gap above it, then nothing of
+    /// the run's is a gap to place.
+    fn run_boundary(&mut self, items: &[Item<'a>]) {
+        if let Some(first) = items.first() {
+            self.boundary(first);
+        }
+        if let Some(group) = self.siblings.last_mut() {
+            group.previous = items.last().and_then(|item| item.id.clone());
+        }
+    }
+
     fn child_path(path: &str, item: &Item<'_>) -> String {
         match &item.label {
             Some(label) => format!("{path}/{label}"),
@@ -666,17 +861,56 @@ impl<'a> Walk<'a> {
         };
         let theirs = theirs.or(twin.as_ref());
         let path = Self::child_path(path, named);
-        self.node(
-            &path,
-            level,
-            base.map(|item| &item.node),
-            ours.map(|item| &item.node),
-            theirs.map(|item| &item.node),
-        );
+        if base.is_some() && ours.is_some() != theirs.is_some() {
+            // One side removed the child. Its gap goes with it, and stays
+            // with it inside the conflict when the other side changed it.
+            let whole = |item: &Item<'a>| MergeNode {
+                range: item.node.span(),
+                lead: None,
+                ..item.node.clone()
+            };
+            let before = self.length;
+            let (base, ours, theirs) = (base.map(whole), ours.map(whole), theirs.map(whole));
+            self.node(&path, level, base.as_ref(), ours.as_ref(), theirs.as_ref());
+            if self.length > before
+                && let Some(group) = self.siblings.last_mut()
+            {
+                group.previous = named.id.clone();
+            }
+            return;
+        }
+        self.member(named, |walk| {
+            walk.node(
+                &path,
+                level,
+                base.map(|item| &item.node),
+                ours.map(|item| &item.node),
+                theirs.map(|item| &item.node),
+            );
+        });
     }
 
     /// Merge one child group.
     fn group(
+        &mut self,
+        path: &str,
+        level: &str,
+        order: ChildOrder,
+        base: &[Item<'a>],
+        ours: &[Item<'a>],
+        theirs: &[Item<'a>],
+    ) {
+        self.siblings.push(Siblings {
+            base: Siblings::members(base),
+            ours: Siblings::members(ours),
+            theirs: Siblings::members(theirs),
+            previous: None,
+        });
+        self.members(path, level, order, base, ours, theirs);
+        self.siblings.pop();
+    }
+
+    fn members(
         &mut self,
         path: &str,
         level: &str,
@@ -776,13 +1010,13 @@ impl<'a> Walk<'a> {
                 if twin {
                     self.child(path, level, None, Some(item), None);
                 } else {
-                    self.emit(Ours, item.node.range.clone());
+                    self.member(item, |walk| walk.emit(Ours, item.node.range.clone()));
                 }
             }
         } else if same(ours, base) {
             self.changed(path, level, base, theirs, "changed_in_theirs", "added_in_theirs");
             for item in theirs {
-                self.emit(Theirs, item.node.range.clone());
+                self.member(item, |walk| walk.emit(Theirs, item.node.range.clone()));
             }
         } else if base.is_empty() {
             self.without_base(path, level, order, ours, theirs);
@@ -810,7 +1044,7 @@ impl<'a> Walk<'a> {
                 let (Some(first), Some(last)) = (items.first(), items.last()) else {
                     return Vec::new();
                 };
-                let text = MergeNode::text(first.node.range.start..last.node.range.end);
+                let text = MergeNode::text(first.node.span().start..last.node.range.end);
                 walk.children(revision, &text).map(|group| group.items).unwrap_or_default()
             };
             let (base, ours, theirs) = (
@@ -819,6 +1053,9 @@ impl<'a> Walk<'a> {
                 lines(self, Theirs, theirs),
             );
             self.group(path, "lines", ChildOrder::Ordered, &base, &ours, &theirs);
+            if let Some(group) = self.siblings.last_mut() {
+                group.previous = None;
+            }
         } else {
             let (kind, side, items) = if ours.is_empty() {
                 (MergeConflictKind::DeleteEdit, Theirs, theirs)
@@ -827,12 +1064,24 @@ impl<'a> Walk<'a> {
             } else {
                 (MergeConflictKind::EditEdit, Ours, ours)
             };
-            let stand_in =
-                items.iter().map(|item| (side, item.node.range.clone())).collect::<Vec<_>>();
+            self.run_boundary(items);
+            let stand_in = Self::spans(side, items);
             let of = |items: &[Item<'a>]| regions(items.iter().map(|item| &item.node));
             let sides = Sides { base: of(base), ours: of(ours), theirs: of(theirs) };
             self.conflict(path, level, kind, &stand_in, sides);
         }
+    }
+
+    /// The ranges of a run of children: each with the gap above it, but for
+    /// the first, whose gap is placed by the group.
+    fn spans(revision: SourceRevision, items: &[Item<'a>]) -> Vec<(SourceRevision, Range<usize>)> {
+        items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                (revision, if index == 0 { item.node.range.clone() } else { item.node.span() })
+            })
+            .collect()
     }
 
     /// Record what one side did to a run the other side left alone.
@@ -908,10 +1157,8 @@ impl<'a> Walk<'a> {
             .filter(|item| added(item, theirs))
             .map(|item| &item.node)
             .collect::<Vec<_>>();
-        let stand_in = ours_only
-            .iter()
-            .map(|node| (SourceRevision::Ours, node.range.clone()))
-            .collect::<Vec<_>>();
+        let stand_in =
+            ours_only.iter().map(|node| (SourceRevision::Ours, node.span())).collect::<Vec<_>>();
         let sides = Sides {
             base: Vec::new(),
             ours: regions(ours_only),
@@ -1121,8 +1368,8 @@ impl<'a> Walk<'a> {
                     self.child(path, level, None, None, Some(item));
                 }
             } else {
-                let stand_in =
-                    ours_run.iter().map(|item| (Ours, item.node.range.clone())).collect::<Vec<_>>();
+                self.run_boundary(ours_run);
+                let stand_in = Self::spans(Ours, ours_run);
                 let sides = Sides {
                     base: Vec::new(),
                     ours: regions(ours_run.iter().map(|item| &item.node)),
