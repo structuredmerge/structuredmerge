@@ -451,10 +451,19 @@ impl OperationResult {
                 }
                 _ => {}
             }
-            if is_merge
-                && (self.verification.output_reparsed != Some(true)
-                    || self.verification.structural_equivalence != Some(true))
-            {
+            // A text merge of inputs the parser rejected claims no parse of
+            // its output and no structural equivalence, and must say so.
+            let text_floor = self.operation == OperationKind::Merge3
+                && self.render_report.get("strategy").and_then(|value| value.as_str())
+                    == Some("text-source-plan");
+            let verified = if text_floor {
+                self.verification.output_reparsed == Some(false)
+                    && self.verification.structural_equivalence.is_none()
+            } else {
+                self.verification.output_reparsed == Some(true)
+                    && self.verification.structural_equivalence == Some(true)
+            };
+            if is_merge && !verified {
                 return Err(E::VerificationContractViolation);
             }
             if is_merge && self.verification.preservation.is_none() {

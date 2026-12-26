@@ -320,6 +320,68 @@ fn go_merge3_exact_revision_ignores_rejected_unselected_base() {
 }
 
 #[test]
+fn an_input_the_parser_rejects_is_merged_as_text() {
+    let base = "package main\n\nfunc a() int { return 1 }\n\nfunc keep() {}\n\nfunc b() int { return 1 }\n";
+    let broken = base.replace("func a() int", "func a( int");
+    let edited = base.replace("func b() int { return 1 }", "func b() int { return 2 }");
+    let merged = broken.replace("func b() int { return 1 }", "func b() int { return 2 }");
+
+    // run() also holds the clean result to the result contract.
+    let (result, _) = run(request("merge3", &[base, &broken, &edited]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some(merged.as_str()));
+    assert_eq!(result.verification.output_reparsed, Some(false));
+    assert_eq!(result.verification.structural_equivalence, None);
+    assert_eq!(result.verification.extra["floor"], "input_has_no_structure");
+    assert_eq!(result.render_report["strategy"], "text-source-plan");
+    assert!(!result.extra.contains_key("output_parse"));
+    assert_eq!(result.diagnostics.len(), 1);
+    let DiagnosticRecord::Canonical(diagnostic) = &result.diagnostics[0] else { panic!() };
+    assert_eq!(diagnostic.severity, DiagnosticSeverity::Warning);
+    assert_eq!(diagnostic.category, PortableCategory::ParseError);
+    assert_eq!(diagnostic.code, "parse.rejected_merged_as_text");
+    assert!(!diagnostic.blocking);
+    assert_eq!(diagnostic.source_refs[0].role, SourceRole::Ours);
+
+    // Both sides changing the same word of a line is a conflict, shown in
+    // place.
+    let other = base.replace("func a() int { return 1 }", "func a2() int { return 1 }");
+    let (result, _) = run(request("merge3", &[base, &broken, &other]));
+    assert!(!result.ok);
+    assert_eq!(result.output, None);
+    assert_eq!(result.conflicts.len(), 1);
+    assert_eq!(
+        result.conflicted_output.as_deref(),
+        Some(
+            "package main\n\n<<<<<<< ours\nfunc a( int { return 1 }\n||||||| base\nfunc a() int { return 1 }\n=======\nfunc a2() int { return 1 }\n>>>>>>> theirs\n\nfunc keep() {}\n\nfunc b() int { return 1 }\n"
+        )
+    );
+    assert_eq!(result.render_report["strategy"], "scoped-conflict-review");
+    let DiagnosticRecord::Canonical(diagnostic) = &result.diagnostics[0] else { panic!() };
+    assert_eq!(diagnostic.code, "parse.rejected_merged_as_text");
+    assert!(!diagnostic.blocking);
+}
+
+#[test]
+fn a_text_merge_result_cannot_claim_a_parsed_output() {
+    let base = "package main\n\nfunc a() int { return 1 }\n\nfunc keep() {}\n\nfunc b() int { return 1 }\n";
+    let broken = base.replace("func a() int", "func a( int");
+    let edited = base.replace("func b() int { return 1 }", "func b() int { return 2 }");
+    let (result, input) = run(request("merge3", &[base, &broken, &edited]));
+
+    let mut claimed = result.clone();
+    claimed.verification.output_reparsed = Some(true);
+    assert!(claimed.validate_against(&input).is_err());
+
+    // Nor can a merge whose inputs all parsed call itself a text merge.
+    let (mut parsed, input) = run(request("merge3", &[BASE, OURS, THEIRS]));
+    parsed.render_report.insert("strategy".into(), json!("text-source-plan"));
+    parsed.verification.output_reparsed = Some(false);
+    parsed.verification.structural_equivalence = None;
+    assert!(parsed.validate_against(&input).is_err());
+}
+
+#[test]
 fn directional_go_retains_current_bytes_and_native_function_comments() {
     for (incoming, current, expected) in [
         (

@@ -12,6 +12,13 @@
 
 ### Changed
 
+- **Go three-way merge no longer fails when the parser rejects an input** (`kernel.go.owners.v1` `merge3`, `go_merge::merge_go_three_way`, every binding). The three files are merged as text instead, as Git would, and the result says so:
+  - one non-blocking `parse_error` warning per rejected input (`parse.rejected_merged_as_text`), and `verification.floor: input_has_no_structure`;
+  - a clean result has `render_report.strategy: text-source-plan`, `verification.output_reparsed: false`, no `structural_equivalence` and no `output_parse`. **A caller that needs a parsed output must check `output_reparsed`**; `ok` alone no longer implies it for Go `merge3`;
+  - conflicts and `conflicted_output` are reported as for any other Go merge.
+  - The result contract accepts an `ok` merge without a parsed output only in this shape, and only when an input parse was rejected.
+  - Not changed: `analyze`, `diff2` and `merge2` still reject an unparsed input, as do the other families.
+
 - **Go three-way merge is the recursive walk, and only the walk** (`kernel.go.owners.v1` `merge3`, `go_merge::merge_go_three_way`, every binding). The declaration-level owner merge, the Go membership guard and the line-selection recovery are removed for Go. What changes for callers:
   - Changes inside one declaration merge: both sides editing different statements of a function, adding different members to one `import`, `var`, `const` or `type` block, a package rename on one side and code changes on the other.
   - A conflict is scoped to the line or child where it was decided. `conflicts[].subject.structural_path` names it, each alternative carries exact regions (or `absent`), `classification.level` and `classification.kind` say where and what, and `localization.status` is `exact`.

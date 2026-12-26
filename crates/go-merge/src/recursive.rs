@@ -27,23 +27,35 @@ pub fn merge_text(base: &str, ours: &str, theirs: &str) -> ast_merge::ThreeWayMe
         }
         build_merge_tree(source, &parsed.nodes, &parsed.root_id, &GO_PROFILE)
     };
+    let sources = MergeSources { base, ours, theirs };
+    let mode = ast_merge::recursive_merge::MergeMode::ThreeWay;
     let mut trees = Vec::with_capacity(3);
     for (role, source) in [("base", base), ("ours", ours), ("theirs", theirs)] {
         match tree(source) {
             Ok(tree) => trees.push(tree),
-            Err(message) => return ast_merge::three_way_parse_error(role, message),
+            Err(message) => {
+                // Text is the floor: an input the parser cannot read is
+                // still merged, as lines, and the result says why.
+                let mut result =
+                    merge_with_floor(sources, None, mode, &|_| true).three_way_result(&sources);
+                result.diagnostics.insert(
+                    0,
+                    ast_merge::Diagnostic {
+                        severity: ast_merge::DiagnosticSeverity::Warning,
+                        category: ast_merge::DiagnosticCategory::ParseError,
+                        message: format!("{role} parse error, merged as text: {message}"),
+                        path: None,
+                        review: None,
+                    },
+                );
+                return result;
+            }
         }
     }
-    let sources = MergeSources { base, ours, theirs };
     let accepted =
         |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &trees[1], &trees[2]));
-    merge_with_floor(
-        sources,
-        Some((Some(&trees[0]), &trees[1], &trees[2])),
-        ast_merge::recursive_merge::MergeMode::ThreeWay,
-        &accepted,
-    )
-    .three_way_result(&sources)
+    merge_with_floor(sources, Some((Some(&trees[0]), &trees[1], &trees[2])), mode, &accepted)
+        .three_way_result(&sources)
 }
 
 fn source_text(parsed: &ParsedResult) -> Result<&str, String> {
