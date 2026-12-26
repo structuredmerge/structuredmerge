@@ -16,12 +16,19 @@ fn lines(source: &str, level: &str, key: fn(&str) -> Option<String>) -> MergeNod
     for line in source.split_inclusive('\n') {
         let range = start..start + line.len();
         start = range.end;
-        children.push(MergeNode { range, key: key(line), rank: None, shape: MergeShape::Atom });
+        children.push(MergeNode {
+            range,
+            key: key(line),
+            rank: None,
+            lead: None,
+            shape: MergeShape::Atom,
+        });
     }
     MergeNode {
         range: 0..source.len(),
         key: None,
         rank: None,
+        lead: None,
         shape: MergeShape::Group {
             level: level.to_string(),
             order: ChildOrder::Unordered,
@@ -92,6 +99,7 @@ fn a_run_that_cannot_be_paired_child_by_child_is_merged_as_lines() {
                     range,
                     key: None,
                     rank: None,
+                    lead: None,
                     shape: MergeShape::Atom,
                 }),
             }
@@ -101,6 +109,7 @@ fn a_run_that_cannot_be_paired_child_by_child_is_merged_as_lines() {
             range: 0..source.len(),
             key: None,
             rank: None,
+            lead: None,
             shape: MergeShape::Group {
                 level: "statements".to_string(),
                 order: ChildOrder::Ordered,

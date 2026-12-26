@@ -11,7 +11,11 @@ use std::ops::Range;
 
 use tree_haver::{NodeRole, NormalizedTreeNode};
 
-use crate::recursive_merge::{ChildOrder, MergeNode, MergeShape};
+use crate::recursive_merge::{
+    ChildOrder, FlooredMerge, LeadGap, MergeMode, MergeNode, MergeShape, MergeSources,
+    identities_kept, merge_with_floor,
+};
+use tree_haver::service::ParsedResult;
 
 /// What a key function may read: the node, its source text and its children.
 pub struct ProfileNode<'a> {
@@ -102,6 +106,67 @@ pub fn build_merge_tree(
     Ok(builder.node(root, 0..source.len()))
 }
 
+/// The merge tree of one parsed source, read through `profile`.
+pub fn parsed_merge_tree(
+    parsed: &ParsedResult,
+    profile: &MergeProfile,
+) -> Result<MergeNode, String> {
+    let source = std::str::from_utf8(parsed.source.bytes()).map_err(|error| error.to_string())?;
+    let nodes = parsed.normalized_nodes()?;
+    let root = parsed.document.output().root_id.as_deref().ok_or("the parse omitted its root")?;
+    build_merge_tree(source, &nodes, root, profile)
+}
+
+/// Walk two or three parsed sources through `profile` and hold the result to
+/// the text baseline. In a two-way merge `ours` is the destination, `theirs`
+/// the template, and `base` is not read. `reparse` parses a merged text, or
+/// gives `None` when it cannot. A clean result is accepted when it parses
+/// and holds no keyed child that neither side has. An input that did not
+/// parse has no structure: the texts are then merged as text.
+pub fn merge_parsed(
+    profile: &MergeProfile,
+    base: Option<&ParsedResult>,
+    ours: &ParsedResult,
+    theirs: &ParsedResult,
+    mode: MergeMode,
+    reparse: &dyn Fn(&str) -> Option<ParsedResult>,
+) -> Result<FlooredMerge, String> {
+    fn text(parsed: &ParsedResult) -> Result<&str, String> {
+        std::str::from_utf8(parsed.source.bytes()).map_err(|error| error.to_string())
+    }
+    let sources = MergeSources {
+        base: match base {
+            Some(base) => text(base)?,
+            None => "",
+        },
+        ours: text(ours)?,
+        theirs: text(theirs)?,
+    };
+    let parsed = base.into_iter().chain([ours, theirs]).all(|input| input.document.output().ok);
+    let trees = if parsed {
+        let tree = |parsed| parsed_merge_tree(parsed, profile);
+        Some((base.map(tree).transpose()?, tree(ours)?, tree(theirs)?))
+    } else {
+        None
+    };
+    let accepted = |text: &str| {
+        let Some(output) = reparse(text).filter(|output| output.document.output().ok) else {
+            return false;
+        };
+        match (&trees, parsed_merge_tree(&output, profile)) {
+            (Some((_, ours, theirs)), Ok(output)) => identities_kept(&output, ours, theirs),
+            (Some(_), Err(_)) => false,
+            (None, _) => true,
+        }
+    };
+    Ok(merge_with_floor(
+        sources,
+        trees.as_ref().map(|(base, ours, theirs)| (base.as_ref(), ours, theirs)),
+        mode,
+        &accepted,
+    ))
+}
+
 struct Builder<'a> {
     source: &'a str,
     nodes: &'a HashMap<&'a str, &'a NormalizedTreeNode>,
@@ -131,7 +196,7 @@ impl<'a> Builder<'a> {
             .and_then(|rule| rule.children)
             .and_then(|group| self.group(&view, &range, &group))
             .unwrap_or(MergeShape::Text);
-        MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), shape }
+        MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), lead: None, shape }
     }
 
     /// Partition `range` into the members of the group and the text between
@@ -156,7 +221,9 @@ impl<'a> Builder<'a> {
             }
         }
         let bytes = self.source.as_bytes();
-        let mut children = Vec::new();
+        // Each member with the lines it owns: its own, and the blank and
+        // comment lines directly above it.
+        let mut members: Vec<(&'a NormalizedTreeNode, Range<usize>, usize)> = Vec::new();
         let mut cursor = range.start;
         for member in holder.children() {
             if !member.node.named || member.node.role == NodeRole::Comment {
@@ -177,7 +244,6 @@ impl<'a> Builder<'a> {
             {
                 return None;
             }
-            // Blank and comment lines directly above the member belong to it.
             let mut start = line_start;
             while start > cursor {
                 let previous = bytes[..start - 1]
@@ -189,11 +255,43 @@ impl<'a> Builder<'a> {
                 }
                 start = previous;
             }
-            if start > cursor {
-                children.push(MergeNode::text(cursor..start));
-            }
-            children.push(self.node(member.node, start..line_end));
+            members.push((member.node, start..line_end, line_start));
             cursor = line_end;
+        }
+        let mut children: Vec<MergeNode> = Vec::new();
+        let mut after = range.start;
+        for (node, owned, line_start) in members {
+            if owned.start > after {
+                children.push(MergeNode::text(after..owned.start));
+            }
+            // The blank lines at the top of what the member owns are a gap
+            // of their own when the member is keyed.
+            let mut gap_end = owned.start;
+            while gap_end < line_start {
+                let next = bytes[gap_end..line_start]
+                    .iter()
+                    .position(|byte| *byte == b'\n')
+                    .map_or(line_start, |at| gap_end + at + 1);
+                if !self.source[gap_end..next].trim().is_empty() {
+                    break;
+                }
+                gap_end = next;
+            }
+            let mut child = self.node(node, gap_end..owned.end);
+            if gap_end > owned.start {
+                if child.key.is_some() {
+                    child.lead = Some(LeadGap {
+                        start: owned.start,
+                        held_by_previous: gap_end < line_start
+                            && owned.start == after
+                            && children.last().is_some_and(|above| above.key.is_some()),
+                    });
+                } else {
+                    child = self.node(node, owned.clone());
+                }
+            }
+            after = owned.end;
+            children.push(child);
         }
         if cursor < range.end {
             children.push(MergeNode::text(cursor..range.end));
