@@ -11,7 +11,11 @@ use std::ops::Range;
 
 use tree_haver::{NodeRole, NormalizedTreeNode};
 
-use crate::recursive_merge::{ChildOrder, MergeNode, MergeShape};
+use crate::recursive_merge::{
+    ChildOrder, FlooredMerge, MergeMode, MergeNode, MergeShape, MergeSources, identities_kept,
+    merge_with_floor,
+};
+use tree_haver::service::ParsedResult;
 
 /// What a key function may read: the node, its source text and its children.
 pub struct ProfileNode<'a> {
@@ -100,6 +104,67 @@ pub fn build_merge_tree(
     comments.sort_by_key(|range| range.start);
     let builder = Builder { source, nodes: &by_id, comments, profile };
     Ok(builder.node(root, 0..source.len()))
+}
+
+/// The merge tree of one parsed source, read through `profile`.
+pub fn parsed_merge_tree(
+    parsed: &ParsedResult,
+    profile: &MergeProfile,
+) -> Result<MergeNode, String> {
+    let source = std::str::from_utf8(parsed.source.bytes()).map_err(|error| error.to_string())?;
+    let nodes = parsed.normalized_nodes()?;
+    let root = parsed.document.output().root_id.as_deref().ok_or("the parse omitted its root")?;
+    build_merge_tree(source, &nodes, root, profile)
+}
+
+/// Walk two or three parsed sources through `profile` and hold the result to
+/// the text baseline. In a two-way merge `ours` is the destination, `theirs`
+/// the template, and `base` is not read. `reparse` parses a merged text, or
+/// gives `None` when it cannot. A clean result is accepted when it parses
+/// and holds no keyed child that neither side has. An input that did not
+/// parse has no structure: the texts are then merged as text.
+pub fn merge_parsed(
+    profile: &MergeProfile,
+    base: Option<&ParsedResult>,
+    ours: &ParsedResult,
+    theirs: &ParsedResult,
+    mode: MergeMode,
+    reparse: &dyn Fn(&str) -> Option<ParsedResult>,
+) -> Result<FlooredMerge, String> {
+    fn text(parsed: &ParsedResult) -> Result<&str, String> {
+        std::str::from_utf8(parsed.source.bytes()).map_err(|error| error.to_string())
+    }
+    let sources = MergeSources {
+        base: match base {
+            Some(base) => text(base)?,
+            None => "",
+        },
+        ours: text(ours)?,
+        theirs: text(theirs)?,
+    };
+    let parsed = base.into_iter().chain([ours, theirs]).all(|input| input.document.output().ok);
+    let trees = if parsed {
+        let tree = |parsed| parsed_merge_tree(parsed, profile);
+        Some((base.map(tree).transpose()?, tree(ours)?, tree(theirs)?))
+    } else {
+        None
+    };
+    let accepted = |text: &str| {
+        let Some(output) = reparse(text).filter(|output| output.document.output().ok) else {
+            return false;
+        };
+        match (&trees, parsed_merge_tree(&output, profile)) {
+            (Some((_, ours, theirs)), Ok(output)) => identities_kept(&output, ours, theirs),
+            (Some(_), Err(_)) => false,
+            (None, _) => true,
+        }
+    };
+    Ok(merge_with_floor(
+        sources,
+        trees.as_ref().map(|(base, ours, theirs)| (base.as_ref(), ours, theirs)),
+        mode,
+        &accepted,
+    ))
 }
 
 struct Builder<'a> {
