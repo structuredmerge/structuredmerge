@@ -1836,3 +1836,47 @@ fn flags(out: &mut String, values: &[(&str, bool)]) {
         out.push_str(&set.join(","));
     }
 }
+
+/// The name a node declares or calls, where Prism holds it as a fact of the
+/// node and not as a child: a method's, a call's, an assigned variable's or
+/// constant's. A child has a span and is in the tree already.
+pub(crate) fn name(node: &Node<'_>) -> Option<String> {
+    let name = match node {
+        Node::DefNode { .. } => node.as_def_node()?.name(),
+        Node::CallNode { .. } => node.as_call_node()?.name(),
+        Node::ConstantWriteNode { .. } => node.as_constant_write_node()?.name(),
+        Node::ConstantOrWriteNode { .. } => node.as_constant_or_write_node()?.name(),
+        Node::ConstantAndWriteNode { .. } => node.as_constant_and_write_node()?.name(),
+        Node::ConstantOperatorWriteNode { .. } => node.as_constant_operator_write_node()?.name(),
+        Node::LocalVariableWriteNode { .. } => node.as_local_variable_write_node()?.name(),
+        Node::LocalVariableOrWriteNode { .. } => node.as_local_variable_or_write_node()?.name(),
+        Node::LocalVariableAndWriteNode { .. } => node.as_local_variable_and_write_node()?.name(),
+        Node::LocalVariableOperatorWriteNode { .. } => {
+            node.as_local_variable_operator_write_node()?.name()
+        }
+        Node::InstanceVariableWriteNode { .. } => node.as_instance_variable_write_node()?.name(),
+        Node::InstanceVariableOrWriteNode { .. } => {
+            node.as_instance_variable_or_write_node()?.name()
+        }
+        Node::InstanceVariableAndWriteNode { .. } => {
+            node.as_instance_variable_and_write_node()?.name()
+        }
+        Node::InstanceVariableOperatorWriteNode { .. } => {
+            node.as_instance_variable_operator_write_node()?.name()
+        }
+        Node::ClassVariableWriteNode { .. } => node.as_class_variable_write_node()?.name(),
+        Node::ClassVariableOrWriteNode { .. } => node.as_class_variable_or_write_node()?.name(),
+        Node::ClassVariableAndWriteNode { .. } => node.as_class_variable_and_write_node()?.name(),
+        Node::ClassVariableOperatorWriteNode { .. } => {
+            node.as_class_variable_operator_write_node()?.name()
+        }
+        Node::GlobalVariableWriteNode { .. } => node.as_global_variable_write_node()?.name(),
+        Node::GlobalVariableOrWriteNode { .. } => node.as_global_variable_or_write_node()?.name(),
+        Node::GlobalVariableAndWriteNode { .. } => node.as_global_variable_and_write_node()?.name(),
+        Node::GlobalVariableOperatorWriteNode { .. } => {
+            node.as_global_variable_operator_write_node()?.name()
+        }
+        _ => return None,
+    };
+    Some(String::from_utf8_lossy(name.as_slice()).into_owned())
+}

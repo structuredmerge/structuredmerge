@@ -408,7 +408,20 @@ impl ParsedResult {
                     semantic_roles: node.semantic_roles.clone(),
                     backend_roles: vec![],
                     unsupported_features: node.unsupported_features.clone(),
-                    metadata: Default::default(),
+                    // What the parser knows of the node beyond its children
+                    // rides along: text facts under `native`.
+                    metadata: Some(
+                        node.metadata
+                            .iter()
+                            .filter_map(|(key, value)| {
+                                Some((key.clone(), value.as_str()?.to_string()))
+                            })
+                            .collect::<std::collections::BTreeMap<_, _>>(),
+                    )
+                    .filter(|facts| !facts.is_empty())
+                    .map(|facts| (crate::NATIVE_FACTS.to_string(), facts))
+                    .into_iter()
+                    .collect(),
                 })
             })
             .collect()

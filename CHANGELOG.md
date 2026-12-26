@@ -4,6 +4,8 @@
 
 ### Added
 
+- Native node facts ride along on the normalized tree. A parser that holds a name as a value, not as a child with a span, reports it in the node's `metadata`; `ParsedResult::normalized_nodes` now carries text facts through under `tree_haver::NATIVE_FACTS` (`"native"`) instead of dropping them, and a merge profile reads one with `ProfileNode::fact`. The Prism provider reports `name` for methods, calls and assigned constants and variables. Before, a profile over the Prism tree could not tell which method a `DefNode` defines without going back to the raw Prism AST.
+
 - Add a Markdown profile for the recursive walk (`markdown_merge::profile::MARKDOWN_PROFILE`, `markdown_merge::recursive::merge`) and the operation profile `kernel.markdown.sections.v1` (provider `kernel.markdown`, family `markdown`): Markdown `merge2` and `merge3` through `execute_operation`. A document and each section are ordered groups of blocks; a section is identified by the text of its ATX heading and descended into at every depth; a link reference definition is identified by its label. A section one side adds merges with a paragraph the other side adds directly above it, where Git conflicts, and a conflict is scoped to the section it is in. The profile declares merges only (`analyze` and `diff2` are refused). The operation catalog now lists eleven profiles.
   - **Known gaps:** groups are ordered, so two sides that add different blocks at one place conflict (as for Git). Lists, tables, quotes and code blocks are merged as lines. A setext heading does not open a section in the tree-sitter grammar. A renamed heading is a removed and an added section. `markdown_merge::merge_markdown*` are still the older engine.
 

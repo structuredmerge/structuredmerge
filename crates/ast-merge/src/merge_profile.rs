@@ -38,6 +38,12 @@ impl<'a> ProfileNode<'a> {
         })
     }
 
+    /// A fact the parser reported of the node beyond its children: the name
+    /// of a method a parser holds as a value, not as a child with a span.
+    pub fn fact(&self, name: &str) -> Option<&'a str> {
+        self.node.metadata.get(tree_haver::NATIVE_FACTS)?.get(name).map(String::as_str)
+    }
+
     /// The child the grammar gives this field name.
     pub fn field(&self, name: &str) -> Option<ProfileNode<'a>> {
         self.children().find(|child| child.node.field_name.as_deref() == Some(name))
