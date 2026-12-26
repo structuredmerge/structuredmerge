@@ -2411,6 +2411,7 @@ dependencies = [
  "go-merge",
  "json-merge",
  "python-merge",
+ "rbs-merge",
  "rust-merge",
  "serde",
  "serde_json",

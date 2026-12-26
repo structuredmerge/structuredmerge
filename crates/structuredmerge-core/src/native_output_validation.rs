@@ -19,6 +19,7 @@ pub(crate) fn validate(
                     | profiles::BASH_OWNERS
                     | profiles::GO_OWNERS
                     | profiles::RUST_OWNERS
+                    | profiles::RBS_DECLARATIONS
                     | profiles::TOML_DOCUMENT
                     | profiles::TYPESCRIPT_OWNERS
             )

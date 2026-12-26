@@ -444,7 +444,7 @@ module NativeMergeFixture
     provider_id = "ruby.fixture.#{family}"
     StructuredmergeCore.register_language_pack_parser(
       provider_id,
-      if %w[bash go rust toml typescript].include?(family)
+      if %w[bash go rbs rust toml typescript].include?(family)
         dialect
       else
         (dialect == "json" ? "json" : "json5")
@@ -474,7 +474,7 @@ module NativeMergeFixture
         metadata: {},
         extra: {},
         provider_selection: StructuredmergeCore::MergeProviderSelection.new(
-          provider_id: if %w[bash go rust toml typescript].include?(family)
+          provider_id: if %w[bash go rbs rust toml typescript].include?(family)
             "kernel.#{family}"
           else
             (git_options ? "kernel.git.json" : "kernel.json")
@@ -483,7 +483,9 @@ module NativeMergeFixture
           dialect: dialect,
           profile_id: if family == "toml"
             "kernel.toml.document.v1"
-          elsif %w[bash go rust toml typescript].include?(family)
+          elsif family == "rbs"
+            "kernel.rbs.declarations.v1"
+          elsif %w[bash go rbs rust toml typescript].include?(family)
             "kernel.#{family}.owners.v1"
           else
             (git_options ? "kernel.git.json.v1" : "kernel.json.nested.v1")
@@ -594,6 +596,14 @@ module NativeMergeFixture
 
   def run_toml_common_merge3(base, ours, theirs)
     run_json_common("merge3", "toml", [base, ours, theirs], nil, "toml")
+  end
+
+  def run_rbs_common_merge2(incoming, current)
+    run_json_common("merge2", "rbs", [incoming, current], nil, "rbs")
+  end
+
+  def run_rbs_common_merge3(base, ours, theirs)
+    run_json_common("merge3", "rbs", [base, ours, theirs], nil, "rbs")
   end
 
   def run_yaml_common_diff(before, after)

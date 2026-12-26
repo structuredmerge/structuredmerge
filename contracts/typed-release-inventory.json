@@ -105,6 +105,15 @@
       ]
     },
     {
+      "package": "rbs-merge",
+      "version": "0.6.0",
+      "manifest": "crates/rbs-merge/Cargo.toml",
+      "local_dependencies": [
+        "ast-merge",
+        "tree-haver"
+      ]
+    },
+    {
       "package": "rust-merge",
       "version": "0.6.0",
       "manifest": "crates/rust-merge/Cargo.toml",
@@ -143,6 +152,7 @@
         "go-merge",
         "json-merge",
         "python-merge",
+        "rbs-merge",
         "rust-merge",
         "structuredmerge-toml-merge",
         "tree-haver",
@@ -182,15 +192,6 @@
       "package": "prism-merge",
       "version": "0.6.0",
       "manifest": "crates/prism-merge/Cargo.toml",
-      "local_dependencies": [
-        "ast-merge",
-        "tree-haver"
-      ]
-    },
-    {
-      "package": "rbs-merge",
-      "version": "0.6.0",
-      "manifest": "crates/rbs-merge/Cargo.toml",
       "local_dependencies": [
         "ast-merge",
         "tree-haver"

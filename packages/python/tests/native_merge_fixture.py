@@ -40,7 +40,7 @@ def run_python_common_analyze(source):
 
 def run_json_common(operation, dialect, sources, git_options=None, family="json"):
     provider_id = f"python.fixture.{family}"
-    core.register_language_pack_parser(provider_id, dialect if family in ("bash", "go", "rust", "toml", "typescript") else ("json" if dialect == "json" else "json5"))
+    core.register_language_pack_parser(provider_id, dialect if family in ("bash", "go", "rbs", "rust", "toml", "typescript") else ("json" if dialect == "json" else "json5"))
     try:
         original = TypedParserHostTest().common_request(operation, sources)
         policy = original.operation if git_options is None else core.OperationPolicy.from_merge3(
@@ -48,8 +48,8 @@ def run_json_common(operation, dialect, sources, git_options=None, family="json"
                 labels={"ours": git_options[1]}, extra={}))
         request = core.OperationRequest(schema=original.schema, request_id=original.request_id,
             operation=policy, sources=original.sources, extensions=[], metadata={}, extra={},
-            provider_selection=core.MergeProviderSelection(provider_id=f"kernel.{family}" if family in ("bash", "go", "rust", "toml", "typescript") else ("kernel.json" if git_options is None else "kernel.git.json"), family=family, dialect=dialect,
-                profile_id="kernel.toml.document.v1" if family == "toml" else f"kernel.{family}.owners.v1" if family in ("bash", "go", "rust", "toml", "typescript") else ("kernel.json.nested.v1" if git_options is None else "kernel.git.json.v1"), required_capabilities=[operation], extra={}),
+            provider_selection=core.MergeProviderSelection(provider_id=f"kernel.{family}" if family in ("bash", "go", "rbs", "rust", "toml", "typescript") else ("kernel.json" if git_options is None else "kernel.git.json"), family=family, dialect=dialect,
+                profile_id="kernel.toml.document.v1" if family == "toml" else "kernel.rbs.declarations.v1" if family == "rbs" else f"kernel.{family}.owners.v1" if family in ("bash", "go", "rbs", "rust", "toml", "typescript") else ("kernel.json.nested.v1" if git_options is None else "kernel.git.json.v1"), required_capabilities=[operation], extra={}),
             parser_selection=core.OperationParserSelection(backend=provider_id, preference=[], required_capabilities=[], extra={}))
         limits = core.ParseLimits(max_batch_items=3, max_input_bytes=10000, max_nodes=1000, max_diagnostics=20)
         return core.execute_operation(request, limits)
@@ -170,3 +170,11 @@ def run_python_native_merge(base: str, ours: str, theirs: str):
         return result
     finally:
         core.unregister_parser_host("python.libcst")
+
+
+def run_rbs_common_merge2(incoming, current):
+    return run_json_common("merge2", "rbs", [incoming, current], family="rbs")
+
+
+def run_rbs_common_merge3(base, ours, theirs):
+    return run_json_common("merge3", "rbs", [base, ours, theirs], family="rbs")

@@ -11,6 +11,7 @@ pub(crate) const GO_OWNERS: &str = "kernel.go.owners.v1";
 pub(crate) const RUST_OWNERS: &str = "kernel.rust.owners.v1";
 pub(crate) const TYPESCRIPT_OWNERS: &str = "kernel.typescript.owners.v1";
 pub(crate) const TOML_DOCUMENT: &str = "kernel.toml.document.v1";
+pub(crate) const RBS_DECLARATIONS: &str = "kernel.rbs.declarations.v1";
 
 const ALL_OPERATIONS: &[OperationKind] =
     &[OperationKind::Analyze, OperationKind::Diff2, OperationKind::Merge2, OperationKind::Merge3];
@@ -48,7 +49,7 @@ pub(crate) fn profile_operations(id: &str) -> &'static [OperationKind] {
     match id {
         YAML_MAPPING => YAML_OPERATIONS,
         GIT_JSON => GIT_OPERATIONS,
-        TOML_DOCUMENT => MERGE_OPERATIONS,
+        RBS_DECLARATIONS | TOML_DOCUMENT => MERGE_OPERATIONS,
         JSON_NESTED | PYTHON_DECLARATIONS | BASH_OWNERS | GO_OWNERS | RUST_OWNERS
         | TYPESCRIPT_OWNERS => ALL_OPERATIONS,
         _ => &[],
@@ -121,6 +122,14 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
         ),
         (PYTHON_DECLARATIONS, "kernel.python", "python", vec![], "", ""),
         (
+            RBS_DECLARATIONS,
+            "kernel.rbs",
+            "rbs",
+            vec!["rbs"],
+            "merges by the recursive walk: declarations by kind and name; the members of classes, modules and interfaces at every depth, methods by name and singleton, attributes by kind and name",
+            "merge2 and merge3 only; the overloads of one method are one text; a class with no member is text; a member under a changed visibility marker is not re-checked",
+        ),
+        (
             RUST_OWNERS,
             "kernel.rust",
             "rust",
@@ -187,7 +196,9 @@ pub(crate) fn native_language<'a>(family: &'a str, dialect: Option<&str>) -> Opt
         ("typescript", None | Some("typescript")) => Some("typescript"),
         ("typescript", Some("tsx")) => Some("tsx"),
         (_, None) => Some(family),
-        ("bash" | "go" | "rust" | "toml", Some(dialect)) if dialect == family => Some(family),
+        ("bash" | "go" | "rbs" | "rust" | "toml", Some(dialect)) if dialect == family => {
+            Some(family)
+        }
         _ => None,
     }
 }
