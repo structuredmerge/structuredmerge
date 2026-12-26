@@ -487,19 +487,37 @@ struct Item<'a> {
     id: Option<String>,
     /// The path segment shown for a keyed child.
     label: Option<String>,
+    inline_edge: Option<InlineEdge>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum InlineEdge {
+    Opening,
+    Closing,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+enum ItemIdentity<'a> {
+    Key(&'a str),
+    Text(&'a str),
+    InlineEdge(InlineEdge),
 }
 
 impl Item<'_> {
-    fn same_identity(&self, other: &Item<'_>) -> bool {
-        match (&self.id, &other.id) {
-            (Some(left), Some(right)) => left == right,
-            (None, None) => self.text == other.text,
-            _ => false,
+    fn identity(&self) -> ItemIdentity<'_> {
+        match (self.id.as_deref(), self.inline_edge) {
+            (Some(key), _) => ItemIdentity::Key(key),
+            (None, Some(edge)) => ItemIdentity::InlineEdge(edge),
+            (None, None) => ItemIdentity::Text(self.text),
         }
     }
 
+    fn same_identity(&self, other: &Item<'_>) -> bool {
+        self.identity() == other.identity()
+    }
+
     fn same(&self, other: &Item<'_>) -> bool {
-        self.id == other.id && self.text == other.text
+        self.text == other.text && self.same_identity(other)
     }
 }
 
@@ -888,7 +906,12 @@ impl<'a> Walk<'a> {
         });
     }
 
-    fn children(&self, revision: SourceRevision, node: &MergeNode) -> Option<Children<'a>> {
+    fn children(
+        &self,
+        revision: SourceRevision,
+        node: &MergeNode,
+        match_inline_edges: bool,
+    ) -> Option<Children<'a>> {
         let source = self.sources.of(revision);
         let (level, order, nodes) = match &node.shape {
             MergeShape::Atom => return None,
@@ -966,7 +989,8 @@ impl<'a> Walk<'a> {
         }
         let mut seen = HashMap::<String, usize>::new();
         let mut items = Vec::with_capacity(nodes.len());
-        for child in &nodes {
+        let inline = match_inline_edges && nodes.len() >= 2;
+        for (index, child) in nodes.iter().enumerate() {
             let (id, label) = match &child.key {
                 Some(key) => {
                     let occurrence = seen.entry(key.clone()).or_default();
@@ -980,7 +1004,25 @@ impl<'a> Walk<'a> {
                 }
                 None => (None, None),
             };
-            items.push(Item { text: &source[child.range.clone()], node: child.clone(), id, label });
+            // The delimiters bound the run of members even when the space
+            // next to them changes as an empty group gains its first member.
+            let inline_edge =
+                if inline && child.tail.is_none() && matches!(child.shape, MergeShape::Text) {
+                    match index {
+                        0 => Some(InlineEdge::Opening),
+                        last if last + 1 == nodes.len() => Some(InlineEdge::Closing),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+            items.push(Item {
+                text: &source[child.range.clone()],
+                node: child.clone(),
+                id,
+                label,
+                inline_edge,
+            });
         }
         // Blank lines that end a group of keyed children are a gap with no
         // child below it, not a child.
@@ -1025,10 +1067,15 @@ impl<'a> Walk<'a> {
                 self.emit(Ours, ours.range.clone());
             }
             (base, Some(ours), Some(theirs)) => {
+                let match_inline_edges = !two_way
+                    && [base, Some(ours), Some(theirs)]
+                        .into_iter()
+                        .flatten()
+                        .all(|node| matches!(node.shape, MergeShape::Group { inline: true, .. }));
                 let groups = (
-                    base.map(|base| self.children(Base, base)),
-                    self.children(Ours, ours),
-                    self.children(Theirs, theirs),
+                    base.map(|base| self.children(Base, base, match_inline_edges)),
+                    self.children(Ours, ours, match_inline_edges),
+                    self.children(Theirs, theirs, match_inline_edges),
                 );
                 match groups {
                     (base_group, Some(ours_group), Some(theirs_group))
@@ -1641,7 +1688,7 @@ impl<'a> Walk<'a> {
                     return Vec::new();
                 };
                 let text = MergeNode::text(first.node.span().start..last.node.tail_end());
-                walk.children(revision, &text).map(|group| group.items).unwrap_or_default()
+                walk.children(revision, &text, false).map(|group| group.items).unwrap_or_default()
             };
             let before = self.length;
             let (base, ours, theirs) = (
@@ -2145,18 +2192,14 @@ fn align(
         return;
     }
     if rows.len().saturating_mul(columns.len()) > MAX_LCS_CELLS {
-        let identity = |item: &'_ Item<'_>| match &item.id {
-            Some(id) => (true, id.clone()),
-            None => (false, item.text.to_string()),
-        };
-        let mut seen = HashMap::<(bool, String), (usize, usize, usize, usize)>::new();
+        let mut seen = HashMap::<_, (usize, usize, usize, usize)>::new();
         for index in rows.clone() {
-            let entry = seen.entry(identity(&left[index])).or_default();
+            let entry = seen.entry(left[index].identity()).or_default();
             entry.0 += 1;
             entry.1 = index;
         }
         for index in columns.clone() {
-            if let Some(entry) = seen.get_mut(&identity(&right[index])) {
+            if let Some(entry) = seen.get_mut(&right[index].identity()) {
                 entry.2 += 1;
                 entry.3 = index;
             }

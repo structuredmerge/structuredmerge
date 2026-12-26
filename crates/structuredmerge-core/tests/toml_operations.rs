@@ -152,6 +152,16 @@ fn toml_merges_are_source_plans_of_input_bytes() {
 }
 
 #[test]
+fn toml_merge_writes_a_comma_between_the_first_inline_table_pairs() {
+    let (result, _) = run(request("merge3", &["t = {}\n", "t = { a = 1 }\n", "t = { b = 2 }\n"]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some("t = { a = 1,b = 2 }\n"));
+    let segments = result.render_report["source_segments"].as_array().unwrap();
+    let written: Vec<_> = segments.iter().filter_map(|segment| segment.get("written")).collect();
+    assert_eq!(written, vec![&json!(",")]);
+}
+
+#[test]
 fn toml_input_the_parser_rejects_is_merged_as_text_with_a_warning() {
     let (result, _) =
         run(request("merge3", &["[a\nx = 1\ny = 1\n", "[a\nx = 2\ny = 1\n", "[a\nx = 1\ny = 2\n"]));
