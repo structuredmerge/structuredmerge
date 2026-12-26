@@ -144,6 +144,7 @@
         "json-merge",
         "python-merge",
         "rust-merge",
+        "structuredmerge-toml-merge",
         "tree-haver",
         "typescript-merge",
         "yaml-merge"
