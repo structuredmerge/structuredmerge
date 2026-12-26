@@ -2414,6 +2414,7 @@ dependencies = [
  "rust-merge",
  "serde",
  "serde_json",
+ "structuredmerge-toml-merge",
  "tree-haver",
  "typescript-merge",
  "yaml-merge",

@@ -457,6 +457,11 @@ pub(crate) fn execute_native_operation_with_service(
         Some(crate::profiles::BASH_OWNERS) => ("bash", "kernel.bash", bash_merge::typed::owners),
         Some(crate::profiles::GO_OWNERS) => ("go", "kernel.go", go_merge::typed::owners),
         Some(crate::profiles::RUST_OWNERS) => ("rust", "kernel.rust", rust_merge::typed::owners),
+        // No owner model: the profile declares merges only, which never
+        // reach the analyzer.
+        Some(crate::profiles::TOML_DOCUMENT) => {
+            ("toml", "kernel.toml", |_| Err("TOML has no owner analysis".into()))
+        }
         Some(crate::profiles::TYPESCRIPT_OWNERS) => {
             ("typescript", "kernel.typescript", typescript_merge::typed::owners)
         }
@@ -527,7 +532,7 @@ pub(crate) fn execute_native_operation_with_service(
             OperationPolicy::Analyze(policy) => crate::native_analysis_projection::supports(policy),
             OperationPolicy::Merge3(policy) => {
                 policy.render_policy == "source-preserving"
-                    && (!matches!(family, "bash" | "go" | "rust" | "typescript")
+                    && (!matches!(family, "bash" | "go" | "rust" | "toml" | "typescript")
                         || (policy.labels.is_none() && policy.conflict_marker_size.is_none()))
                     && policy.extra.is_empty()
                     && policy.fallback_policy.as_deref().is_none_or(|policy| policy == "none")
@@ -810,6 +815,7 @@ pub(crate) fn execute_native_operation_with_service(
         "go" => Some(go_merge::recursive::merge),
         "python" => Some(python_merge::recursive::merge),
         "rust" => Some(rust_merge::recursive::merge),
+        "toml" => Some(toml_merge::recursive::merge),
         "typescript" => Some(typescript_merge::recursive::merge),
         "yaml" => Some(yaml_merge::recursive::merge),
         _ => None,
