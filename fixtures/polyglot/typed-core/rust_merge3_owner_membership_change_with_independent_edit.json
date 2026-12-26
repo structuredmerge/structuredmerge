@@ -9,7 +9,7 @@
   },
   "expected": {
     "outcome": "clean",
-    "output": "/// Alpha owner.\nfn alpha() { 2 }\n\n/// Beta owner.\nfn beta() { 1 }\n\n// New owner.\nfn added() { 1 }\n\n"
+    "output": "/// Alpha owner.\nfn alpha() { 2 }\n\n/// Beta owner.\nfn beta() { 1 }\n\n// New owner.\nfn added() { 1 }\n"
   },
   "ruby_native_expected": {
     "outcome": "conflict",

@@ -48,21 +48,26 @@ fn consumes_shared_malformed_owner_fixture() {
         input["theirs"].as_str().unwrap(),
         RustDialect::Rust,
     );
-    assert_ne!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
-    assert!(!fixture["assertions"][0]["value"].as_bool().unwrap());
+    // An input the parser rejects is merged as text, with a warning naming it.
+    assert_eq!(fixture["expected_merge"]["outcome"], "clean");
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
+    assert_eq!(result.diagnostics[0].category, ast_merge::DiagnosticCategory::ParseError);
+    assert_eq!(result.diagnostics[0].severity, ast_merge::DiagnosticSeverity::Warning);
 }
 
 #[test]
-fn rejects_owner_membership_changes_with_independent_edits() {
+fn merges_an_added_item_with_an_edit_elsewhere() {
     let base = "fn left() -> i32 { 1 }\n\nfn right() -> i32 { 1 }\n";
     let ours = "fn left() -> i32 { 2 }\n\nfn right() -> i32 { 1 }\n";
     let theirs = "fn left() -> i32 { 1 }\n\nfn right() -> i32 { 1 }\n\nfn added() -> i32 { 3 }\n";
 
     let result = merge_rust_three_way(base, ours, theirs, RustDialect::Rust);
 
-    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Conflict);
-    assert_eq!(result.conflicts[0].category, "unmanaged_source_change");
-    assert_eq!(result.conflicts[0].path, "<unmanaged-source>");
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
+    assert_eq!(
+        result.output.as_deref(),
+        Some("fn left() -> i32 { 2 }\n\nfn right() -> i32 { 1 }\n\nfn added() -> i32 { 3 }\n")
+    );
 }
 
 #[test]
@@ -81,29 +86,30 @@ fn merges_independent_named_item_edits_with_exact_source_preservation() {
 }
 
 #[test]
-fn rejects_an_independent_edit_with_a_deleted_rust_owner() {
+fn merges_a_removed_item_with_an_edit_elsewhere() {
     let base = "fn left() -> i32 { 1 }\n\nfn right() -> i32 { 1 }\n";
     let ours = "fn left() -> i32 { 2 }\n\nfn right() -> i32 { 1 }\n";
     let theirs = "fn left() -> i32 { 1 }\n";
 
     let result = merge_rust_three_way(base, ours, theirs, RustDialect::Rust);
 
-    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Conflict);
-    assert_eq!(result.conflicts[0].category, "unmanaged_source_change");
-    assert_eq!(result.conflicts[0].path, "<unmanaged-source>");
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
+    assert_eq!(result.output.as_deref(), Some("fn left() -> i32 { 2 }\n"));
 }
 
 #[test]
-fn rejects_an_independent_edit_with_an_added_rust_owner() {
+fn merges_an_added_last_item_with_an_edit_elsewhere() {
     let base = "fn left() -> i32 { 1 }\n";
     let ours = "fn left() -> i32 { 2 }\n";
     let theirs = "fn left() -> i32 { 1 }\n\nfn right() -> i32 { 3 }\n";
 
     let result = merge_rust_three_way(base, ours, theirs, RustDialect::Rust);
 
-    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Conflict);
-    assert_eq!(result.conflicts[0].category, "unmanaged_source_change");
-    assert_eq!(result.conflicts[0].path, "<unmanaged-source>");
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
+    assert_eq!(
+        result.output.as_deref(),
+        Some("fn left() -> i32 { 2 }\n\nfn right() -> i32 { 3 }\n")
+    );
 }
 
 #[test]
@@ -116,8 +122,10 @@ fn rejects_ambiguous_and_malformed_rust_three_way_inputs_and_checks_native_confl
     assert_eq!(conflict.conflicts[0].path, "/function:value");
 
     let malformed = merge_rust_three_way(base, ours, "fn value( {\n", RustDialect::Rust);
-    assert_eq!(malformed.outcome, ast_merge::ThreeWayMergeOutcome::Error);
+    // An input the parser rejects is merged as text, with a warning naming it.
+    assert_eq!(malformed.outcome, ast_merge::ThreeWayMergeOutcome::Conflict);
     assert_eq!(malformed.diagnostics[0].category, ast_merge::DiagnosticCategory::ParseError);
+    assert_eq!(malformed.diagnostics[0].severity, ast_merge::DiagnosticSeverity::Warning);
 
     let native = merge_rust_three_way_with_backend(
         base,
@@ -1068,7 +1076,7 @@ fn native_syn_merges_foreign_module_as_one_comment_owned_source_owner() {
 }
 
 #[test]
-fn native_syn_fails_closed_on_two_sided_owner_reorders() {
+fn native_syn_keeps_ours_order_when_both_sides_reorder() {
     let fixture = read_fixture(&[
         "polyglot",
         "typed-core",
@@ -1083,24 +1091,8 @@ fn native_syn_fails_closed_on_two_sided_owner_reorders() {
         RustBackend::Native,
     );
 
-    assert_eq!(
-        result.outcome,
-        ast_merge::ThreeWayMergeOutcome::Conflict,
-        "{:?}",
-        result.diagnostics
-    );
-    assert!(result.output.is_none());
-    assert_eq!(result.diagnostics[0].category, ast_merge::DiagnosticCategory::MergeConflict);
-    assert_eq!(result.diagnostics[0].path.as_deref(), Some("<owner-order>"));
-    assert_eq!(result.conflicts.len(), 1);
-    assert_eq!(result.conflicts[0].conflict_id, "rust-owner-order-divergence");
-    assert_eq!(result.conflicts[0].category, "owner_order_conflict");
-    assert_eq!(result.conflicts[0].fallback_scope, "full_file");
-    assert_eq!(result.conflicts[0].alternatives.len(), 3);
-    assert!(result.conflicts[0].alternatives.iter().all(|alternative| {
-        alternative.state == ast_merge::ConflictAlternativeState::Present
-            && !alternative.regions.is_empty()
-    }));
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean, "{result:?}");
+    assert_eq!(result.output.as_deref(), fixture["expected"]["output"].as_str());
 }
 
 #[test]
@@ -1499,7 +1491,7 @@ fn native_syn_preserves_unicode_crlf_comments_and_missing_final_newline() {
 }
 
 #[test]
-fn native_syn_reports_conflict_when_reorder_crosses_an_added_owner_gap() {
+fn native_syn_composes_a_reorder_with_an_addition_between() {
     let fixture =
         read_fixture(&["polyglot", "typed-core", "rust_merge3_reorder_crossed_gap_boundary.json"]);
     let input = &fixture["input"];
@@ -1511,10 +1503,8 @@ fn native_syn_reports_conflict_when_reorder_crosses_an_added_owner_gap() {
         RustBackend::Native,
     );
 
-    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Conflict, "{result:?}");
-    assert!(result.output.is_none());
-    assert_eq!(result.conflicts[0].conflict_id, "rust-owner-order-divergence");
-    assert_eq!(result.conflicts[0].path, "<owner-order>");
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean, "{result:?}");
+    assert_eq!(result.output.as_deref(), fixture["expected"]["output"].as_str());
 }
 
 #[test]

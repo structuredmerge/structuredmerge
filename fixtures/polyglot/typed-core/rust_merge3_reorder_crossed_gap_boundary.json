@@ -8,9 +8,7 @@
     "theirs": "fn a() {}\nfn x() {}\nfn b() {}\nfn c() {}\n"
   },
   "expected": {
-    "outcome": "conflict",
-    "diagnostic_category": "merge_conflict",
-    "conflict_id": "rust-owner-order-divergence",
-    "path": "<owner-order>"
+    "outcome": "clean",
+    "output": "fn b() {}\nfn a() {}\nfn x() {}\nfn c() {}\n"
   }
 }

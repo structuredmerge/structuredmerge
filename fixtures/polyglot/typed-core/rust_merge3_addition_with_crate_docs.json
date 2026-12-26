@@ -9,6 +9,6 @@
   },
   "expected": {
     "outcome": "clean",
-    "output": "//! crate docs\n\n// start docs\nfn start() {}\n\nfn alpha() {}\n// finish docs\nfn finish() {}\n"
+    "output": "//! crate docs\n\n// start docs\nfn start() {}\n\nfn alpha() {}\n\n// finish docs\nfn finish() {}\n"
   }
 }

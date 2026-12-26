@@ -520,8 +520,6 @@ pub(crate) fn execute_native_operation_with_service(
             .expect("selection checked above");
     let analyzer = if family == "bash" && input.operation.kind() == OperationKind::Merge2 {
         bash_merge::typed::directional_owners as Analyzer
-    } else if family == "rust" && input.operation.kind() == OperationKind::Merge2 {
-        rust_merge::directional::owners as Analyzer
     } else if family == "typescript" && input.operation.kind() == OperationKind::Merge2 {
         typescript_merge::directional::owners as Analyzer
     } else {
@@ -820,7 +818,7 @@ pub(crate) fn execute_native_operation_with_service(
             );
         }
     }
-    if family == "go" {
+    if matches!(family, "go" | "rust") {
         return crate::recursive_operation::execute(
             result,
             request,
@@ -829,7 +827,7 @@ pub(crate) fn execute_native_operation_with_service(
             context,
             service,
             provider,
-            go_merge::recursive::merge,
+            if family == "go" { go_merge::recursive::merge } else { rust_merge::recursive::merge },
         );
     }
     if input.operation.kind() == OperationKind::Merge2 {
@@ -843,8 +841,6 @@ pub(crate) fn execute_native_operation_with_service(
             analyzer,
             if family == "bash" {
                 bash_merge::directional::plan_insertions
-            } else if family == "rust" {
-                rust_merge::directional::plan_insertions
             } else if family == "typescript" {
                 typescript_merge::directional::plan_insertions
             } else {
@@ -980,10 +976,9 @@ pub(crate) fn execute_native_operation_with_service(
         }
         return finish(result, request, &evidence);
     }
-    let executed = if matches!(family, "bash" | "rust" | "typescript") {
+    let executed = if matches!(family, "bash" | "typescript") {
         let merge = match family {
             "bash" => bash_merge::typed::merge_documents,
-            "rust" => rust_merge::typed::merge_documents,
             "typescript" => typescript_merge::typed::merge_documents,
             _ => unreachable!("family was checked above"),
         };
@@ -1008,10 +1003,6 @@ pub(crate) fn execute_native_operation_with_service(
                 postprocess: match family {
                     "bash" => Some(
                         bash_merge::typed::line_selection_postprocessor
-                            as ast_merge::typed_merge::NativeOwnerPostprocessor,
-                    ),
-                    "rust" => Some(
-                        rust_merge::typed::line_selection_postprocessor
                             as ast_merge::typed_merge::NativeOwnerPostprocessor,
                     ),
                     "typescript" => Some(
