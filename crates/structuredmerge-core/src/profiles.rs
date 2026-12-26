@@ -10,12 +10,15 @@ pub(crate) const BASH_OWNERS: &str = "kernel.bash.owners.v1";
 pub(crate) const GO_OWNERS: &str = "kernel.go.owners.v1";
 pub(crate) const RUST_OWNERS: &str = "kernel.rust.owners.v1";
 pub(crate) const TYPESCRIPT_OWNERS: &str = "kernel.typescript.owners.v1";
+pub(crate) const TOML_DOCUMENT: &str = "kernel.toml.document.v1";
 
 const ALL_OPERATIONS: &[OperationKind] =
     &[OperationKind::Analyze, OperationKind::Diff2, OperationKind::Merge2, OperationKind::Merge3];
 const YAML_OPERATIONS: &[OperationKind] =
     &[OperationKind::Analyze, OperationKind::Diff2, OperationKind::Merge3];
 const GIT_OPERATIONS: &[OperationKind] = &[OperationKind::Merge3];
+/// A family with no owner model: merges only, by the recursive walk.
+const MERGE_OPERATIONS: &[OperationKind] = &[OperationKind::Merge2, OperationKind::Merge3];
 
 pub(crate) fn operation_parse_options(id: &str, operation: OperationKind) -> crate::ParseOptions {
     if matches!(id, JSON_NESTED | GIT_JSON) {
@@ -45,6 +48,7 @@ pub(crate) fn profile_operations(id: &str) -> &'static [OperationKind] {
     match id {
         YAML_MAPPING => YAML_OPERATIONS,
         GIT_JSON => GIT_OPERATIONS,
+        TOML_DOCUMENT => MERGE_OPERATIONS,
         JSON_NESTED | PYTHON_DECLARATIONS | BASH_OWNERS | GO_OWNERS | RUST_OWNERS
         | TYPESCRIPT_OWNERS => ALL_OPERATIONS,
         _ => &[],
@@ -125,6 +129,14 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             "no impl blocks, macro semantics or nested-body merge; membership plus existing-owner edits conflict",
         ),
         (
+            TOML_DOCUMENT,
+            "kernel.toml",
+            "toml",
+            vec!["toml"],
+            "merges by the recursive walk: a document's pairs and tables by key, a table's pairs by key, inline tables and arrays member by member on one line or many, arrays of tables by occurrence",
+            "merge2 and merge3 only; a table and the dotted keys that name the same value are different keys, as are a key written quoted and bare; a merge copies input bytes only, so a comma neither side has cannot be added",
+        ),
+        (
             TYPESCRIPT_OWNERS,
             "kernel.typescript",
             "typescript",
@@ -175,7 +187,7 @@ pub(crate) fn native_language<'a>(family: &'a str, dialect: Option<&str>) -> Opt
         ("typescript", None | Some("typescript")) => Some("typescript"),
         ("typescript", Some("tsx")) => Some("tsx"),
         (_, None) => Some(family),
-        ("bash" | "go" | "rust", Some(dialect)) if dialect == family => Some(family),
+        ("bash" | "go" | "rust" | "toml", Some(dialect)) if dialect == family => Some(family),
         _ => None,
     }
 }
