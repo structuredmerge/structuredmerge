@@ -309,6 +309,48 @@ fn owners_added_on_both_sides_keep_the_blank_line_each_one_controls() {
     }
 }
 
+/// The blank lines above a declaration are a unit of their own: they are merged apart from the
+/// declaration below them.
+#[test]
+fn the_gap_above_a_declaration_is_merged_apart_from_it() {
+    let parser = Parser::new("go");
+    for (name, base, ours, theirs, expected) in [
+        (
+            "one side adds the gap, the other edits the declaration below it",
+            "package main\n\nfunc a() {}\nfunc b() {}\n",
+            "package main\n\nfunc a() {}\n\nfunc b() {}\n",
+            "package main\n\nfunc a() {}\nfunc b() { println() }\n",
+            "package main\n\nfunc a() {}\n\nfunc b() { println() }\n",
+        ),
+        (
+            "an added declaration keeps the gap that followed it",
+            "package main\n\nfunc z() {}\n",
+            "package main\n\nfunc o() {}\n\nfunc z() {}\n",
+            "package main\n\nfunc t() {}\n\nfunc z() {}\n",
+            "package main\n\nfunc o() {}\n\nfunc t() {}\n\nfunc z() {}\n",
+        ),
+        (
+            "a gap above a removed declaration's comment stays below the one before it",
+            "package main\n\nfunc a() {}\n// c\nfunc c() {}\nfunc d() {}\n",
+            "package main\n\nfunc a() {}\n\n// c\nfunc c() {}\nfunc d() {}\n",
+            "package main\n\nfunc a() {}\nfunc d() {}\n",
+            "package main\n\nfunc a() {}\n\nfunc d() {}\n",
+        ),
+        (
+            "a removed declaration takes its own gap with it",
+            "package main\n\nfunc a() {}\n\nfunc c() {}\nfunc d() {}\n",
+            "package main\n\nfunc a() { println() }\n\nfunc c() {}\nfunc d() {}\n",
+            "package main\n\nfunc a() {}\nfunc d() {}\n",
+            "package main\n\nfunc a() { println() }\nfunc d() {}\n",
+        ),
+    ] {
+        let [base, ours, theirs] = parser.inputs([base, ours, theirs]);
+        let result = walk(&parser, &base, &ours, &theirs);
+        assert!(result.outcome.is_clean(), "{name}: {:?}", result.outcome.conflicts);
+        assert_eq!(result.output, expected, "{name}");
+    }
+}
+
 /// Each spec of a grouped import is an owner of its own, so import changes on both sides
 /// merge to the union of the two sets instead of replacing one whole group with another.
 #[test]

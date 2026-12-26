@@ -12,6 +12,14 @@
 
 ### Changed
 
+- **The blank lines above a keyed child are a unit of their own in the recursive walk** (spec slice 1060; `ast_merge::recursive_merge::LeadGap`, `MergeNode::lead`). The profile builder no longer makes them part of the child below them, and the walk merges them three ways apart from it.
+  - One side may change the gap while the other changes the child.
+  - A child one side removed takes its gap with it; in a delete-versus-edit conflict the gap is inside the conflict.
+  - A gap above a child's leading comment, directly below a keyed sibling, stays below that sibling when the child is removed.
+  - A child one side alone added keeps the gap that followed it when the child now after it brings none, so two children added before the same sibling stay apart.
+  - Not changed: unkeyed children keep the blank lines above them as part of them, and a two-way merge keeps every gap with its child.
+  - `ast_merge::merge_profile::{parsed_merge_tree, merge_parsed}` walk parsed sources through any profile; `go_merge::recursive` uses them.
+
 - **A merge profile can order the kinds of a group, and Go does** (`ast_merge::merge_profile::KindRule::rank`, `MergeNode::rank`). In a two-way merge a template-only child is moved, as little as possible, to sit after every destination child of a lower rank and before every one of a higher rank; destination children are never moved. Go ranks the package clause, then imports, then every other declaration. Without this a function the template has after a shared import landed between the destination's imports, which Go rejects and the tree-sitter grammar accepts. **`KindRule` and `MergeNode` gain a required `rank` field.**
 - **`go_merge::merge_go` is the recursive walk** (the two-way string facade, used by `smorg`'s Go merge driver). It no longer rebuilds the file from its declarations: destination bytes are kept as they are, a function both sides hold is walked, and a template-only declaration goes after the template sibling before it instead of at the end of the file.
 
