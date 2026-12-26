@@ -455,6 +455,10 @@ pub fn node_roles() -> Vec<NodeRole> {
     ]
 }
 
+/// The key of [`NormalizedTreeNode::metadata`] that holds what the parser
+/// reported of a node beyond its children: a name with no span of its own.
+pub const NATIVE_FACTS: &str = "native";
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct NormalizedTreeNode {
     pub id: String,

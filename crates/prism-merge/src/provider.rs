@@ -16,7 +16,7 @@ use tree_haver::{
 
 use crate::{
     BACKEND_ID, PACKAGE_NAME,
-    prism_tree::{fields, kind},
+    prism_tree::{fields, kind, name},
 };
 
 const LANGUAGE: &str = "ruby";
@@ -141,7 +141,11 @@ impl PrismProvider {
                     semantic_roles: vec![],
                     unsupported_features: vec![],
                     extensions: vec![],
-                    metadata: Default::default(),
+                    // A fact with no span of its own rides along on the node.
+                    metadata: name(&node)
+                        .map(|name| ("name".to_string(), serde_json::Value::String(name)))
+                        .into_iter()
+                        .collect(),
                     extra: Default::default(),
                 });
                 stack.extend(
@@ -326,6 +330,31 @@ mod tests {
         let class = document.node("prism:2").unwrap();
         assert_eq!(class.children[0].field_name.as_deref(), Some("constant_path"));
         assert_eq!(&source[class.span.range.start_byte..class.span.range.end_byte], source.trim());
+    }
+
+    #[test]
+    fn names_prism_holds_as_values_ride_along_on_their_nodes() {
+        let source = "LIMIT = 1\ndef self.hi(name) = puts(name)\n@seen ||= []\n";
+        let results = TreeHaverParseService::default()
+            .parse_batch(vec![request(source)], &registry().snapshot().unwrap(), &context())
+            .unwrap();
+        let nodes = results[0].normalized_nodes().unwrap();
+        let named: Vec<(&str, &str)> = nodes
+            .iter()
+            .filter_map(|node| {
+                let name = node.metadata.get(tree_haver::NATIVE_FACTS)?.get("name")?;
+                Some((node.kind.as_str(), name.as_str()))
+            })
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("ConstantWriteNode", "LIMIT"),
+                ("DefNode", "hi"),
+                ("CallNode", "puts"),
+                ("InstanceVariableOrWriteNode", "@seen"),
+            ]
+        );
     }
 
     #[test]
