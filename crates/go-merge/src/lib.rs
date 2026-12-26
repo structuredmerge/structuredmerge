@@ -1,10 +1,8 @@
 #![doc = include_str!("../README.md")]
 use ast_merge::{
-    ConformanceFamilyPlanContext, ConformanceFeatureProfileView, Diagnostic, DiagnosticCategory,
-    DiagnosticSeverity, FamilyFeatureProfile, MergeConflict, MergeResult, ParseResult,
-    PolicyReference, PolicySurface, SourcePreservingOwnerDocument, ThreeWayMergeOutcome,
-    ThreeWayMergeResult, merge_source_preserving_owners, normalized_parse_error_result,
-    parse_error_result, three_way_parse_error,
+    ConformanceFamilyPlanContext, ConformanceFeatureProfileView, FamilyFeatureProfile, MergeResult,
+    ParseResult, PolicyReference, PolicySurface, SourcePreservingOwnerDocument,
+    ThreeWayMergeResult, normalized_parse_error_result, parse_error_result,
 };
 use tree_haver::{
     BackendReference, NormalizedTreeIndex, NormalizedTreeNode, ParserRequest,
@@ -100,7 +98,7 @@ fn destination_wins_array_policy() -> PolicyReference {
     PolicyReference { surface: PolicySurface::Array, name: "destination_wins_array".to_string() }
 }
 
-fn parse_request(source: &str) -> ParserRequest {
+pub(crate) fn parse_request(source: &str) -> ParserRequest {
     ParserRequest {
         source: source.to_string(),
         language: "go".to_string(),
@@ -266,144 +264,15 @@ pub fn parse_go(source: &str, _dialect: GoDialect) -> ParseResult<GoAnalysis> {
     }
 }
 
+/// Three-way merge of Go source texts by the recursive walk over
+/// [`profile::GO_PROFILE`].
 pub fn merge_go_three_way(
     base_source: &str,
     ours_source: &str,
     theirs_source: &str,
     _dialect: GoDialect,
 ) -> ThreeWayMergeResult<String> {
-    let base = match parse_source_preserving_go(base_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("base", message),
-    };
-    let ours = match parse_source_preserving_go(ours_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("ours", message),
-    };
-    let theirs = match parse_source_preserving_go(theirs_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("theirs", message),
-    };
-
-    if go_membership_change_with_owner_edit(&base, &ours, &theirs) {
-        return conservative_membership_conflict();
-    }
-
-    merge_source_preserving_owners(base, ours, theirs, parse_source_preserving_go)
-}
-
-fn go_membership_change_with_owner_edit(
-    base: &SourcePreservingOwnerDocument,
-    ours: &SourcePreservingOwnerDocument,
-    theirs: &SourcePreservingOwnerDocument,
-) -> bool {
-    let grouped_ids = |document: &SourcePreservingOwnerDocument| {
-        document
-            .owners
-            .iter()
-            .filter(|owner| {
-                owner.id.starts_with("/var_group:")
-                    || owner.id.starts_with("/type_group:")
-                    || owner.id.starts_with("/const_group:")
-                    || owner.id.starts_with("/import_group:")
-            })
-            .map(|owner| owner.id.clone())
-            .collect::<std::collections::BTreeSet<_>>()
-    };
-    let base_groups = grouped_ids(base);
-    if grouped_ids(ours) != base_groups || grouped_ids(theirs) != base_groups {
-        return true;
-    }
-    let package_ids = |document: &SourcePreservingOwnerDocument| {
-        document
-            .owners
-            .iter()
-            .filter(|owner| owner.id.starts_with("/package:"))
-            .map(|owner| owner.id.clone())
-            .collect::<std::collections::BTreeSet<_>>()
-    };
-    let base_packages = package_ids(base);
-    if package_ids(ours) != base_packages || package_ids(theirs) != base_packages {
-        return true;
-    }
-
-    let base_ids =
-        base.owners.iter().map(|owner| owner.id.as_str()).collect::<std::collections::HashSet<_>>();
-    let ours_ids =
-        ours.owners.iter().map(|owner| owner.id.as_str()).collect::<std::collections::HashSet<_>>();
-    let theirs_ids = theirs
-        .owners
-        .iter()
-        .map(|owner| owner.id.as_str())
-        .collect::<std::collections::HashSet<_>>();
-    let membership_changed = base_ids != ours_ids || base_ids != theirs_ids;
-    if !membership_changed {
-        return false;
-    }
-    ast_merge::unmanaged_source_fingerprint(ours) != ast_merge::unmanaged_source_fingerprint(theirs)
-}
-
-/// True when grouped declarations and package clauses are identical in all three tips, so the only
-/// membership change is among individually named owners.
-pub(crate) fn go_plain_membership_change(
-    base: &SourcePreservingOwnerDocument,
-    ours: &SourcePreservingOwnerDocument,
-    theirs: &SourcePreservingOwnerDocument,
-) -> bool {
-    let structural_ids = |document: &SourcePreservingOwnerDocument| {
-        document
-            .owners
-            .iter()
-            .filter(|owner| {
-                owner.id.starts_with("/package:")
-                    || owner.id.starts_with("/var_group:")
-                    || owner.id.starts_with("/type_group:")
-                    || owner.id.starts_with("/const_group:")
-                    || owner.id.starts_with("/import_group:")
-            })
-            .map(|owner| owner.id.clone())
-            .collect::<std::collections::BTreeSet<_>>()
-    };
-    let base_ids = structural_ids(base);
-    structural_ids(ours) == base_ids && structural_ids(theirs) == base_ids
-}
-
-pub(crate) const GO_MEMBERSHIP_CONFLICT_ID: &str = "go-unmanaged-source";
-
-fn conservative_membership_conflict() -> ThreeWayMergeResult<String> {
-    let conflict = MergeConflict {
-        conflict_id: GO_MEMBERSHIP_CONFLICT_ID.to_string(),
-        category: "unmanaged_source_change".to_string(),
-        path: "<unmanaged-source>".to_string(),
-        fallback_scope: "full_file".to_string(),
-        message: "Go owner membership changed alongside an existing owner edit; source ownership is unproven"
-            .to_string(),
-        alternatives: vec![],
-    };
-    ThreeWayMergeResult {
-        outcome: ThreeWayMergeOutcome::Conflict,
-        diagnostics: vec![Diagnostic {
-            severity: DiagnosticSeverity::Error,
-            category: DiagnosticCategory::MergeConflict,
-            message: conflict.message.clone(),
-            path: Some(conflict.path.clone()),
-            review: None,
-        }],
-        conflicts: vec![conflict],
-        output: None,
-        policies: vec![],
-    }
-}
-
-fn parse_source_preserving_go(source: &str) -> Result<SourcePreservingOwnerDocument, String> {
-    let parsed = parse_normalized_with_language_pack(&parse_request(source));
-    if !parsed.ok {
-        return Err(parsed.diagnostics.join("; "));
-    }
-    if !parsed.source_fragments_available {
-        return Err("Go parser did not retain source fragments".to_string());
-    }
-    project_go_owners(source, &parsed.root_id, &parsed.nodes).map(|analysis| analysis.document)
+    recursive::merge_text(base_source, ours_source, theirs_source)
 }
 
 /// Project supported Go declarations and imports as whole source owners.

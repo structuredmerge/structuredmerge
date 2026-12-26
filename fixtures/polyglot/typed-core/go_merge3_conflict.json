@@ -2,7 +2,7 @@
   "id": "go_merge3_conflict",
   "category": "go_common_merge3",
   "call": "go_common_merge3",
-  "description": "Shared typed Go merge3 contract: go_merge3_conflict",
+  "description": "Both sides change one line of a Go function differently. The Rust host's recursive merge scopes the conflict to that line: the review shows the three versions of the line in place and the rest of the file merged. The native Ruby provider reports the whole declaration with its comment.",
   "input": {
     "base": "package main\n// é\nfunc f() { println(1) }\nfunc g() { println(1) }\n",
     "ours": "package main\n// é\nfunc f() { println(2) }\nfunc g() { println(1) }\n",
@@ -27,6 +27,6 @@
   ],
   "expected_conflicted_output": {
     "ruby_native": "<<<<<<< ours\npackage main\n// é\nfunc f() { println(2) }\nfunc g() { println(1) }\n||||||| base\npackage main\n// é\nfunc f() { println(1) }\nfunc g() { println(1) }\n=======\npackage main\n// é\nfunc f() { println(3) }\nfunc g() { println(1) }\n>>>>>>> theirs\n",
-    "rust_host": "package main\n<<<<<<< ours\n// é\nfunc f() { println(2) }\n||||||| base\n// é\nfunc f() { println(1) }\n=======\n// é\nfunc f() { println(3) }\n>>>>>>> theirs\nfunc g() { println(1) }\n"
+    "rust_host": "package main\n// é\n<<<<<<< ours\nfunc f() { println(2) }\n||||||| base\nfunc f() { println(1) }\n=======\nfunc f() { println(3) }\n>>>>>>> theirs\nfunc g() { println(1) }\n"
   }
 }

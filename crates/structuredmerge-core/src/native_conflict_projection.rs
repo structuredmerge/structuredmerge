@@ -477,12 +477,6 @@ fn project_membership_guard(
             bash_merge::typed::owners as Analyzer,
             bash_merge::typed::unmanaged_source_conflict as Guard,
         ),
-        "kernel.go" => (
-            crate::profiles::GO_OWNERS,
-            "go.membership_with_owner_edit",
-            go_merge::typed::owners as Analyzer,
-            go_merge::typed::membership_conflict as Guard,
-        ),
         "kernel.rust" => (
             crate::profiles::RUST_OWNERS,
             "rust.membership_with_owner_edit",

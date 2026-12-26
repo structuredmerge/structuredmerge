@@ -66,7 +66,7 @@ fn merge3_output(base: &str, ours: &str, theirs: &str) -> (bool, Option<String>)
 }
 
 #[test]
-fn owner_membership_changes_with_independent_edits_merge_by_whole_line_selection() {
+fn membership_changes_and_edits_inside_one_declaration_merge() {
     // (name, base, ours, theirs, expected output; None = must stay fail-closed)
     let cases: Vec<(&str, &str, &str, &str, Option<&str>)> = vec![
         (
@@ -119,18 +119,41 @@ fn owner_membership_changes_with_independent_edits_merge_by_whole_line_selection
             None,
         ),
         (
-            "floating comment beside a deleted owner stays fail-closed",
-            "package main\n\nfunc a() {}\n\n// floating note\n\nfunc b() { return 1 }\n",
-            "package main\n\n// floating note\n\nfunc b() { return 1 }\n",
-            "package main\n\nfunc a() {}\n\n// floating note\n\nfunc b() { return 2 }\n",
+            "both sides edit different statements of one function",
+            "package main\n\nfunc a() {\n\tx := 1\n\tprintln(x)\n\ty := 1\n\tprintln(y)\n}\n",
+            "package main\n\nfunc a() {\n\tx := 2\n\tprintln(x)\n\ty := 1\n\tprintln(y)\n}\n",
+            "package main\n\nfunc a() {\n\tx := 1\n\tprintln(x)\n\ty := 2\n\tprintln(y)\n}\n",
+            Some("package main\n\nfunc a() {\n\tx := 2\n\tprintln(x)\n\ty := 2\n\tprintln(y)\n}\n"),
+        ),
+        (
+            "both sides add a different import to one block",
+            "package main\n\nimport (\n\t\"fmt\"\n)\n\nfunc a() { fmt.Println() }\n",
+            "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc a() { fmt.Println() }\n",
+            "package main\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\nfunc a() { fmt.Println() }\n",
+            Some(
+                "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"strings\"\n)\n\nfunc a() { fmt.Println() }\n",
+            ),
+        ),
+        (
+            "both sides edit one statement differently",
+            "package main\n\nfunc a() {\n\tx := 1\n}\n",
+            "package main\n\nfunc a() {\n\tx := 2\n}\n",
+            "package main\n\nfunc a() {\n\tx := 3\n}\n",
             None,
         ),
         (
-            "grouped declaration membership keeps the Go guard",
+            "floating comment beside a deleted owner stays",
+            "package main\n\nfunc a() {}\n\n// floating note\n\nfunc b() { return 1 }\n",
+            "package main\n\n// floating note\n\nfunc b() { return 1 }\n",
+            "package main\n\nfunc a() {}\n\n// floating note\n\nfunc b() { return 2 }\n",
+            Some("package main\n\n// floating note\n\nfunc b() { return 2 }\n"),
+        ),
+        (
+            "a member added to a grouped declaration merges with an edit elsewhere",
             "package main\n\nvar (\n\tx = 1\n)\n\nfunc b() { return 1 }\n",
             "package main\n\nvar (\n\tx = 1\n\ty = 2\n)\n\nfunc b() { return 1 }\n",
             "package main\n\nvar (\n\tx = 1\n)\n\nfunc b() { return 2 }\n",
-            None,
+            Some("package main\n\nvar (\n\tx = 1\n\ty = 2\n)\n\nfunc b() { return 2 }\n"),
         ),
     ];
     for (name, base, ours, theirs, expected) in cases {

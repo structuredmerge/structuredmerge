@@ -76,18 +76,58 @@ impl MergeConflictKind {
             Self::InsertInsert => "insert_insert",
         }
     }
+
+    /// What happened, in words.
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::EditEdit => "ours and theirs changed this differently",
+            Self::DeleteEdit => "one side removed what the other side changed",
+            Self::InsertInsert => {
+                "ours and theirs added different content at one place where order matters"
+            }
+        }
+    }
 }
 
 /// A conflict, scoped to the node where the walk decided it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScopedConflict {
-    /// Path of the nearest keyed ancestors, `/function:run`.
     pub path: String,
-    /// The child group the conflict was found in.
     pub level: String,
     pub kind: MergeConflictKind,
-    /// The output bytes standing in for the conflict (ours' side).
+    /// The stand-in for the conflict in the merged text.
     pub output_range: Range<usize>,
+    /// What each revision holds at the conflict: byte ranges of its own
+    /// text, in order. Empty where the revision has nothing there.
+    pub base: Vec<Range<usize>>,
+    pub ours: Vec<Range<usize>>,
+    pub theirs: Vec<Range<usize>>,
+}
+
+/// The three sides of a conflict, as ranges of each revision's text.
+#[derive(Default)]
+struct Sides {
+    base: Vec<Range<usize>>,
+    ours: Vec<Range<usize>>,
+    theirs: Vec<Range<usize>>,
+}
+
+/// The whole of a text as a conflict side; nothing when it is empty.
+fn whole(text: &str) -> Vec<Range<usize>> {
+    std::iter::once(0..text.len()).filter(|range| !range.is_empty()).collect()
+}
+
+/// The ranges of a run of children, joined where they touch.
+fn regions<'i>(items: impl IntoIterator<Item = &'i MergeNode>) -> Vec<Range<usize>> {
+    let mut joined = Vec::<Range<usize>>::new();
+    for node in items {
+        match joined.last_mut() {
+            Some(last) if last.end == node.range.start => last.end = node.range.end,
+            _ if node.range.is_empty() => {}
+            _ => joined.push(node.range.clone()),
+        }
+    }
+    joined
 }
 
 /// One decision of the walk.
@@ -122,6 +162,61 @@ impl RecursiveMergeOutcome {
     /// The merged text. With conflicts, each one holds ours' side.
     pub fn render(&self, sources: &MergeSources<'_>) -> String {
         self.pieces.iter().map(|piece| &sources.of(piece.revision)[piece.range.clone()]).collect()
+    }
+
+    /// The merged text as the input bytes it copies, in output order.
+    pub fn source_segments(
+        &self,
+        sources: &MergeSources<'_>,
+    ) -> Vec<crate::byte_evidence::SourceByteSegment> {
+        let (mut output, mut segments) = (String::new(), Vec::new());
+        for piece in &self.pieces {
+            crate::byte_evidence::append_source_segment(
+                &mut output,
+                &mut segments,
+                sources.of(piece.revision),
+                piece.revision,
+                tree_haver::ByteRange { start_byte: piece.range.start, end_byte: piece.range.end },
+                None,
+            );
+        }
+        segments
+    }
+
+    /// The merged text with each conflict shown in place as a marker block
+    /// holding ours, base and theirs. Everything outside the blocks is
+    /// merged. Also gives each conflict's block as a range of the text.
+    pub fn render_review(&self, sources: &MergeSources<'_>) -> (String, Vec<Range<usize>>) {
+        let merged = self.render(sources);
+        let mut review = String::with_capacity(merged.len());
+        let mut blocks = Vec::with_capacity(self.conflicts.len());
+        let mut at = 0;
+        let side = |review: &mut String, text: &str, ranges: &[Range<usize>]| {
+            for range in ranges {
+                review.push_str(&text[range.clone()]);
+            }
+            if !review.ends_with('\n') {
+                review.push('\n');
+            }
+        };
+        for conflict in &self.conflicts {
+            review.push_str(&merged[at..conflict.output_range.start]);
+            at = conflict.output_range.end;
+            if !review.is_empty() && !review.ends_with('\n') {
+                review.push('\n');
+            }
+            let start = review.len();
+            review.push_str("<<<<<<< ours\n");
+            side(&mut review, sources.ours, &conflict.ours);
+            review.push_str("||||||| base\n");
+            side(&mut review, sources.base, &conflict.base);
+            review.push_str("=======\n");
+            side(&mut review, sources.theirs, &conflict.theirs);
+            review.push_str(">>>>>>> theirs\n");
+            blocks.push(start..review.len());
+        }
+        review.push_str(&merged[at..]);
+        (review, blocks)
     }
 }
 
@@ -244,6 +339,7 @@ impl<'a> Walk<'a> {
         level: &str,
         kind: MergeConflictKind,
         stand_in: &[(SourceRevision, Range<usize>)],
+        sides: Sides,
     ) {
         let start = self.length;
         for (revision, range) in stand_in {
@@ -254,6 +350,9 @@ impl<'a> Walk<'a> {
             level: level.to_string(),
             kind,
             output_range: start..self.length,
+            base: sides.base,
+            ours: sides.ours,
+            theirs: sides.theirs,
         });
     }
 
@@ -374,6 +473,17 @@ impl<'a> Walk<'a> {
                     {
                         let shown =
                             base.map_or(self.text(Ours, ours), |base| self.text(Base, base));
+                        // A conflict is never smaller than a line: a line whose
+                        // tokens conflict is itself the conflict.
+                        let line = matches!(ours.shape, MergeShape::Line).then(|| {
+                            (
+                                self.outcome.pieces.len(),
+                                self.outcome.pieces.last().cloned(),
+                                self.length,
+                                self.outcome.conflicts.len(),
+                                self.outcome.decisions.len(),
+                            )
+                        });
                         self.decide(path, level, shown, "descend");
                         let base_items =
                             base_group.flatten().map(|group| group.items).unwrap_or_default();
@@ -385,6 +495,29 @@ impl<'a> Walk<'a> {
                             &ours_group.items,
                             &theirs_group.items,
                         );
+                        if let Some((pieces, last, length, conflicts, decisions)) = line
+                            && self.outcome.conflicts.len() > conflicts
+                        {
+                            self.outcome.pieces.truncate(pieces);
+                            if let (Some(kept), Some(last)) = (self.outcome.pieces.last_mut(), last)
+                            {
+                                *kept = last;
+                            }
+                            self.length = length;
+                            self.outcome.conflicts.truncate(conflicts);
+                            self.outcome.decisions.truncate(decisions);
+                            self.conflict(
+                                path,
+                                level,
+                                MergeConflictKind::EditEdit,
+                                &[(Ours, ours.range.clone())],
+                                Sides {
+                                    base: regions(base),
+                                    ours: regions([ours]),
+                                    theirs: regions([theirs]),
+                                },
+                            );
+                        }
                     }
                     _ if two_way => {
                         self.prefer(path, level, ours, theirs);
@@ -394,17 +527,24 @@ impl<'a> Walk<'a> {
                         level,
                         MergeConflictKind::EditEdit,
                         &[(Ours, ours.range.clone())],
+                        Sides {
+                            base: regions(base),
+                            ours: regions([ours]),
+                            theirs: regions([theirs]),
+                        },
                     ),
                 }
             }
             (Some(base), Some(kept), None) | (Some(base), None, Some(kept)) => {
                 let revision = if ours.is_some() { Ours } else { Theirs };
                 if self.text(Base, base) != self.text(revision, kept) {
+                    let (ours, theirs) = (regions(ours), regions(theirs));
                     self.conflict(
                         path,
                         level,
                         MergeConflictKind::DeleteEdit,
                         &[(revision, kept.range.clone())],
+                        Sides { base: regions([base]), ours, theirs },
                     );
                 }
             }
@@ -621,7 +761,9 @@ impl<'a> Walk<'a> {
             };
             let stand_in =
                 items.iter().map(|item| (side, item.node.range.clone())).collect::<Vec<_>>();
-            self.conflict(path, level, kind, &stand_in);
+            let of = |items: &[Item<'a>]| regions(items.iter().map(|item| &item.node));
+            let sides = Sides { base: of(base), ours: of(ours), theirs: of(theirs) };
+            self.conflict(path, level, kind, &stand_in, sides);
         }
     }
 
@@ -661,15 +803,23 @@ impl<'a> Walk<'a> {
         let find = |items: &'_ [Item<'a>], id: &Option<String>| {
             items.iter().position(|item| &item.id == id)
         };
-        let ours_adds = ours
-            .iter()
-            .any(|item| find(base, &item.id).is_none() && find(theirs, &item.id).is_none());
-        let mut theirs_only = Vec::new();
+        let added = |item: &Item<'a>, other: &[Item<'a>]| {
+            find(base, &item.id).is_none() && find(other, &item.id).is_none()
+        };
+        // Both sides add different children to an ordered run: their order is
+        // undecided, so the additions are the conflict.
+        let undecided = order == ChildOrder::Ordered
+            && ours.iter().any(|item| added(item, theirs))
+            && theirs.iter().any(|item| added(item, ours));
         for item in ours {
+            if undecided && added(item, theirs) {
+                continue;
+            }
             let base_item = find(base, &item.id).map(|index| &base[index]);
             let theirs_item = find(theirs, &item.id).map(|index| &theirs[index]);
             self.child(path, level, base_item, Some(item), theirs_item);
         }
+        let mut theirs_only = Vec::new();
         for item in theirs {
             if find(ours, &item.id).is_some() {
                 continue;
@@ -679,16 +829,27 @@ impl<'a> Walk<'a> {
                 None => theirs_only.push(item),
             }
         }
-        if theirs_only.is_empty() {
+        if !undecided {
+            for item in theirs_only {
+                self.child(path, level, None, None, Some(item));
+            }
             return;
         }
-        if ours_adds && order == ChildOrder::Ordered {
-            self.conflict(path, level, MergeConflictKind::InsertInsert, &[]);
-            return;
-        }
-        for item in theirs_only {
-            self.child(path, level, None, None, Some(item));
-        }
+        let ours_only = ours
+            .iter()
+            .filter(|item| added(item, theirs))
+            .map(|item| &item.node)
+            .collect::<Vec<_>>();
+        let stand_in = ours_only
+            .iter()
+            .map(|node| (SourceRevision::Ours, node.range.clone()))
+            .collect::<Vec<_>>();
+        let sides = Sides {
+            base: Vec::new(),
+            ours: regions(ours_only),
+            theirs: regions(theirs_only.iter().map(|item| &item.node)),
+        };
+        self.conflict(path, level, MergeConflictKind::InsertInsert, &stand_in, sides);
     }
 
     /// Children with no base between them: both sides added them, or the
@@ -742,7 +903,12 @@ impl<'a> Walk<'a> {
             } else {
                 let stand_in =
                     ours_run.iter().map(|item| (Ours, item.node.range.clone())).collect::<Vec<_>>();
-                self.conflict(path, level, MergeConflictKind::InsertInsert, &stand_in);
+                let sides = Sides {
+                    base: Vec::new(),
+                    ours: regions(ours_run.iter().map(|item| &item.node)),
+                    theirs: regions(theirs_run.iter().map(|item| &item.node)),
+                };
+                self.conflict(path, level, MergeConflictKind::InsertInsert, &stand_in, sides);
             }
             let Some((ours_to, theirs_to)) = stable else { break };
             self.child(path, level, None, Some(&ours[ours_to]), Some(&theirs[theirs_to]));
@@ -1010,9 +1176,94 @@ pub fn merge_with_floor(
             level: "root".to_string(),
             kind: MergeConflictKind::EditEdit,
             output_range: 0..output.len(),
+            base: whole(sources.base),
+            ours: whole(sources.ours),
+            theirs: whole(sources.theirs),
         });
         FlooredMerge { outcome, output, floor: None }
     } else {
         FlooredMerge { outcome, output, floor: None }
+    }
+}
+
+impl FlooredMerge {
+    /// This result as the three-way merge result families report. A conflict
+    /// names what each revision holds at it; the merged text is withheld.
+    pub fn three_way_result(
+        self,
+        sources: &MergeSources<'_>,
+    ) -> crate::ThreeWayMergeResult<String> {
+        use crate::{
+            ConflictAlternative, ConflictAlternativeState, Diagnostic, DiagnosticCategory,
+            DiagnosticSeverity, MergeConflict, OwnedSourceRegion, ThreeWayMergeOutcome,
+        };
+        if self.outcome.is_clean() {
+            return crate::ThreeWayMergeResult {
+                outcome: ThreeWayMergeOutcome::Clean,
+                diagnostics: vec![],
+                conflicts: vec![],
+                output: Some(self.output),
+                policies: vec![],
+            };
+        }
+        let line = |text: &str, offset: usize| text[..offset].matches('\n').count() + 1;
+        let conflicts = self
+            .outcome
+            .conflicts
+            .iter()
+            .enumerate()
+            .map(|(index, conflict)| {
+                let side = |revision, name: &str, text: &str, ranges: &[Range<usize>]| {
+                    ConflictAlternative {
+                        revision,
+                        state: if ranges.is_empty() {
+                            ConflictAlternativeState::Absent
+                        } else {
+                            ConflictAlternativeState::Present
+                        },
+                        regions: ranges
+                            .iter()
+                            .enumerate()
+                            .map(|(part, range)| OwnedSourceRegion {
+                                node_id: format!("conflict.{index}:{name}:{part}"),
+                                region_kind: conflict.level.clone(),
+                                start_byte: range.start,
+                                end_byte: range.end,
+                                start_line: line(text, range.start),
+                                end_line: line(text, range.end.max(range.start + 1) - 1),
+                            })
+                            .collect(),
+                    }
+                };
+                MergeConflict {
+                    conflict_id: format!("conflict.{index}"),
+                    category: conflict.kind.as_str().to_string(),
+                    path: if conflict.path.is_empty() { "/".into() } else { conflict.path.clone() },
+                    fallback_scope: conflict.level.clone(),
+                    message: conflict.kind.message().to_string(),
+                    alternatives: vec![
+                        side(SourceRevision::Base, "base", sources.base, &conflict.base),
+                        side(SourceRevision::Ours, "ours", sources.ours, &conflict.ours),
+                        side(SourceRevision::Theirs, "theirs", sources.theirs, &conflict.theirs),
+                    ],
+                }
+            })
+            .collect::<Vec<_>>();
+        crate::ThreeWayMergeResult {
+            outcome: ThreeWayMergeOutcome::Conflict,
+            diagnostics: conflicts
+                .iter()
+                .map(|conflict| Diagnostic {
+                    severity: DiagnosticSeverity::Error,
+                    category: DiagnosticCategory::MergeConflict,
+                    message: conflict.message.clone(),
+                    path: Some(conflict.path.clone()),
+                    review: None,
+                })
+                .collect(),
+            conflicts,
+            output: None,
+            policies: vec![],
+        }
     }
 }

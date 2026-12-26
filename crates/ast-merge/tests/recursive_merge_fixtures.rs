@@ -70,14 +70,28 @@ fn text_profile_conforms_to_the_recursive_merge_cases() {
                 outcome.decisions
             );
         }
+        let texts = |key: &str| case[key].as_str().unwrap_or("");
+        let sources = MergeSources {
+            base: texts("base_source"),
+            ours: texts("ours_source"),
+            theirs: texts("theirs_source"),
+        };
         for (conflict, made) in
             expected["conflicts"].as_array().into_iter().flatten().zip(&outcome.conflicts)
         {
             assert_eq!(made.level, conflict["level"].as_str().unwrap(), "{name}");
             assert_eq!(made.kind.as_str(), conflict["kind"].as_str().unwrap(), "{name}");
+            for (side, text, ranges) in [
+                ("base", sources.base, &made.base),
+                ("ours", sources.ours, &made.ours),
+                ("theirs", sources.theirs, &made.theirs),
+            ] {
+                let held = ranges.iter().map(|range| &text[range.clone()]).collect::<String>();
+                assert_eq!(held, conflict[side].as_str().unwrap_or(""), "{name}: {side}");
+            }
         }
-        for text in expected["must_contain_outside_conflicts"].as_array().into_iter().flatten() {
-            assert!(output.contains(text.as_str().unwrap()), "{name}: {output:?} lacks {text}");
+        if let Some(review) = expected["review"].as_str() {
+            assert_eq!(outcome.render_review(&sources).0, review, "{name}");
         }
     }
 }

@@ -151,7 +151,7 @@ fn diff_reports_owner_and_whole_document_changes() {
 }
 
 #[test]
-fn merge3_preserves_native_decisions_and_verifies_every_clean_output() {
+fn merge3_verifies_every_clean_output_and_agrees_with_the_text_entry_point() {
     for texts in [[BASE, OURS, THEIRS], [BASE; 3], [BASE, BASE, OURS]] {
         let expected =
             go_merge::merge_go_three_way(texts[0], texts[1], texts[2], go_merge::GoDialect::Go);
@@ -170,7 +170,7 @@ fn merge3_preserves_native_decisions_and_verifies_every_clean_output() {
 }
 
 #[test]
-fn conflict_preview_localizes_the_go_owner_and_keeps_its_leading_comment() {
+fn a_conflict_is_scoped_to_its_line_and_the_rest_of_the_file_is_merged() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../fixtures/polyglot/typed-core/go_merge3_conflict.json"
     ))
@@ -187,12 +187,57 @@ fn conflict_preview_localizes_the_go_owner_and_keeps_its_leading_comment() {
         result.conflicted_output.as_deref(),
         fixture["expected_conflicted_output"]["rust_host"].as_str()
     );
-    assert_eq!(result.render_report["strategy"], "localized-conflict-review");
+    assert_eq!(result.render_report["strategy"], "scoped-conflict-review");
     assert_eq!(result.render_report["artifact_kind"], "unresolved-conflict-review");
+    assert_eq!(result.render_report["outside_conflicts"], "merged");
+    let [ConflictRecord::Canonical(conflict)] = result.conflicts.as_slice() else {
+        panic!("{:?}", result.conflicts)
+    };
+    assert_eq!(conflict.code, "merge.edit_edit");
+    assert_eq!(conflict.subject.structural_path.as_deref(), Some("/function:f"));
+    assert_eq!(conflict.subject.whole_document, Some(false));
+    assert_eq!(conflict.classification.extra["level"], "lines");
+    assert_eq!(conflict.classification.extra["kind"], "edit_edit");
+    assert_eq!(conflict.localization.status, LocalizationStatus::Exact);
+    for (alternative, text) in conflict.alternatives.iter().zip([base, ours, theirs]) {
+        let [region] = alternative.regions.as_slice() else { panic!("{alternative:?}") };
+        let held = &text[region.range.start_byte..region.range.end_byte];
+        assert!(held.starts_with("func f() { println("), "{held:?}");
+        assert!(held.ends_with('\n') && held.lines().count() == 1, "{held:?}");
+    }
+    let block = &conflict.localization.extra["review_range"];
+    let review = result.conflicted_output.as_deref().unwrap();
+    let shown = &review[block["start_byte"].as_u64().unwrap() as usize
+        ..block["end_byte"].as_u64().unwrap() as usize];
+    assert!(shown.starts_with("<<<<<<< ours\n") && shown.ends_with(">>>>>>> theirs\n"));
+    assert!(result.verification.extra["floor"].is_null());
 }
 
 #[test]
-fn owner_deletion_with_independent_edit_merges_cleanly_through_line_selection() {
+fn changes_inside_one_function_merge_and_every_decision_is_reported() {
+    let body = |x: u8, y: u8| {
+        format!(
+            "package main\n\nfunc a() {{\n\tx := {x}\n\tprintln(x)\n\ty := {y}\n\tprintln(y)\n}}\n"
+        )
+    };
+    let (result, request) = run(request("merge3", &[&body(1, 1), &body(2, 1), &body(1, 2)]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some(body(2, 2).as_str()));
+    assert_eq!(result.render_report["strategy"], "source-plan");
+    let decisions = result.verification.extra["merge_decisions"].as_array().unwrap();
+    for (child, rule) in [("x := 1", "changed_in_ours"), ("y := 1", "changed_in_theirs")] {
+        assert!(
+            decisions.iter().any(|decision| decision["path"] == "/function:a"
+                && decision["child"] == child
+                && decision["rule"] == rule),
+            "{decisions:?}"
+        );
+    }
+    result.validate_against(&request).unwrap();
+}
+
+#[test]
+fn a_deletion_merges_with_an_edit_elsewhere() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../fixtures/polyglot/typed-core/go_merge3_membership_edit_conflict.json"
     ))
@@ -211,7 +256,7 @@ fn owner_deletion_with_independent_edit_merges_cleanly_through_line_selection() 
 }
 
 #[test]
-fn membership_additions_merge_with_independent_function_edits_like_ruby() {
+fn an_addition_merges_with_an_edit_elsewhere() {
     for texts in [
         [BASE.to_string(), OURS.to_string(), format!("{BASE}func added() {{}}\n")],
         [BASE.to_string(), format!("{OURS}func added() {{}}\n"), BASE.to_string()],
@@ -373,59 +418,4 @@ fn directional_go_rejects_unproven_headers_and_ambiguous_placement() {
         assert!(result.output.is_none());
         assert!(result.verification.retained_source_regions.is_none());
     }
-}
-
-#[test]
-fn guard_projection_rejects_source_swaps_and_wrong_provider_identity() {
-    use ast_merge::typed_merge::{NativeOwnerEngine, merge_native_sources_with_engine};
-    let conflicting_theirs = BASE.replacen("println(1)", "println(3)", 1);
-    let input = request("merge3", &[BASE, OURS, &conflicting_theirs])
-        .validate(100000, |_, _| panic!())
-        .unwrap();
-    let parses = [SourceRole::Base, SourceRole::Ours, SourceRole::Theirs]
-        .map(|role| {
-            let source = &input.request().sources[&role];
-            let bytes = input.sources().get(&source.source_id).unwrap().bytes().to_vec();
-            ParseRequest {
-                schema: PARSE_REQUEST_SCHEMA.into(),
-                request_id: format!("{role:?}"),
-                source: source_input(source.source_id.clone(), role, SourceEncoding::Utf8, bytes)
-                    .unwrap(),
-                language: "go".into(),
-                dialect: None,
-                selection: ParserSelection {
-                    backend_id: Some("go.common".into()),
-                    preference: vec![],
-                    required_capabilities: vec![],
-                },
-                options: ParseOptions::default(),
-                metadata: Default::default(),
-                extra: Default::default(),
-            }
-        })
-        .to_vec();
-    let (snapshot, context) = setup();
-    let mut execution = merge_native_sources_with_engine(
-        "go",
-        parses,
-        &TreeHaverParseService::default(),
-        &snapshot,
-        &context,
-        NativeOwnerEngine {
-            analyze_with_diagnostics: None,
-            analyze: go_merge::typed::owners,
-            merge: go_merge::typed::merge_documents,
-            postprocess: None,
-        },
-    )
-    .unwrap();
-    let project = |execution: &ast_merge::typed_merge::NativeMergeExecution, provider| {
-        native_conflict_projection::project_native_merge_conflicts(execution, &input, provider)
-    };
-    assert!(project(&execution, "kernel.go").is_ok());
-    assert!(project(&execution, "kernel.bash").is_err());
-    execution.rendered.result.conflicts[0].message.push_str(" display-only wording");
-    assert!(project(&execution, "kernel.go").is_ok());
-    execution.input_parses.swap(0, 1);
-    assert!(project(&execution, "kernel.go").is_err());
 }
