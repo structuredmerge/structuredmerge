@@ -18,6 +18,7 @@ ast-template = { version = "0.6.0", path = "../ast-template" }
 bash-merge = { version = "0.6.0", path = "../bash-merge" }
 go-merge = { version = "0.6.0", path = "../go-merge" }
 json-merge = { version = "0.6.0", path = "../json-merge" }
+markdown-merge = { version = "0.6.0", path = "../markdown-merge" }
 python-merge = { version = "0.6.0", path = "../python-merge" }
 rbs-merge = { version = "0.6.0", path = "../rbs-merge" }
 rust-merge = { version = "0.6.0", path = "../rust-merge" }

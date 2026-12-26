@@ -462,6 +462,9 @@ pub(crate) fn execute_native_operation_with_service(
         Some(crate::profiles::TOML_DOCUMENT) => {
             ("toml", "kernel.toml", |_| Err("TOML has no owner analysis".into()))
         }
+        Some(crate::profiles::MARKDOWN_SECTIONS) => {
+            ("markdown", "kernel.markdown", |_| Err("Markdown has no owner analysis".into()))
+        }
         Some(crate::profiles::RBS_DECLARATIONS) => {
             ("rbs", "kernel.rbs", |_| Err("RBS has no owner analysis".into()))
         }
@@ -535,8 +538,10 @@ pub(crate) fn execute_native_operation_with_service(
             OperationPolicy::Analyze(policy) => crate::native_analysis_projection::supports(policy),
             OperationPolicy::Merge3(policy) => {
                 policy.render_policy == "source-preserving"
-                    && (!matches!(family, "bash" | "go" | "rbs" | "rust" | "toml" | "typescript")
-                        || (policy.labels.is_none() && policy.conflict_marker_size.is_none()))
+                    && (!matches!(
+                        family,
+                        "bash" | "go" | "markdown" | "rbs" | "rust" | "toml" | "typescript"
+                    ) || (policy.labels.is_none() && policy.conflict_marker_size.is_none()))
                     && policy.extra.is_empty()
                     && policy.fallback_policy.as_deref().is_none_or(|policy| policy == "none")
             }
@@ -816,6 +821,7 @@ pub(crate) fn execute_native_operation_with_service(
     let walk: Option<crate::recursive_operation::FamilyWalk> = match family {
         "bash" => Some(bash_merge::recursive::merge),
         "go" => Some(go_merge::recursive::merge),
+        "markdown" => Some(markdown_merge::recursive::merge),
         "python" => Some(python_merge::recursive::merge),
         "rbs" => Some(rbs_merge::recursive::merge),
         "rust" => Some(rust_merge::recursive::merge),

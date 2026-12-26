@@ -670,6 +670,23 @@ args = [
   { name = "theirs", field = "input.theirs", type = "string" },
 ]
 
+[crates.e2e.calls.markdown_common_merge2]
+function = "run_markdown_common_merge2"
+module = "native_merge_fixture"
+args = [
+  { name = "incoming", field = "input.incoming", type = "string" },
+  { name = "current", field = "input.current", type = "string" },
+]
+
+[crates.e2e.calls.markdown_common_merge3]
+function = "run_markdown_common_merge3"
+module = "native_merge_fixture"
+args = [
+  { name = "base", field = "input.base", type = "string" },
+  { name = "ours", field = "input.ours", type = "string" },
+  { name = "theirs", field = "input.theirs", type = "string" },
+]
+
 [crates.e2e.calls.toml_common_merge2]
 function = "run_toml_common_merge2"
 module = "native_merge_fixture"
