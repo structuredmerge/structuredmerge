@@ -87,16 +87,20 @@ fn merge3_recovery_fixture_fails_closed_for_every_input_role() {
 }
 
 #[test]
-fn rejects_owner_membership_changes_with_independent_edits() {
+fn an_added_function_merges_with_an_edit_to_another() {
     let base = "package main\n\nfunc left() int { return 1 }\n\nfunc right() int { return 1 }\n";
     let ours = "package main\n\nfunc left() int { return 2 }\n\nfunc right() int { return 1 }\n";
     let theirs = "package main\n\nfunc left() int { return 1 }\n\nfunc right() int { return 1 }\n\nfunc added() int { return 3 }\n";
 
     let result = merge_go_three_way(base, ours, theirs, GoDialect::Go);
 
-    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Conflict);
-    assert_eq!(result.conflicts[0].category, "unmanaged_source_change");
-    assert_eq!(result.conflicts[0].path, "<unmanaged-source>");
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
+    assert_eq!(
+        result.output.as_deref(),
+        Some(
+            "package main\n\nfunc left() int { return 2 }\n\nfunc right() int { return 1 }\n\nfunc added() int { return 3 }\n"
+        )
+    );
 }
 
 #[test]
@@ -116,29 +120,44 @@ fn preserves_the_package_clause_in_two_way_merges() {
 }
 
 #[test]
-fn rejects_ambiguous_go_three_way_inputs_without_fallback() {
+fn conflicts_are_scoped_and_unparsed_inputs_are_errors() {
     let base = "package main\n\nfunc value() int { return 1 }\n";
     let ours = "package main\n\nfunc value() int { return 2 }\n";
     let theirs = "package main\n\nfunc value() int { return 3 }\n";
     let conflict = merge_go_three_way(base, ours, theirs, GoDialect::Go);
     assert_eq!(conflict.outcome, ast_merge::ThreeWayMergeOutcome::Conflict);
     assert_eq!(conflict.conflicts[0].path, "/function:value");
+    assert_eq!(conflict.conflicts[0].category, "edit_edit");
+    assert_eq!(conflict.conflicts[0].fallback_scope, "lines");
+    let [base_side, ours_side, theirs_side] = conflict.conflicts[0].alternatives.as_slice() else {
+        panic!("{:?}", conflict.conflicts)
+    };
+    for (side, text) in [(base_side, base), (ours_side, ours), (theirs_side, theirs)] {
+        let region = &side.regions[0];
+        assert_eq!(
+            &text[region.start_byte..region.end_byte],
+            text.lines().nth(2).unwrap().to_owned() + "\n"
+        );
+        assert_eq!((region.start_line, region.end_line), (3, 3));
+    }
 
     let malformed =
         merge_go_three_way(base, ours, "package main\n\nfunc value( {\n", GoDialect::Go);
     assert_eq!(malformed.outcome, ast_merge::ThreeWayMergeOutcome::Error);
     assert_eq!(malformed.diagnostics[0].category, ast_merge::DiagnosticCategory::ParseError);
 
-    let changed_layout = merge_go_three_way(
+    // A package rename on one side and an edit on the other are two changes
+    // to two children.
+    let renamed = merge_go_three_way(
         base,
         ours,
         "package changed\n\nfunc value() int { return 1 }\n",
         GoDialect::Go,
     );
-    assert_eq!(changed_layout.outcome, ast_merge::ThreeWayMergeOutcome::Conflict);
+    assert_eq!(renamed.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
     assert_eq!(
-        changed_layout.diagnostics[0].category,
-        ast_merge::DiagnosticCategory::MergeConflict
+        renamed.output.as_deref(),
+        Some("package changed\n\nfunc value() int { return 2 }\n")
     );
 }
 

@@ -16,13 +16,43 @@ pub fn merge_tree(parsed: &ParsedResult) -> Result<MergeNode, String> {
     build_merge_tree(source, &nodes, root, &GO_PROFILE)
 }
 
+/// Three-way merge of Go source texts, parsed here. An input Go does not
+/// parse is an error naming it; nothing is merged around it.
+pub fn merge_text(base: &str, ours: &str, theirs: &str) -> ast_merge::ThreeWayMergeResult<String> {
+    use tree_haver::parse_normalized_with_language_pack as parse;
+    let tree = |source: &str| -> Result<MergeNode, String> {
+        let parsed = parse(&crate::parse_request(source));
+        if !parsed.ok {
+            return Err(parsed.diagnostics.join("; "));
+        }
+        build_merge_tree(source, &parsed.nodes, &parsed.root_id, &GO_PROFILE)
+    };
+    let mut trees = Vec::with_capacity(3);
+    for (role, source) in [("base", base), ("ours", ours), ("theirs", theirs)] {
+        match tree(source) {
+            Ok(tree) => trees.push(tree),
+            Err(message) => return ast_merge::three_way_parse_error(role, message),
+        }
+    }
+    let sources = MergeSources { base, ours, theirs };
+    let accepted =
+        |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &trees[1], &trees[2]));
+    merge_with_floor(
+        sources,
+        Some((Some(&trees[0]), &trees[1], &trees[2])),
+        ast_merge::recursive_merge::MergeMode::ThreeWay,
+        &accepted,
+    )
+    .three_way_result(&sources)
+}
+
 fn source_text(parsed: &ParsedResult) -> Result<&str, String> {
     std::str::from_utf8(parsed.source.bytes()).map_err(|error| error.to_string())
 }
 
 /// Walk two or three parsed Go sources and hold the result to the text
 /// baseline. In a two-way merge `ours` is the destination, `theirs` the
-/// template, and `base` is not read. `reparse` parses a merged text. A clean
+/// template, and `base` is not read. `reparse` parses a merged text, or gives `None` when it cannot. A clean
 /// result is accepted when Go parses it and it holds no keyed child that
 /// neither side has.
 pub fn merge(
@@ -30,7 +60,7 @@ pub fn merge(
     ours: &ParsedResult,
     theirs: &ParsedResult,
     mode: MergeMode,
-    reparse: &dyn Fn(&str) -> ParsedResult,
+    reparse: &dyn Fn(&str) -> Option<ParsedResult>,
 ) -> Result<FlooredMerge, String> {
     let sources = MergeSources {
         base: base.map(source_text).transpose()?.unwrap_or_default(),
@@ -38,16 +68,22 @@ pub fn merge(
         theirs: source_text(theirs)?,
     };
     let parsed = base.into_iter().chain([ours, theirs]).all(|input| input.document.output().ok);
+    if parsed {
+        // A Go source file has one package clause. A text without it is not
+        // one, whatever the parser made of it.
+        for input in base.into_iter().chain([ours, theirs]) {
+            crate::typed::validate_package_clause(input)?;
+        }
+    }
     let trees = if parsed {
         Some((base.map(merge_tree).transpose()?, merge_tree(ours)?, merge_tree(theirs)?))
     } else {
         None
     };
     let accepted = |text: &str| {
-        let output = reparse(text);
-        if !output.document.output().ok {
+        let Some(output) = reparse(text).filter(|output| output.document.output().ok) else {
             return false;
-        }
+        };
         match (&trees, merge_tree(&output)) {
             (Some((_, ours, theirs)), Ok(output)) => identities_kept(&output, ours, theirs),
             (Some(_), Err(_)) => false,

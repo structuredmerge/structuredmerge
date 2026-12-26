@@ -324,7 +324,7 @@ fn parser_diagnostic_span(parsed: &ParsedResult) -> Option<ResultSpan> {
     })
 }
 
-fn execution_failure(result: &mut OperationResult, error: NativeMergeError) {
+pub(crate) fn execution_failure(result: &mut OperationResult, error: NativeMergeError) {
     match error {
         NativeMergeError::Parse(error) | NativeMergeError::InputParseFailed { error, .. } => {
             service_failure(result, error)
@@ -972,10 +972,21 @@ pub(crate) fn execute_native_operation_with_service(
         }
         return finish(result, request, &evidence);
     }
-    let executed = if matches!(family, "bash" | "go" | "rust" | "typescript") {
+    if family == "go" {
+        return crate::recursive_operation::execute_merge3(
+            result,
+            request,
+            parses,
+            snapshot,
+            context,
+            service,
+            provider,
+            go_merge::recursive::merge,
+        );
+    }
+    let executed = if matches!(family, "bash" | "rust" | "typescript") {
         let merge = match family {
             "bash" => bash_merge::typed::merge_documents,
-            "go" => go_merge::typed::merge_documents,
             "rust" => rust_merge::typed::merge_documents,
             "typescript" => typescript_merge::typed::merge_documents,
             _ => unreachable!("family was checked above"),
@@ -1005,10 +1016,6 @@ pub(crate) fn execute_native_operation_with_service(
                     ),
                     "rust" => Some(
                         rust_merge::typed::line_selection_postprocessor
-                            as ast_merge::typed_merge::NativeOwnerPostprocessor,
-                    ),
-                    "go" => Some(
-                        go_merge::typed::line_selection_postprocessor
                             as ast_merge::typed_merge::NativeOwnerPostprocessor,
                     ),
                     "typescript" => Some(
@@ -1064,7 +1071,7 @@ pub(crate) fn execute_native_operation_with_service(
                 .collect();
             result.diagnostics =
                 projection.diagnostics.into_iter().map(DiagnosticRecord::Canonical).collect();
-            if matches!(family, "bash" | "go" | "rust") && !classified {
+            if matches!(family, "bash" | "rust") && !classified {
                 // The family guard classified an ownership conflict, but did
                 // not run the generic owner classifier (owner_classification
                 // remains null). The common contract counts either decision.
@@ -1073,7 +1080,7 @@ pub(crate) fn execute_native_operation_with_service(
                 result.verification.consumed_source_roles =
                     Some(input.operation.kind().source_roles().to_vec());
             }
-            if matches!(family, "go" | "rust") {
+            if family == "rust" {
                 match owner_conflict_preview(&execution, request) {
                     Ok((preview, full_file_fallback)) => {
                         result.conflicted_output = Some(preview.content.clone());

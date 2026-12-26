@@ -21,21 +21,53 @@ recorded during projection, not recovered by source searches or guessed offsets.
 
 ## Three-way execution
 
-`merge3` requires distinct base/ours/theirs source identities and actual roles.
-It invokes the existing Go family guard **before** generic owner merge shortcuts:
-owner membership changes together with an existing owner edit return the original
-`unmanaged_source_change` conflict. That path has no fabricated owner-classifier
-decision, output parse or source-retention segments.
+Go `merge3` is the recursive walk of `RECURSIVE_MERGE_CONTRACT` (spec slices
+1056 and 1057) read through `go_merge::profile::GO_PROFILE`. It is the only
+engine on this path: the declaration-level owner merge, the membership guard
+and the line-selection recovery are not run and no longer exist for Go.
 
-Remaining cases use the shared source-preserving owner engine. Clean output must
-have a fresh parse, including exact/no-op/whole-source selections. Output role,
-identity, exact bytes, selected backend and supported ownership are checked.
-Failed output verification cannot retain clean output or its source proof.
+- `go_merge::recursive::merge` merges three validated parses.
+  `go_merge::merge_go_three_way` merges three texts and parses them itself.
+  Both run the same walk.
+- The profile is data: which node kinds hold children, how a child is
+  identified, whether order matters. A node both sides changed is descended
+  into; a function body is statements, a statement is lines, a line is words.
+- A text with no package clause is refused as not a Go source file. Nothing
+  else about an input is refused by the family.
+- A clean result must parse again with the selected backend and hold no keyed
+  child that neither side has. A structured result that is not accepted, or
+  that has more conflicts than the same inputs merged as text, is replaced by
+  the text merge; `verification.floor` says so.
 
-The engine building block is now connected to common operations as described
-below. Shared installed binding fixtures and consumer migration
-remain open. No legacy consumer is marked migrated; no default or publication
-authority is transferred.
+## Three-way report
+
+Clean: `output`, `render_report.strategy: source-plan` with byte segments that
+partition the output into input ranges, matching
+`verification.retained_source_regions`, a fresh `output_parse`, and
+`verification.merge_decisions`: one record per decision with `path`, `level`,
+`child` (its first line) and `rule`.
+
+Conflict: no `output`. One canonical conflict per conflict of the walk:
+
+- `code`: `merge.edit_edit`, `merge.delete_edit` or `merge.add_add`;
+- `subject.structural_path`: the path of keyed ancestors (`/function:f`);
+- `classification.level` and `classification.kind`;
+- one alternative per role with exact regions and digests, or `absent`;
+- `localization.status: exact`, with `review_range`, the conflict's block in
+  the review. The whole-file conflict of the gate is `whole_document`.
+
+`conflicted_output` is the review: the merged text with one marker block per
+conflict in place. `render_report.strategy` is `scoped-conflict-review`,
+`outside_conflicts` is `merged`, and `conflict_blocks` lists each block's
+range. Marker labels and width are fixed; a request that sets them is
+rejected as before.
+
+`verification.owner_classification`, the `go.membership_with_owner_edit`
+conflict and the `localized-conflict-review` strategy are not produced for Go.
+
+The sections below that describe the owner engine, its guard and its
+line-selection recovery for `merge3` are history. Analyze, diff2 and merge2
+still use the owner model described there.
 
 ## Validation
 

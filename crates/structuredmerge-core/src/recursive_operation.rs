@@ -1,0 +1,452 @@
+//! Three-way merge by the recursive walk (`RECURSIVE_MERGE_CONTRACT`). The
+//! walk is the engine: it reads the three parses through the family's merge
+//! profile, and its pieces, decisions and scoped conflicts are the result.
+
+use crate::{
+    ByteRange, CoreError, CoreParseResult, DiagnosticSeverity, Metadata, OperationKind,
+    ParseRequest, SourceEncoding, SourceRole,
+    native_operation::{diagnostic, execution_failure, finalize, retain_parses, service_failure},
+    operation::ValidatedOperationRequest,
+    operation_result::*,
+    portable_conflict::*,
+    portable_diagnostic::*,
+    source_input,
+};
+use ast_merge::{
+    SourceRevision,
+    recursive_merge::{
+        FlooredMerge, MergeConflictKind, MergeMode, MergeSources, RecursiveMergeOutcome,
+        ScopedConflict,
+    },
+    typed_merge::NativeMergeError,
+};
+use std::cell::RefCell;
+use tree_haver::service::{ExecutionContext, ParseService, ParsedResult, ParserRegistrySnapshot};
+
+/// A family's walk: its profile applied to three parses. `reparse` parses a
+/// merged text with the parser that read the inputs.
+pub(crate) type FamilyWalk = fn(
+    Option<&ParsedResult>,
+    &ParsedResult,
+    &ParsedResult,
+    MergeMode,
+    &dyn Fn(&str) -> Option<ParsedResult>,
+) -> Result<FlooredMerge, String>;
+
+const ROLES: [SourceRole; 3] = [SourceRole::Base, SourceRole::Ours, SourceRole::Theirs];
+
+fn role_of(revision: SourceRevision) -> SourceRole {
+    match revision {
+        SourceRevision::Base => SourceRole::Base,
+        SourceRevision::Ours => SourceRole::Ours,
+        SourceRevision::Theirs => SourceRole::Theirs,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn execute_merge3(
+    mut result: OperationResult,
+    request: &ValidatedOperationRequest,
+    parses: Vec<ParseRequest>,
+    snapshot: &ParserRegistrySnapshot,
+    context: &ExecutionContext,
+    service: &dyn ParseService,
+    provider: &str,
+    walk: FamilyWalk,
+) -> Result<OperationResult, CoreError> {
+    let none = ConflictEvidence::default();
+    let input = request.request();
+    let mut verification = parses[0].clone();
+    let mut parsed = match service.parse_batch(parses, snapshot, context) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            service_failure(&mut result, error);
+            return finalize(result, request, &none, context);
+        }
+    };
+    if let Err(error) = context.check() {
+        service_failure(&mut result, error);
+        return finalize(result, request, &none, context);
+    }
+    parsed.sort_by_key(|item| item.source.descriptor().role);
+    let bound = parsed.len() == ROLES.len()
+        && parsed.iter().zip(ROLES).all(|(item, role)| {
+            input.sources.get(&role).is_some_and(|source| {
+                request
+                    .sources()
+                    .get(&source.source_id)
+                    .is_ok_and(|document| document.descriptor() == item.source.descriptor())
+            })
+        })
+        && parsed.iter().all(|item| item.backend == parsed[0].backend);
+    if !bound {
+        execution_failure(&mut result, NativeMergeError::InvalidInputs);
+        return finalize(result, request, &none, context);
+    }
+    if parsed.iter().any(|item| !item.document.output().ok) {
+        execution_failure(
+            &mut result,
+            NativeMergeError::NativeParseRejected { parses: parsed, sources: vec![] },
+        );
+        return finalize(result, request, &none, context);
+    }
+    retain_parses(&mut result, &parsed);
+    let texts = parsed
+        .iter()
+        .map(|item| std::str::from_utf8(item.source.bytes()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| CoreError {
+            code: "operation.invalid_source".into(),
+            message: error.to_string(),
+        })?;
+    let sources = MergeSources { base: texts[0], ours: texts[1], theirs: texts[2] };
+
+    let mut output_id = "merge-output".to_owned();
+    while input.sources.values().any(|source| source.source_id == output_id) {
+        output_id.push('_');
+    }
+    verification.request_id = "merge-verification".into();
+    verification.selection.backend_id = Some(parsed[0].backend.id.clone());
+    let last = RefCell::new(None::<(String, ParsedResult)>);
+    let failure = RefCell::new(None);
+    let reparse = |text: &str| -> Option<ParsedResult> {
+        let mut verification = verification.clone();
+        verification.source = source_input(
+            output_id.clone(),
+            SourceRole::Output,
+            SourceEncoding::Utf8,
+            text.as_bytes().to_vec(),
+        )
+        .ok()?;
+        match service.parse_batch(vec![verification], snapshot, context) {
+            Ok(mut parses) if parses.len() == 1 => {
+                let parse = parses.remove(0);
+                let own = parse.source.descriptor().role == SourceRole::Output
+                    && parse.source.bytes() == text.as_bytes()
+                    && parse.backend == parsed[0].backend;
+                *last.borrow_mut() = own.then(|| (text.to_string(), parse.clone()));
+                own.then_some(parse)
+            }
+            Ok(_) => None,
+            Err(error) => {
+                *failure.borrow_mut() = Some(error);
+                None
+            }
+        }
+    };
+    let merged = walk(Some(&parsed[0]), &parsed[1], &parsed[2], MergeMode::ThreeWay, &reparse);
+    if let Some(error) = failure.borrow_mut().take() {
+        service_failure(&mut result, error);
+        return finalize(result, request, &none, context);
+    }
+    if let Err(error) = context.check() {
+        service_failure(&mut result, error);
+        return finalize(result, request, &none, context);
+    }
+    let merged = match merged {
+        Ok(merged) => merged,
+        Err(message) => {
+            execution_failure(&mut result, NativeMergeError::Unsupported(message));
+            return finalize(result, request, &none, context);
+        }
+    };
+    result.verification.classification_reached = Some(true);
+    result.verification.base_participated = Some(true);
+    result.verification.consumed_source_roles = Some(ROLES.to_vec());
+    result.verification.extra.insert("merge_decisions".into(), decisions(&merged.outcome));
+    result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
+
+    if !merged.outcome.is_clean() {
+        let evidence = conflicts(&mut result, request, provider, &merged.outcome, &sources)?;
+        return finalize(result, request, &evidence, context);
+    }
+
+    // A clean result is the walk's only when a fresh parse of exactly these
+    // bytes stands behind it.
+    let fresh = last.borrow().as_ref().is_some_and(|(text, _)| *text == merged.output);
+    if !fresh {
+        reparse(&merged.output);
+        if let Some(error) = failure.borrow_mut().take() {
+            service_failure(&mut result, error);
+            return finalize(result, request, &none, context);
+        }
+    }
+    let output_parse = last
+        .borrow_mut()
+        .take()
+        .filter(|(text, parse)| *text == merged.output && parse.document.output().ok)
+        .map(|(_, parse)| parse);
+    let segments = merged.outcome.source_segments(&sources);
+    let proven = ast_merge::byte_evidence::verify_source_byte_segments(
+        merged.output.as_bytes(),
+        &[
+            (SourceRevision::Base, sources.base.as_bytes()),
+            (SourceRevision::Ours, sources.ours.as_bytes()),
+            (SourceRevision::Theirs, sources.theirs.as_bytes()),
+        ]
+        .into(),
+        &segments,
+    )
+    .is_ok();
+    // An empty merged text has no segments to prove and nothing to parse as
+    // a source; it is not a result this profile accepts.
+    let (Some(output_parse), true) = (output_parse, proven && !segments.is_empty()) else {
+        diagnostic(
+            &mut result,
+            PortableCategory::VerificationError,
+            "merge.not_accepted",
+            "recursive merge could not prove an accepted output",
+            DiagnosticLayer::Verifier,
+            vec![],
+        );
+        return finalize(result, request, &none, context);
+    };
+    result.extra.insert(
+        "output_parse".into(),
+        serde_json::to_value(CoreParseResult::from(output_parse)).unwrap(),
+    );
+    result.ok = true;
+    result.output = Some(merged.output);
+    result.verification.output_reparsed = Some(true);
+    result.verification.structural_equivalence = Some(true);
+    result.verification.preservation = Some(vec![PreservationProperty {
+        property: "exact-source-partition".into(),
+        required: true,
+        status: "passed".into(),
+        extra: Metadata::new(),
+    }]);
+    result.verification.retained_source_regions = Some(
+        segments
+            .iter()
+            .map(|segment| {
+                let role = role_of(segment.revision);
+                ResultSourceRegion {
+                    source_id: input.sources[&role].source_id.clone(),
+                    source_role: role,
+                    range: ResultRange {
+                        start_byte: segment.source_range.start_byte,
+                        end_byte: segment.source_range.end_byte,
+                        extra: Metadata::new(),
+                    },
+                    sha256: Some(segment.sha256.clone()),
+                    extra: [(
+                        "output_range".into(),
+                        serde_json::to_value(&segment.output_range).unwrap(),
+                    )]
+                    .into(),
+                }
+            })
+            .collect(),
+    );
+    result.render_report = [
+        ("producer".into(), serde_json::json!(provider)),
+        ("strategy".into(), serde_json::json!("source-plan")),
+        ("source_segments".into(), serde_json::to_value(segments).unwrap()),
+    ]
+    .into();
+    finalize(result, request, &none, context)
+}
+
+/// The walk's decisions as report evidence. A child is shown by its first
+/// line; the path and level say where it is.
+fn decisions(outcome: &RecursiveMergeOutcome) -> serde_json::Value {
+    outcome
+        .decisions
+        .iter()
+        .map(|decision| {
+            serde_json::json!({
+                "path": decision.path,
+                "level": decision.level,
+                "child": decision.child.lines().next().unwrap_or(""),
+                "rule": decision.rule,
+            })
+        })
+        .collect()
+}
+
+fn describe(conflict: &ScopedConflict) -> (ConflictCategory, &'static str, &'static str) {
+    let (category, code) = match conflict.kind {
+        MergeConflictKind::EditEdit => (ConflictCategory::Content, "merge.edit_edit"),
+        MergeConflictKind::DeleteEdit => (ConflictCategory::DeleteModify, "merge.delete_edit"),
+        MergeConflictKind::InsertInsert => (ConflictCategory::AddAdd, "merge.add_add"),
+    };
+    (category, code, conflict.kind.message())
+}
+
+/// Project the walk's scoped conflicts and the review text that shows them.
+fn conflicts(
+    result: &mut OperationResult,
+    request: &ValidatedOperationRequest,
+    provider: &str,
+    outcome: &RecursiveMergeOutcome,
+    sources: &MergeSources<'_>,
+) -> Result<ConflictEvidence, CoreError> {
+    let invalid = |error: tree_haver::source::SourceError| CoreError {
+        code: "operation.invalid_evidence".into(),
+        message: error.to_string(),
+    };
+    let input = request.request();
+    let (review, blocks) = outcome.render_review(sources);
+    let mut evidence = ConflictEvidence::default();
+    let mut shown = Vec::new();
+    for (index, (conflict, block)) in outcome.conflicts.iter().zip(&blocks).enumerate() {
+        let id = format!("conflict.{index}");
+        let decision_id = format!("decision.conflict.{index}");
+        let diagnostic_id = format!("diagnostic.conflict.{index}");
+        evidence.decisions.insert(decision_id.clone());
+        let (category, code, message) = describe(conflict);
+        let whole = conflict.level == "root";
+        let mut alternatives = Vec::new();
+        let mut source_refs = Vec::new();
+        for (role, ranges) in
+            ROLES.into_iter().zip([&conflict.base, &conflict.ours, &conflict.theirs])
+        {
+            let source = &input.sources[&role];
+            let document = request.sources().get(&source.source_id).map_err(invalid)?;
+            let mut regions = Vec::new();
+            for range in ranges {
+                let bytes = ByteRange { start_byte: range.start, end_byte: range.end };
+                let range = ResultRange {
+                    start_byte: range.start,
+                    end_byte: range.end,
+                    extra: Metadata::new(),
+                };
+                let point = |offset| {
+                    document.point(offset).map(|point| ResultPoint {
+                        row: point.row,
+                        column: point.column,
+                        extra: Metadata::new(),
+                    })
+                };
+                source_refs.push(DiagnosticSourceRef {
+                    source_id: source.source_id.clone(),
+                    role,
+                    span: Some(ResultSpan {
+                        start_point: point(range.start_byte).map_err(invalid)?,
+                        end_point: point(range.end_byte).map_err(invalid)?,
+                        range: range.clone(),
+                        extra: Metadata::new(),
+                    }),
+                    extra: Metadata::new(),
+                });
+                regions.push(ExactConflictRegion {
+                    byte_length: (range.end_byte - range.start_byte) as u64,
+                    sha256: document.range_digest(bytes).map_err(invalid)?,
+                    range,
+                    extra: Metadata::new(),
+                });
+            }
+            let present = !regions.is_empty();
+            alternatives.push(ConflictSourceAlternative {
+                role,
+                state: if present { AlternativeState::Present } else { AlternativeState::Absent },
+                source_id: present.then(|| source.source_id.clone()),
+                regions,
+                change_ids: vec![],
+                extra: Metadata::new(),
+            });
+        }
+        let sequence = result.diagnostics.len() as u64;
+        result.diagnostics.push(DiagnosticRecord::Canonical(PortableDiagnostic {
+            schema: DIAGNOSTIC_SCHEMA.into(),
+            id: diagnostic_id.clone(),
+            sequence,
+            severity: DiagnosticSeverity::Error,
+            category: PortableCategory::MergeConflict,
+            code: code.into(),
+            message: message.into(),
+            blocking: true,
+            operation: Some(OperationKind::Merge3),
+            request_id: Some(input.request_id.clone()),
+            source_refs,
+            subject_refs: Some(vec![DiagnosticSubjectRef {
+                kind: "conflict".into(),
+                id: id.clone(),
+                extra: Metadata::new(),
+            }]),
+            cause_ids: vec![],
+            related_ids: vec![],
+            origin: DiagnosticOrigin {
+                layer: DiagnosticLayer::Provider,
+                provider_id: Some(provider.into()),
+                backend_id: None,
+                package: None,
+                package_version: None,
+                native_code: None,
+                extra: Metadata::new(),
+            },
+            data: Metadata::new(),
+            extensions: vec![],
+            metadata: Metadata::new(),
+            extra: Metadata::new(),
+        }));
+        let review_range = serde_json::json!({"start_byte": block.start, "end_byte": block.end});
+        shown.push(serde_json::json!({"conflict_id": id, "range": review_range}));
+        let path = if conflict.path.is_empty() { "/".to_string() } else { conflict.path.clone() };
+        result.conflicts.push(ConflictRecord::Canonical(Box::new(PortableConflict {
+            schema: CONFLICT_SCHEMA.into(),
+            id,
+            operation: OperationKind::Merge3,
+            category,
+            code: code.into(),
+            message: Some(message.into()),
+            subject: ConflictSubject {
+                structural_path: Some(path),
+                owner_ref: None,
+                node_ref: None,
+                archive_entry: None,
+                binary_region: None,
+                whole_document: Some(whole),
+                extra: Metadata::new(),
+            },
+            roles: ROLES.to_vec(),
+            alternatives,
+            classification: ConflictClassification {
+                base_participated: Some(true),
+                change_ids: vec![],
+                decision_ids: vec![decision_id.clone()],
+                extra: [
+                    ("level".into(), serde_json::json!(conflict.level)),
+                    ("kind".into(), serde_json::json!(conflict.kind.as_str())),
+                ]
+                .into(),
+            },
+            localization: ConflictLocalization {
+                status: if whole {
+                    LocalizationStatus::WholeDocument
+                } else {
+                    LocalizationStatus::Exact
+                },
+                verified: true,
+                output_regions: vec![],
+                extra: [("review_range".into(), review_range)].into(),
+            },
+            resolution: ConflictResolution {
+                status: ResolutionStatus::Unresolved,
+                strategy: ResolutionStrategy::None,
+                selected_roles: vec![],
+                decision_id: None,
+                resolver: None,
+                reason: None,
+                extra: Metadata::new(),
+            },
+            diagnostic_ids: vec![diagnostic_id],
+            change_ids: vec![],
+            decision_ids: vec![decision_id],
+            render_fragment_ids: vec![],
+            extensions: vec![],
+            metadata: Metadata::new(),
+            extra: Metadata::new(),
+        })));
+    }
+    result.conflicted_output = Some(review);
+    result.render_report = [
+        ("producer".into(), serde_json::json!(provider)),
+        ("strategy".into(), serde_json::json!("scoped-conflict-review")),
+        ("artifact_kind".into(), serde_json::json!("unresolved-conflict-review")),
+        ("outside_conflicts".into(), serde_json::json!("merged")),
+        ("conflict_blocks".into(), serde_json::json!(shown)),
+    ]
+    .into();
+    Ok(evidence)
+}

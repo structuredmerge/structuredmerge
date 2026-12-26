@@ -48,6 +48,7 @@ pub use portable_conflict::*;
 pub use portable_diagnostic::*;
 pub mod portable_conflict;
 pub mod portable_diagnostic;
+mod recursive_operation;
 pub use edits::*;
 mod structural;
 pub use ast_crispr::{CrisprBatchOperationReport, CrisprOperationReport};

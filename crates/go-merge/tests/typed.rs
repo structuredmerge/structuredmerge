@@ -1,5 +1,5 @@
-use ast_merge::ThreeWayMergeOutcome;
-use go_merge::{GoDialect, typed};
+use ast_merge::recursive_merge::MergeMode;
+use go_merge::typed;
 use std::sync::{Arc, atomic::AtomicBool};
 use tree_haver::{language_pack_provider::LanguagePackProvider, service::*, source::*};
 
@@ -72,6 +72,18 @@ impl Parser {
             self.parse(texts[index], role)
         })
     }
+}
+
+fn walk(
+    parser: &Parser,
+    base: &ParsedResult,
+    ours: &ParsedResult,
+    theirs: &ParsedResult,
+) -> ast_merge::recursive_merge::FlooredMerge {
+    go_merge::recursive::merge(Some(base), ours, theirs, MergeMode::ThreeWay, &|text| {
+        Some(parser.parse(text, SourceRole::Output))
+    })
+    .unwrap()
 }
 
 const BASE: &str =
@@ -149,44 +161,7 @@ fn analysis_owns_imports_and_preserves_native_function_references() {
 }
 
 #[test]
-fn typed_merge_preserves_legacy_decisions_and_freshly_verifies_clean_output() {
-    let parser = Parser::new("go");
-    for texts in [
-        [BASE, OURS, THEIRS],
-        [BASE; 3],
-        [BASE, BASE, OURS],
-        ["package main\n// é\nfunc f() {}"; 3],
-        [
-            "package main\nfunc f() { println(1) }\n",
-            "package main\nfunc f() { println(2) }\n",
-            "package main\nfunc f() { println(3) }\n",
-        ],
-    ] {
-        let legacy = go_merge::merge_go_three_way(texts[0], texts[1], texts[2], GoDialect::Go);
-        let [base, ours, theirs] = parser.inputs(texts);
-        let mut calls = 0;
-        let result = typed::merge3(&base, &ours, &theirs, |text| {
-            calls += 1;
-            Ok(parser.parse(text, SourceRole::Output))
-        })
-        .unwrap();
-        assert_eq!(result.evidence.result, legacy);
-        if legacy.outcome == ThreeWayMergeOutcome::Clean {
-            assert_eq!(calls, 1);
-            assert_eq!(
-                result.output_parse.unwrap().source.bytes(),
-                legacy.output.unwrap().as_bytes()
-            );
-            assert!(!result.evidence.source_segments.is_empty());
-        } else {
-            assert_eq!(calls, 0);
-            assert!(result.output_parse.is_none());
-        }
-    }
-}
-
-#[test]
-fn plain_membership_plus_owner_edit_merges_by_proven_line_selection() {
+fn a_membership_change_merges_with_an_edit_elsewhere() {
     let parser = Parser::new("go");
     let added = format!("{OURS}\nfunc added() {{}}\n");
     for (name, texts, expected) in [
@@ -211,35 +186,20 @@ fn plain_membership_plus_owner_edit_merges_by_proven_line_selection() {
         ),
     ] {
         let [base, ours, theirs] = parser.inputs([&texts[0], &texts[1], &texts[2]]);
-        let result =
-            typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
-                .unwrap();
-        assert_eq!(result.evidence.result.outcome, ThreeWayMergeOutcome::Clean, "{name}");
-        assert_eq!(result.evidence.result.output.as_deref(), Some(expected.as_str()), "{name}");
-        assert!(!result.evidence.source_segments.is_empty(), "{name}");
-        assert_eq!(
-            result.output_parse.unwrap().source.bytes(),
-            expected.as_bytes(),
-            "{name}: fresh output parse"
-        );
+        let result = walk(&parser, &base, &ours, &theirs);
+        assert!(result.outcome.is_clean(), "{name}: {:?}", result.outcome.conflicts);
+        assert_eq!(result.output, expected, "{name}");
     }
 }
 
 #[test]
-fn package_changes_keep_the_family_guard_without_false_proof() {
+fn a_package_rename_merges_with_an_edit_on_the_other_side() {
     let parser = Parser::new("go");
-    let texts =
-        [BASE.to_string(), OURS.to_string(), BASE.replace("package main", "package changed")];
-    let legacy = go_merge::merge_go_three_way(&texts[0], &texts[1], &texts[2], GoDialect::Go);
-    let [base, ours, theirs] = parser.inputs([&texts[0], &texts[1], &texts[2]]);
-    let result =
-        typed::merge3(&base, &ours, &theirs, |_| panic!("guard must not render output")).unwrap();
-    assert_eq!(result.evidence.result, legacy);
-    assert_eq!(result.evidence.result.outcome, ThreeWayMergeOutcome::Conflict);
-    assert_eq!(result.evidence.result.conflicts[0].category, "unmanaged_source_change");
-    assert!(result.evidence.classification.is_none());
-    assert!(result.evidence.source_segments.is_empty());
-    assert!(result.output_parse.is_none());
+    let renamed = BASE.replace("package main", "package changed");
+    let [base, ours, theirs] = parser.inputs([BASE, OURS, &renamed]);
+    let result = walk(&parser, &base, &ours, &theirs);
+    assert!(result.outcome.is_clean(), "{:?}", result.outcome.conflicts);
+    assert_eq!(result.output, OURS.replace("package main", "package changed"));
 }
 
 #[test]
@@ -289,7 +249,7 @@ fn analysis_projects_go_types_constants_and_methods_with_native_identities() {
 }
 
 #[test]
-fn unsupported_syntax_and_wrong_source_roles_fail_closed() {
+fn unsupported_syntax_fails_analysis() {
     let parser = Parser::new("go");
     for text in [
         "package main\nfunc f() {}\nfunc f() {}\n",
@@ -301,8 +261,6 @@ fn unsupported_syntax_and_wrong_source_roles_fail_closed() {
     assert!(
         typed::analysis(&Parser::new("bash").parse("f() { :; }\n", SourceRole::Source)).is_err()
     );
-    let [base, ours, theirs] = parser.inputs([BASE, OURS, THEIRS]);
-    assert!(typed::merge3(&ours, &base, &theirs, |_| panic!("invalid roles")).is_err());
 }
 
 #[test]
@@ -319,31 +277,21 @@ fn analysis_projects_grouped_variables_as_stable_whole_declaration_owners() {
 }
 
 #[test]
-fn output_verification_rejects_relabeling_wrong_bytes_backend_and_service_failure() {
+fn a_merged_text_that_cannot_be_parsed_again_is_not_a_clean_result() {
     let parser = Parser::new("go");
-    let [base, ours, theirs] = parser.inputs([BASE; 3]);
-    assert!(typed::merge3(&base, &ours, &theirs, |_| Ok(ours.clone())).is_err());
-    assert!(
-        typed::merge3(&base, &ours, &theirs, |_| Ok(parser.parse(OURS, SourceRole::Output)))
-            .is_err()
-    );
-    assert!(
-        typed::merge3(&base, &ours, &theirs, |text| {
-            let mut output = parser.parse(text, SourceRole::Output);
-            output.backend.id = "foreign".into();
-            Ok(output)
-        })
-        .is_err()
-    );
-    assert!(typed::merge3(&base, &ours, &theirs, |_| Err("service unavailable".into())).is_err());
-
     let [base, ours, theirs] = parser.inputs([BASE, OURS, THEIRS]);
-    let failed =
-        typed::merge3(&base, &ours, &theirs, |_| Err("service unavailable".into())).unwrap();
-    assert_ne!(failed.evidence.result.outcome, ThreeWayMergeOutcome::Clean);
-    assert!(failed.evidence.result.output.is_none());
-    assert!(failed.evidence.source_segments.is_empty());
-    assert!(failed.output_parse.is_none());
+    let unparsed =
+        go_merge::recursive::merge(Some(&base), &ours, &theirs, MergeMode::ThreeWay, &|_| None)
+            .unwrap();
+    assert!(!unparsed.outcome.is_clean());
+    assert_eq!(unparsed.outcome.conflicts[0].level, "root");
+
+    let rejected =
+        go_merge::recursive::merge(Some(&base), &ours, &theirs, MergeMode::ThreeWay, &|_| {
+            Some(parser.parse("package main\nfunc f( {\n", SourceRole::Output))
+        })
+        .unwrap();
+    assert!(!rejected.outcome.is_clean());
 }
 
 /// An interstitial blank-line gap is controlled by the owner that follows it, so an owner
@@ -384,18 +332,16 @@ fn owners_added_on_both_sides_keep_the_blank_line_each_one_controls() {
         ),
     ] {
         let [base, ours, theirs] = parser.inputs([base, ours, theirs]);
-        let result =
-            typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
-                .unwrap();
-        assert_eq!(result.evidence.result.outcome, ThreeWayMergeOutcome::Clean, "{name}");
-        assert_eq!(result.evidence.result.output.as_deref(), Some(expected.as_str()), "{name}");
+        let result = walk(&parser, &base, &ours, &theirs);
+        assert!(result.outcome.is_clean(), "{name}: {:?}", result.outcome.conflicts);
+        assert_eq!(result.output, expected, "{name}");
     }
 }
 
 /// Each spec of a grouped import is an owner of its own, so import changes on both sides
 /// merge to the union of the two sets instead of replacing one whole group with another.
 #[test]
-fn grouped_import_specs_merge_as_individual_owners() {
+fn grouped_import_specs_merge_one_by_one() {
     let parser = Parser::new("go");
     let body = "\nfunc main() {\n\tfmt.Println(\"demo\")\n}\n";
     let group = |specs: &[&str]| {
@@ -440,16 +386,8 @@ fn grouped_import_specs_merge_as_individual_owners() {
         ),
     ] {
         let [base, ours, theirs] = parser.inputs([base.as_str(), ours.as_str(), theirs.as_str()]);
-        let result =
-            typed::merge3(&base, &ours, &theirs, |text| Ok(parser.parse(text, SourceRole::Output)))
-                .unwrap();
-        assert_eq!(
-            result.evidence.result.outcome,
-            ThreeWayMergeOutcome::Clean,
-            "{name}: {:?} {:?}",
-            result.evidence.result.conflicts,
-            result.evidence.result.diagnostics
-        );
-        assert_eq!(result.evidence.result.output.as_deref(), Some(expected.as_str()), "{name}");
+        let result = walk(&parser, &base, &ours, &theirs);
+        assert!(result.outcome.is_clean(), "{name}: {:?}", result.outcome.conflicts);
+        assert_eq!(result.output, expected, "{name}");
     }
 }
