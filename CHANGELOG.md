@@ -12,6 +12,18 @@
 
 ### Changed
 
+- **JSON and Git-JSON common merges are the recursive walk** (`kernel.json.nested.v1` `merge3` and `merge2`, `kernel.git.json.v1` `merge3`). The kernel's own JSON merge path, its edit-replay evidence and the Git conflict renderer behind it are removed.
+  - Arrays merge element by element; before, an array was one value. Objects and arrays merge the same on one line or many. Both sides can add a member below the last one, and a removed last member takes its comma with it.
+  - A conflict is the smallest member both sides changed, never smaller than a line, shown as scoped marker text with everything outside it merged. For `kernel.git.json.v1` the review uses the caller's marker width and labels, every conflict is rendered (overlapping and absent-side conflicts were unrenderable before), and theirs' changes outside a conflict are in the review (`outside_conflicts` is `merged`, was `ours-not-partially-merged`).
+  - An input the parser rejects is merged as text with a `parse_error` warning (`parse.rejected_merged_as_text`) in `merge3`, instead of failing with `json.parse_rejected`. Through the Git merge driver that is a conflict (exit 1) where lines conflict, not an error (exit 2).
+  - A name written twice pairs by occurrence in a merge instead of failing as ambiguous.
+  - **Behaviour change:** a merge copies input bytes and writes none. What `merge2` adds keeps the incoming source's indentation; the old engine re-indented it. The render report is `source-plan` or `directional-source-plan` with `source_segments`, not `json-source-edits`; conflict codes are `merge.edit_edit`, `merge.delete_edit` and `merge.add_add`, not `json.structural_conflict`.
+  - **Known gap:** a comma is copied from another member. When neither side has one (`{"x":{"add":2}}` into `{"x":{"keep":1}}`) the structured result does not parse; `merge2` then keeps the current text and reports `floor: structured_output_rejected`, and `merge3` falls to the text merge.
+  - JSONC that uses JSON5-only syntax fails a merge with `json.dialect_rejected` (a parse error) instead of `json.analysis_rejected`.
+  - Directional byte evidence (`ast_merge::directional_render::verify_directional_segments`) now accepts a copy of current bytes placed elsewhere; every current byte must still be kept once, in order.
+  - **Not changed:** JSON `analyze` and `diff2` are still the owner model. `json_merge::merge_json_three_way`, `merge_json_source_preserving` and `ast_merge_git::merge3` (the CLI's untyped lane and the benchmark adapter) still run the older engine.
+  - **Removed:** `json_merge::typed::{merge2, merge3, merge2_with_evidence, merge3_with_evidence, JsonMergeExecution}`, `json_merge::render_evidence`, `ast_merge_git::typed`.
+
 - **Separators belong to the group** (`ast_merge::recursive_merge`, `ast_merge::merge_profile`; spec slice 1066). `ChildGroupRule::separator` names the token between two members (`,` in JSON). A member then ends where its text does, and the separator and the rest of its line are its `MergeNode::tail`, which the walk places: a member is the same member with or without a separator, every merged member another member follows has one, and a group ends with one only when the deciding side's does. A separator a member lacks is a copy of another member's, so the output is still only input bytes. A conflict that ends where a member does holds the rest of the member's line.
   - A `via` step starting with `>` hands a node's group over to the rule of the node it reaches, so a member is shaped by whatever its value is.
   - A group with no member is no longer one text child: the line that closes it is apart from what opens it, so both sides can add its first members. This holds for every family.
@@ -19,7 +31,6 @@
   - `ChildGroupRule` gains `separator`, `MergeNode` gains `tail` and `MergeShape::Group` gains `inline`; all are new public fields.
 
 - **A JSON merge profile for the recursive walk** (`json_merge::profile::JSON_PROFILE`, `json_merge::recursive::merge`). Objects are unordered groups of members keyed by name, arrays are ordered groups of elements identified by their text, at every depth, through the JSON and JSON5 grammars, whether written on one line or many.
-  - **Not changed yet:** the kernel's JSON profiles (`kernel.json.nested.v1`, `kernel.git.json.v1`) still run the older JSON engine. Routing them through the walk is the next change.
   - **Known gaps:** a comma that begins a member's line makes the group text. Several members on one line of a group written on several lines are one text child. In an array, an element one side removes next to an element the other side adds is a conflict, as in Git. With no comma anywhere in ours or theirs there is none to copy, and the text merge decides.
 
 - **YAML common `merge3` is the recursive walk** (`kernel.yaml.native_mapping.v1`). The top-level owner merge (`yaml_merge::typed::merge_mapping_sources`) is removed.

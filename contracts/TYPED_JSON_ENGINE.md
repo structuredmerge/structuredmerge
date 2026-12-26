@@ -1,5 +1,32 @@
 # JSON family typed-parser migration
 
+> **Superseded for merges (2026-12-26).** `kernel.json.nested.v1` `merge2` and
+> `merge3` are the recursive walk (`json_merge::recursive::merge`, spec
+> `RECURSIVE_MERGE_CONTRACT.md` with slice 1066). `json_merge::typed::merge2`,
+> `merge3`, their `_with_evidence` forms and `json_merge::render_evidence` are
+> removed. `analyze` and `diff2` are unchanged. What changed from the text below:
+>
+> - Arrays are merged element by element, not kept whole, and objects and
+>   arrays merge the same way on one line or many.
+> - A merge copies input bytes and writes none. The evidence is the walk's
+>   partition of input byte ranges (`source-plan`, `directional-source-plan`),
+>   and the preservation property is `exact-source-partition`. Nothing is
+>   reformatted or re-indented: what the incoming source adds keeps its own
+>   layout. A comma a member needs is a copy of another; with none to copy the
+>   structured result does not parse and the text merge decides.
+> - A name written twice pairs by occurrence in a merge. It is not a failure.
+> - Conflicts are the walk's scoped conflicts (`merge.edit_edit`,
+>   `merge.delete_edit`, `merge.add_add`) with a review text, not
+>   `json.structural_conflict` records.
+> - An input the parser rejects is merged as text with a warning in `merge3`.
+>   Comments in strict JSON (`json.strict_comment_rejected`) and JSON5-only
+>   syntax in JSONC (`json.dialect_rejected`) still stop a merge.
+> - Parse evidence is still bound to the request: input roles, identities and
+>   one registry snapshot, and one selected, available, loadable candidate
+>   for the output parse.
+>
+> The rest of this file is the record of the engine this replaced.
+
 `json_merge::typed` supplies analysis, directional merge2 and base-aware merge3
 over validated TreeHaver `ParsedResult` values. This is the existing nested
 JSON/JSONC/JSON5 engine, not a new top-level-only profile or a host implementation.

@@ -895,14 +895,13 @@ RSpec.describe StructuredmergeCore do
     end
 
     directional = described_class.execute_operation(
-      request.call("merge2", ["{\"x\":{\"add\":2}}", "{\"x\":{\"keep\":1}}"]),
+      request.call("merge2", ["{\"x\":{\"add\":2},\"y\":0}", "{\"x\":{\"keep\":1}}"]),
       merge_limits
     )
     expect(directional.ok).to(be(true))
-    expect(JSON.parse(directional.output)).to(eq("x" => {"keep" => 1, "add" => 2}))
-    proof = JSON.parse(directional.render_report.fetch("evidence"))
-    expect(proof.dig("baseline", "role")).to(eq("current"))
-    expect(proof.fetch("edits")).not_to(be_empty)
+    expect(directional.output).to(eq("{\"x\":{\"add\":2,\"keep\":1},\"y\":0}"))
+    expect(JSON.parse(directional.render_report.fetch("strategy"))).to(eq("directional-source-plan"))
+    expect(JSON.parse(directional.render_report.fetch("source_segments"))).not_to(be_empty)
     merged = described_class.execute_operation(
       request.call("merge3", ["{\"a\":1,\"b\":2}", "{\"a\":3,\"b\":2}", "{\"a\":1,\"b\":4}"]),
       merge_limits
