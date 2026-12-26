@@ -22,6 +22,7 @@ fn lines(source: &str, level: &str, key: fn(&str) -> Option<String>) -> MergeNod
             key: key(line),
             rank: None,
             lead: None,
+            tail: None,
             shape: MergeShape::Atom,
         });
     }
@@ -31,6 +32,7 @@ fn lines(source: &str, level: &str, key: fn(&str) -> Option<String>) -> MergeNod
         key: None,
         rank: None,
         lead: None,
+        tail: None,
         shape: MergeShape::Group {
             level: level.to_string(),
             order: ChildOrder::Unordered,
@@ -103,6 +105,7 @@ fn a_run_that_cannot_be_paired_child_by_child_is_merged_as_lines() {
                     key: None,
                     rank: None,
                     lead: None,
+                    tail: None,
                     shape: MergeShape::Atom,
                 }),
             }
@@ -114,6 +117,7 @@ fn a_run_that_cannot_be_paired_child_by_child_is_merged_as_lines() {
             key: None,
             rank: None,
             lead: None,
+            tail: None,
             shape: MergeShape::Group {
                 level: "statements".to_string(),
                 order: ChildOrder::Ordered,
