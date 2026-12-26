@@ -1754,17 +1754,17 @@ class TypedParserHostTest(unittest.TestCase):
         assert result.verification.output_reparsed
         assert result.verification.base_participated is None
         assert result.verification.consumed_source_roles == [core.SourceRole.INCOMING, core.SourceRole.CURRENT]
-        assert len(result.changes) == 1
-        assert result.changes[0].path == "/b"
+        # The walk reports what it copied as source segments, not changes.
+        assert result.changes == []
         reversed_result = core.execute_operation(self.common_request("merge2", ["a = 9\n", "a = 1\nb = 2\n"]), limits)
         assert reversed_result.output == "a = 1\nb = 2\n"
         assert self.host.calls == 4
-        rejected = core.execute_operation(
+        # Current's order stands; what incoming adds follows its sibling.
+        reordered = core.execute_operation(
             self.common_request("merge2", ["a = 1\nb = 2\nc = 3\n", "c = 30\na = 10\n"]), limits
         )
-        assert not rejected.ok
-        assert rejected.output is None
-        assert rejected.diagnostics[0].canonical.code == "merge2.plan_unsupported"
+        assert reordered.ok, str(reordered.diagnostics)
+        assert reordered.output == "c = 30\na = 10\nb = 2\n"
 
     def test_common_control_and_factory_type_errors_fail_before_callbacks(self):
         with pytest.raises(TypeError):

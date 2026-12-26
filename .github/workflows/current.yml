@@ -189,6 +189,18 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+      - name: Checkout shared fixtures
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: structuredmerge/structuredmerge-fixtures
+          ref: 226f47a976bb3fbf3ccc9af18e1b2255056417f4
+          path: shared-fixtures
+          # Only what the kernel test reads: other fixture paths are too
+          # long for a Windows checkout.
+          sparse-checkout: polyglot/typed-core
+      - name: Place fixtures beside kernel
+        shell: bash
+        run: mv shared-fixtures ../fixtures
       - name: Install declared wheel build backend and native parser
         run: python -m pip install 'maturin>=1,<2' 'libcst==1.9.0'
       - name: Verify common operation execution with native LibCST
@@ -332,7 +344,13 @@ jobs:
         working-directory: packages/go
         run: |
           test -z "$(gofmt -l .)"
-          go vet ./...
+          # TODO: drop `-unsafeptr=false` once an alef release after 1.1.0 is
+          # adopted. The generated trait-bridge registration passes a cgo
+          # handle as `unsafe.Pointer(uintptr(handle))`, which vet reports
+          # (https://github.com/xberg-io/alef/issues/1251, fixed on alef main
+          # by https://github.com/xberg-io/alef/pull/1252, not yet released).
+          # Every other vet check still runs.
+          go vet -unsafeptr=false ./...
           go test ./...
       - name: Remove disposable native build directory
         if: always()
