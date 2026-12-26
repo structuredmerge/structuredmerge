@@ -341,6 +341,11 @@ class CorePackagingWorkflowTest(unittest.TestCase):
         assert set(jobs.keys()) == {
             "typed-core-python-artifact-macos",
             "typed-core-ruby-artifact-macos",
+            "typed-core-node-macos",
         }
         for job in jobs.values():
             assert job["runs-on"] == "macos-15"
+        # Nothing that runs on a push or pull request may wait on a macOS runner.
+        current = (self.root / ".github/workflows/current.yml").read_text()
+        assert "macos" not in current
+        assert "darwin" not in current
