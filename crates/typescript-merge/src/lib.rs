@@ -1,10 +1,9 @@
 #![doc = include_str!("../README.md")]
 use ast_merge::{
-    CommentAttachmentPolicy, CommentScope, ConformanceFamilyPlanContext,
-    ConformanceFeatureProfileView, FamilyFeatureProfile, MergeResult, NamedOwnerKind,
-    NamedOwnerProjectionPolicy, ParseResult, PolicyReference, PolicySurface,
-    SourcePreservingOwnerDocument, ThreeWayMergeResult, merge_source_preserving_owners,
-    normalized_parse_error_result, parse_error_result, three_way_parse_error,
+    CommentAttachmentPolicy, ConformanceFamilyPlanContext, ConformanceFeatureProfileView,
+    FamilyFeatureProfile, MergeResult, NamedOwnerKind, NamedOwnerProjectionPolicy, ParseResult,
+    PolicyReference, PolicySurface, ThreeWayMergeResult, normalized_parse_error_result,
+    parse_error_result,
 };
 use tree_haver::{
     BackendReference, NormalizedTreeIndex, NormalizedTreeNode, ParserRequest,
@@ -14,9 +13,10 @@ use tree_haver::{
 
 pub const PACKAGE_NAME: &str = "typescript-merge";
 
-pub mod directional;
 pub mod impact;
 pub mod oxc_provider;
+pub mod profile;
+pub mod recursive;
 pub mod typed;
 
 const TYPESCRIPT_DECLARATION_OWNER_KINDS: &[NamedOwnerKind<'static>] = &[
@@ -298,69 +298,14 @@ pub fn parse_typescript(
     }
 }
 
+/// Three-way merge of TypeScript sources: the recursive walk.
 pub fn merge_typescript_three_way(
     base_source: &str,
     ours_source: &str,
     theirs_source: &str,
     dialect: TypeScriptDialect,
 ) -> ThreeWayMergeResult<String> {
-    let base = match parse_source_preserving_typescript(base_source, dialect) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("base", message),
-    };
-    let ours = match parse_source_preserving_typescript(ours_source, dialect) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("ours", message),
-    };
-    let theirs = match parse_source_preserving_typescript(theirs_source, dialect) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("theirs", message),
-    };
-
-    merge_source_preserving_owners(base, ours, theirs, |output| {
-        parse_source_preserving_typescript(output, dialect)
-    })
-}
-
-fn parse_source_preserving_typescript(
-    source: &str,
-    dialect: TypeScriptDialect,
-) -> Result<SourcePreservingOwnerDocument, String> {
-    let parsed = parse_normalized_with_language_pack(&parse_request(source, dialect));
-    if !parsed.ok {
-        return Err(parsed.diagnostics.join("; "));
-    }
-    if !parsed.source_fragments_available {
-        return Err("TypeScript parser did not retain source fragments".to_string());
-    }
-    let mut nodes = parsed.nodes;
-    annotate_lexical_declaration_owner_identities(&mut nodes, &parsed.root_id, true)?;
-    let index = NormalizedTreeIndex::new(&nodes)?;
-    let root_node = index.root(&parsed.root_id)?;
-    let top_level = index.children(root_node);
-    ast_merge::project_named_top_level_analysis_with_comment_scope(
-        source,
-        &parsed.root_id,
-        &nodes,
-        owner_policy(),
-        |node| {
-            let text = node.source_fragment.trim_start();
-            let structural_doc = text.starts_with("///") || text.starts_with("/**");
-            let precedes_first_owner = top_level
-                .iter()
-                .filter(|candidate| candidate.span.range.end_byte <= node.span.range.start_byte)
-                .all(|candidate| {
-                    candidate.role == tree_haver::NodeRole::Comment
-                        || candidate.kind == "import_statement"
-                });
-            if precedes_first_owner && !structural_doc {
-                CommentScope::Root
-            } else {
-                CommentScope::Owner
-            }
-        },
-    )
-    .map(|analysis| analysis.document)
+    recursive::merge_text(base_source, ours_source, theirs_source, dialect)
 }
 
 pub(crate) fn annotate_lexical_declaration_owner_identities(
@@ -608,65 +553,20 @@ pub fn merge_typescript(
         };
     }
 
-    let template_analysis = template.analysis.expect("successful parse should include analysis");
-    let destination_analysis =
-        destination.analysis.expect("successful parse should include analysis");
-    let destination_declarations = destination_analysis
-        .declarations
-        .iter()
-        .map(|item| item.path.clone())
-        .collect::<std::collections::HashSet<_>>();
-    let destination_imports = destination_analysis
-        .imports
-        .iter()
-        .map(|item| item.match_key.as_str())
-        .collect::<std::collections::HashSet<_>>();
-    let has_missing_import = template_analysis
-        .imports
-        .iter()
-        .any(|item| !destination_imports.contains(item.match_key.as_str()));
-    let has_missing_declaration = template_analysis
-        .declarations
-        .iter()
-        .any(|item| !destination_declarations.contains(&item.path));
-    if !has_missing_import && !has_missing_declaration {
-        return MergeResult {
-            ok: true,
-            diagnostics: vec![],
-            output: Some(destination_source.to_string()),
+    // Both inputs parse: the merge is the recursive walk without a base,
+    // the destination preferred and what only the template has added.
+    match recursive::merge_text_two_way(template_source, destination_source, dialect) {
+        Ok(output) => {
+            MergeResult { ok: true, diagnostics: vec![], output: Some(output), policies: vec![] }
+        }
+        Err(message) => MergeResult {
+            ok: false,
+            diagnostics: vec![ast_merge::error_diagnostic(
+                ast_merge::DiagnosticCategory::UnsupportedFeature,
+                message,
+            )],
+            output: None,
             policies: vec![],
-        };
-    }
-    let import_lines = destination_analysis
-        .imports
-        .iter()
-        .map(|item| item.text.clone())
-        .collect::<Vec<_>>()
-        .join("");
-    let merged_declarations = [
-        destination_analysis.declarations.iter().map(|item| item.text.clone()).collect::<Vec<_>>(),
-        template_analysis
-            .declarations
-            .iter()
-            .filter(|item| !destination_declarations.contains(&item.path))
-            .map(|item| item.text.clone())
-            .collect::<Vec<_>>(),
-    ]
-    .concat()
-    .join("\n")
-    .trim()
-    .to_string();
-
-    let output = [import_lines.trim().to_string(), merged_declarations]
-        .into_iter()
-        .filter(|section| !section.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-
-    MergeResult {
-        ok: true,
-        diagnostics: vec![],
-        output: Some(format!("{output}\n")),
-        policies: vec![destination_wins_array_policy()],
+        },
     }
 }

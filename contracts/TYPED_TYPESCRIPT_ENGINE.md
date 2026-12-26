@@ -12,34 +12,47 @@ comments remain unowned layout; declaration bodies, including JSX in TSX, are
 opaque. Native name-field fragments provide identities; a destructuring pattern
 such as `{ a }` is one opaque variable identity, not separate binding ownership.
 
-Multi-declarator lexical statements are projected as one complete source owner
-using the ordered declarator identities supplied by the native parser. Concurrent
-edits to distinct declarators therefore return one typed whole-statement
-`edit_edit` conflict instead of an unsupported-owner error. This does not split
-statement source ownership into independently renderable declarators. This
-grouping is enabled for base-aware merge3 only; typed-core analyze, diff2, and
-directional merge2 retain their existing unsupported boundary. Export/ambient
-lexical wrappers also remain unsupported. Other limitations include duplicate
+The owner projection above serves analyze and diff2 only. It still rejects
+multi-declarator statements, export/ambient lexical wrappers, duplicate
 identities/overload sets, unsupported top-level expressions and ownerless
-documents, which fail closed. `declare namespace`
-works through its ambient wrapper; plain `namespace` is an unsupported expression
-wrapper with the current grammar/projector. This is not full TypeScript semantic
-analysis, import resolution, overload merging or compiler-provider promotion.
+documents. `declare namespace` works through its ambient wrapper; plain
+`namespace` is an unsupported expression wrapper with the current
+grammar/projector. This is not full TypeScript semantic analysis, import
+resolution, overload merging or compiler-provider promotion.
 
-## Execution and evidence
+## Merge execution
 
-The shared `merge_parsed_sources` helper enforces distinct semantic source roles,
-matching backend descriptors and source-bound owner analysis. TypeScript uses the
-existing generic owner engine, not the Go/Rust membership guard. Every clean
-result, including unchanged/whole-source selections, gets a fresh output parse
-with matching bytes, output identity/role and backend. Verification failure cannot
-retain clean output or source-retention proof.
+Merge3 and merge2 are the recursive walk of the Recursive Merge Contract, read
+through `typescript_merge::profile::TYPESCRIPT_PROFILE`. There is no TypeScript
+merge code: the profile is data and `typescript_merge::recursive` hands it to
+`ast_merge::merge_profile`.
 
-Four typed tests cover all eight kinds and whole-wrapper native IDs/spans, UTF-8,
-TypeScript/TSX legacy merge3 parity, JSX, independent edits, conflicts, additions,
-no-op/whole-source output verification, unsupported wrappers, opaque binding-pattern
-identity, wrong/mixed parsers, and output identity/bytes/backend/service failures.
-These checks do not authenticate arbitrary foreign parser claims.
+- The program is an unordered group of keyed items. An import is keyed by the
+  module it reads; an export or ambient declaration by the declaration it
+  wraps; a lexical statement by its first declarator.
+- Imports rank before every other item.
+- A function body is an ordered group of statements. A class or interface body
+  is an unordered group of members keyed by name. A namespace body is a group
+  of items.
+- An import declares the local names it binds. A merge never brings together
+  two imports that bind one name: without a base the incoming import is not
+  added, and with a base the result is the text merge's.
+- A file directive (`#!`, `/// <reference`, `// @ts-check`, `// @ts-nocheck`,
+  `/* eslint-`, `// eslint-disable `) documents the file and stays at its top.
+- What the profile does not describe is text, merged by line and then by word.
+  Edits to separate declarators of one statement merge.
+
+The kernel executes it in `recursive_operation`, as it does for Go and Rust: a
+clean result is reparsed with the selected grammar, a conflict is the smallest
+node both sides changed and never smaller than a line, and an input the parser
+rejects is merged as text with a `parse_error` warning (merge3 only). The OXC
+backend emits a shallower tree (no class members or statements), so it
+descends less far and falls to text sooner.
+
+Known limits: two declarations on one line make the file one text node; a
+template that declares one item twice adds it twice; overload signatures share
+one key and pair by occurrence; nothing checks that an added declaration's
+names resolve.
 
 ## Common operations and dialect selection
 
@@ -53,9 +66,9 @@ Unknown dialects and a `tsx` family alias are rejected, not silently normalized.
 
 Diff2 includes exact whole-owner changes and a complete-source summary for changed
 import/comment/layout bytes; overlapping summaries are not edit instructions.
-Merge3 retains the native generic engine's decisions and canonical owner conflicts,
-including its membership behavior. Clean results require a fresh matching output
-parse, including no-ops. Custom marker policies fail closed.
+Merge3 and merge2 are the recursive walk (see Merge execution). Clean results
+require a fresh matching output parse, including no-ops. Custom marker policies
+fail closed.
 
 Eight common tests cover both dialects, native merge3 parity and canonical conflicts,
 native identity/dialect tampering, owner/import/comment diffs, JSX analysis/diff/
@@ -65,40 +78,20 @@ API tests, not installed package or foreign-parser authentication gates.
 
 ## Directional merge2
 
-The Rust-owned TypeScript planner implements current-preferred insertion with
-explicit incoming/current roles, retaining every current byte and shared owner.
-Incoming-only declarations keep their full native wrappers and are inserted before
-the next shared anchor, or before the current footer. The exact ordered native
-import fragments must match when adding owners, including interleaved imports.
-Imports are never copied as declaration trivia or semantically reconciled.
-
-Comments before the first declaration/import are document headers: current headers
-stay before inserted statements and incoming headers are not transferred. An
-ownerless comment-only current document is all header. After imports/owners,
-native leading comments travel with additions and inline comments stay with the
-preceding full line. This positional contract does not interpret compiler
-directives or claim semantic JSDoc attachment. Byte scans locate newline framing
-only; native nodes define syntax, imports, comments and owners.
-
-Empty/import-only documents are directional endpoints without widening analyze or
-merge3. With no additions, current remains exact even with differing imports or
-missing final newline. With additions, reordered anchors, same-line declarations
-and absent newline boundaries fail closed. The existing unsupported wrappers and
-ambiguous owners remain rejected. The shared executor reparses using the selected
-grammar and verifies owner order/fingerprints and exact source retention; a valid
-parse alone is not sufficient. No base or separators are fabricated.
-
-Tests cover both dialects, all eight owner kinds, JSX, headers, comments, imports,
-empty endpoints, UTF-8/CRLF partitions, rejected placement/dependencies and forged
-ownership before the no-addition shortcut. This is not compilation, import/name
-resolution, directive interpretation or parity with legacy directional precedence.
+Merge2 is the walk without a base: the current source is preferred and every
+current byte is kept in order. What only the incoming source has is added after
+the incoming sibling before it, imports before other items. A comment directly
+above an incoming item travels with it; a comment separated from it by a blank
+line does not. A comment the current source opens with, which belongs to no
+item, stays at the head. An incoming import of a name the current source binds
+is not added. Merge2 still rejects an input the parser rejects.
 
 ## Shared fixtures and installed bindings
 
 Twenty-eight canonical TypeScript/TSX fixtures now exercise all four operations
 through Alef-generated Ruby/Python tests. Each grammar runs native analysis,
 unsupported-wrapper rejection, owner/import diff, directional current preference,
-document headers, comments, interleaved imports, import mismatch rejection and
+document headers, comments, interleaved imports, an import of a bound name and
 independent/conflicting/unchanged merge3. Additional JSX cases verify TSX analysis
 and merges and TypeScript rejection. Helpers select the requested grammar and
 transport typed requests; they contain no ownership or merge decisions.

@@ -51,6 +51,9 @@ pub struct MergeNode {
     pub rank: Option<u8>,
     /// The blank lines directly above the node, which `range` leaves out.
     pub lead: Option<LeadGap>,
+    /// The names the node declares in the scope its siblings share. Two
+    /// siblings with different keys cannot declare one name.
+    pub names: Vec<String>,
     pub shape: MergeShape,
 }
 
@@ -67,7 +70,14 @@ pub struct LeadGap {
 
 impl MergeNode {
     pub fn text(range: Range<usize>) -> Self {
-        Self { range, key: None, rank: None, lead: None, shape: MergeShape::Text }
+        Self {
+            range,
+            key: None,
+            rank: None,
+            lead: None,
+            names: Vec::new(),
+            shape: MergeShape::Text,
+        }
     }
 
     /// The node's range with the gap above it.
@@ -429,16 +439,16 @@ impl<'a> Walk<'a> {
     /// output: a line end comes along when the output lacks one. The
     /// template's child brings the one before it. The destination's child
     /// cannot, because every destination byte is kept exactly once, so it
-    /// takes a line end of the template's.
+    /// takes a line end of the template's, as does the template's first
+    /// child, which has none before it.
     fn begin_line(&mut self, revision: SourceRevision, start: usize) {
         if self.length == 0
-            || start == 0
-            || self.sources.of(revision).as_bytes()[start - 1] != b'\n'
+            || (start != 0 && self.sources.of(revision).as_bytes()[start - 1] != b'\n')
             || self.emitted_since(self.length - 1).ends_with('\n')
         {
             return;
         }
-        if revision == SourceRevision::Theirs {
+        if revision == SourceRevision::Theirs && start != 0 {
             self.emit(revision, start - 1..start);
         } else if let Some(at) = self.sources.theirs.find('\n') {
             self.emit(SourceRevision::Theirs, at..at + 1);
@@ -502,6 +512,7 @@ impl<'a> Walk<'a> {
                 let mut at = node.range.start;
                 for line in source[node.range.clone()].split_inclusive('\n') {
                     nodes.push(MergeNode {
+                        names: Vec::new(),
                         range: at..at + line.len(),
                         key: None,
                         rank: None,
@@ -531,6 +542,7 @@ impl<'a> Walk<'a> {
                 let nodes = nodes
                     .into_iter()
                     .map(|range| MergeNode {
+                        names: Vec::new(),
                         range: node.range.start + range.start..node.range.start + range.end,
                         key: None,
                         rank: None,
@@ -896,6 +908,7 @@ impl<'a> Walk<'a> {
             // One side removed the child. Its gap goes with it, and stays
             // with it inside the conflict when the other side changed it.
             let whole = |item: &Item<'a>| MergeNode {
+                names: Vec::new(),
                 range: item.node.span(),
                 lead: None,
                 ..item.node.clone()
@@ -1388,11 +1401,26 @@ impl<'a> Walk<'a> {
         let mut consumed = vec![false; theirs.len()];
         let mut waiting = 0;
         let mut next_group = 0;
-        if let Some((None, group)) = groups.first() {
-            order.extend(group.iter().map(|at| (true, *at)));
-            next_group = 1;
-        }
-        for index in (0..ours.len()).filter(|index| !dropped_ours[*index]) {
+        // Template-only children with no sibling above them go below the
+        // text the destination opens with: a comment that belongs to no
+        // child heads the group, and stays its head.
+        let opening = (0..ours.len())
+            .take_while(|index| ours[*index].id.is_none() && pair[*index].is_none())
+            .filter(|index| !dropped_ours[*index])
+            .count();
+        let mut leading = match groups.first() {
+            Some((None, group)) => {
+                next_group = 1;
+                Some(group)
+            }
+            _ => None,
+        };
+        for (count, index) in (0..ours.len()).filter(|index| !dropped_ours[*index]).enumerate() {
+            if count == opening
+                && let Some(group) = leading.take()
+            {
+                order.extend(group.iter().map(|at| (true, *at)));
+            }
             order.push((false, index));
             let Some(at) = pair[index] else { continue };
             consumed[at] = true;
@@ -1406,6 +1434,9 @@ impl<'a> Walk<'a> {
                 order.extend(group.iter().map(|at| (true, *at)));
                 next_group += 1;
             }
+        }
+        if let Some(group) = leading {
+            order.extend(group.iter().map(|at| (true, *at)));
         }
         for (_, group) in &groups[next_group.min(groups.len())..] {
             order.extend(group.iter().map(|at| (true, *at)));
@@ -1421,6 +1452,18 @@ impl<'a> Walk<'a> {
             }
             let item = &theirs[index];
             if !replaces[index] && !add_template_only {
+                continue;
+            }
+            // The destination already declares the name under another key:
+            // adding the template's child would declare it twice.
+            if !replaces[index]
+                && ours.iter().any(|kept| {
+                    kept.node.key != item.node.key
+                        && kept.node.names.iter().any(|name| item.node.names.contains(name))
+                })
+            {
+                let path = Self::child_path(path, item);
+                self.decide(&path, level, item.text, "template_only_name_declared");
                 continue;
             }
             self.begin_line(SourceRevision::Theirs, item.node.range.start);
@@ -1732,11 +1775,38 @@ pub fn identities(root: &MergeNode) -> HashSet<String> {
     found
 }
 
-/// Whether a merged tree holds only identities one of the merged sides has. A
-/// merge that repeats a keyed child, or invents one, fails this.
+/// Every name a tree declares twice among siblings with different keys, as
+/// the path of its group followed by the name.
+pub fn name_clashes(root: &MergeNode) -> HashSet<String> {
+    fn collect(node: &MergeNode, path: &str, found: &mut HashSet<String>) {
+        let MergeShape::Group { children, .. } = &node.shape else { return };
+        let mut declared = HashMap::<&str, &str>::new();
+        for child in children {
+            let Some(key) = child.key.as_deref() else { continue };
+            for name in &child.names {
+                if *declared.entry(name).or_insert(key) != key {
+                    found.insert(format!("{path}/ {name}"));
+                }
+            }
+            collect(child, &format!("{path}/{key}"), found);
+        }
+    }
+    let mut found = HashSet::new();
+    collect(root, "", &mut found);
+    found
+}
+
+/// Whether a merged tree holds only identities one of the merged sides has,
+/// and declares no name twice that neither side declares twice. A merge that
+/// repeats a keyed child, invents one, or brings together two children that
+/// declare one name fails this.
 pub fn identities_kept(output: &MergeNode, ours: &MergeNode, theirs: &MergeNode) -> bool {
+    let (clash_ours, clash_theirs) = (name_clashes(ours), name_clashes(theirs));
     let (ours, theirs) = (identities(ours), identities(theirs));
     identities(output).iter().all(|identity| ours.contains(identity) || theirs.contains(identity))
+        && name_clashes(output)
+            .iter()
+            .all(|clash| clash_ours.contains(clash) || clash_theirs.contains(clash))
 }
 
 /// A merge result after the never-worse gate.

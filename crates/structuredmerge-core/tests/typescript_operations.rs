@@ -155,7 +155,7 @@ fn merge3_retains_native_decisions_and_fresh_output_verification() {
 }
 
 #[test]
-fn multi_declarator_edits_return_a_typed_whole_statement_conflict() {
+fn edits_to_separate_declarators_of_one_statement_merge() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../fixtures/polyglot/typed-core/typescript_merge3_multi_declarator.json"
     ))
@@ -168,15 +168,10 @@ fn multi_declarator_edits_return_a_typed_whole_statement_conflict() {
     ];
     let (result, _) = run(request("typescript", "merge3", &texts));
 
-    assert!(!result.ok, "{result:?}");
-    assert!(result.output.is_none());
-    assert_eq!(result.conflicts.len(), 1, "{result:?}");
-    let ConflictRecord::Canonical(conflict) = &result.conflicts[0] else {
-        panic!("expected canonical conflict")
-    };
-    assert_eq!(conflict.code, "merge.edit_edit");
-    assert_eq!(conflict.localization.status, LocalizationStatus::Owner);
-    assert_eq!(conflict.subject.structural_path.as_deref(), Some("/variables:first,second"));
+    assert!(result.ok, "{result:?}");
+    assert!(result.conflicts.is_empty());
+    assert_eq!(result.output.as_deref(), Some("const first = 3, second = 4;\n"));
+    assert_eq!(result.verification.output_reparsed, Some(true));
 }
 
 #[test]
@@ -261,7 +256,7 @@ fn directional_merges_preserve_current_headers_wrappers_and_native_trivia() {
             (
                 "// incoming header\nexport function added() {}\nfunction f() {}\n",
                 "// @ts-nocheck\nfunction f() {}\n// footer\n",
-                "// @ts-nocheck\nexport function added() {}\nfunction f() {}\n// footer\n",
+                "// @ts-nocheck\n// incoming header\nexport function added() {}\nfunction f() {}\n// footer\n",
             ),
             (
                 "import { x } from 'x';\n/** é new */\nexport class Added {}\n",
@@ -284,11 +279,6 @@ fn directional_merges_preserve_current_headers_wrappers_and_native_trivia() {
                 "// current module\nfunction added() {}\n",
             ),
             ("", "// no newline", "// no newline"),
-            (
-                "import { x } from 'incoming';\nfunction f() {}\n",
-                "import { x } from 'current';\nfunction f() { current(); }",
-                "import { x } from 'current';\nfunction f() { current(); }",
-            ),
             (
                 "function f() {}\r\n// é\r\nfunction g() {}\r\n",
                 "function f() {}\r\n",
@@ -333,31 +323,58 @@ fn directional_merges_preserve_current_headers_wrappers_and_native_trivia() {
 }
 
 #[test]
-fn directional_merges_reject_unproven_imports_wrappers_and_placement() {
+fn directional_merges_place_additions_the_owner_model_refused() {
     for dialect in ["typescript", "tsx"] {
-        for (incoming, current) in [
+        for (incoming, current, expected) in [
+            // An import of a name the destination binds is not added.
             (
                 "import { x } from 'x';\nfunction added() {}\n",
                 "import { x } from 'y';\nfunction f() {}\n",
+                "import { x } from 'y';\nfunction added() {}\nfunction f() {}\n",
             ),
-            ("import { x } from 'x';\nfunction added() {}\n", "function f() {}\n"),
+            (
+                "import d, * as ns from 'in';\nimport { a as x, b } from 'in2';\n",
+                "import { x } from 'y';\nimport ns from 'z';\n",
+                "import { x } from 'y';\nimport ns from 'z';\n",
+            ),
+            (
+                "import { x } from 'incoming';\nfunction f() {}\n",
+                "import { x } from 'current';\nfunction f() { current(); }",
+                "import { x } from 'current';\nfunction f() { current(); }",
+            ),
+            (
+                "import { x } from 'x';\nfunction added() {}\n",
+                "function f() {}\n",
+                "import { x } from 'x';\nfunction added() {}\nfunction f() {}\n",
+            ),
             (
                 "function b() {}\nfunction added() {}\nfunction a() {}\n",
                 "function a() {}\nfunction b() {}\n",
+                "function a() {}\nfunction b() {}\nfunction added() {}\n",
             ),
-            ("function f() {} function g() {}\n", "function f() {}\n"),
-            ("function f() {}\nfunction g() {}", "function f() {}\n"),
-            ("function f() {}\nfunction g() {}\n", "function f() {}"),
-            ("function f() {}\n", "// header without newline"),
-            ("export const a = 1;\n", ""),
-            ("const a = 1, b = 2;\n", ""),
-            ("'use strict';\nfunction f() {}\n", ""),
-            ("function f() {}\nfunction f() {}\n", "function f() {}\n"),
+            (
+                "function f() {}\nfunction g() {}",
+                "function f() {}\n",
+                "function f() {}\nfunction g() {}",
+            ),
+            (
+                "function f() {}\nfunction g() {}\n",
+                "function f() {}",
+                "function f() {}\nfunction g() {}\n",
+            ),
+            (
+                "function f() {}\n",
+                "// header without newline",
+                "// header without newline\nfunction f() {}\n",
+            ),
+            ("export const a = 1;\n", "", "export const a = 1;\n"),
+            ("const a = 1, b = 2;\n", "", "const a = 1, b = 2;\n"),
+            ("'use strict';\nfunction f() {}\n", "", "'use strict';\nfunction f() {}\n"),
         ] {
             let (result, _) = run(request(dialect, "merge2", &[incoming, current]));
-            assert!(!result.ok, "{dialect}: {incoming:?} into {current:?}");
-            assert!(result.output.is_none());
-            assert_ne!(result.verification.output_reparsed, Some(true));
+            assert!(result.ok, "{dialect}: {incoming:?} into {current:?}");
+            assert_eq!(result.output.as_deref(), Some(expected));
+            assert_eq!(result.verification.output_reparsed, Some(true));
         }
     }
 }
