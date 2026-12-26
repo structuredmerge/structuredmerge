@@ -151,6 +151,7 @@
         "bash-merge",
         "go-merge",
         "json-merge",
+        "markdown-merge",
         "python-merge",
         "rbs-merge",
         "rust-merge",

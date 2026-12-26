@@ -1,4 +1,7 @@
 #![doc = include_str!("../README.md")]
+pub mod profile;
+pub mod recursive;
+
 use std::collections::{HashMap, HashSet};
 
 use ast_merge::{

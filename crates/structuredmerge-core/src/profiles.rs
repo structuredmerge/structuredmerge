@@ -12,6 +12,7 @@ pub(crate) const RUST_OWNERS: &str = "kernel.rust.owners.v1";
 pub(crate) const TYPESCRIPT_OWNERS: &str = "kernel.typescript.owners.v1";
 pub(crate) const TOML_DOCUMENT: &str = "kernel.toml.document.v1";
 pub(crate) const RBS_DECLARATIONS: &str = "kernel.rbs.declarations.v1";
+pub(crate) const MARKDOWN_SECTIONS: &str = "kernel.markdown.sections.v1";
 
 const ALL_OPERATIONS: &[OperationKind] =
     &[OperationKind::Analyze, OperationKind::Diff2, OperationKind::Merge2, OperationKind::Merge3];
@@ -49,7 +50,7 @@ pub(crate) fn profile_operations(id: &str) -> &'static [OperationKind] {
     match id {
         YAML_MAPPING => YAML_OPERATIONS,
         GIT_JSON => GIT_OPERATIONS,
-        RBS_DECLARATIONS | TOML_DOCUMENT => MERGE_OPERATIONS,
+        MARKDOWN_SECTIONS | RBS_DECLARATIONS | TOML_DOCUMENT => MERGE_OPERATIONS,
         JSON_NESTED | PYTHON_DECLARATIONS | BASH_OWNERS | GO_OWNERS | RUST_OWNERS
         | TYPESCRIPT_OWNERS => ALL_OPERATIONS,
         _ => &[],
@@ -119,6 +120,14 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             vec!["json", "jsonc", "json5"],
             "merges by the recursive walk: object members by name and array elements by text, at every depth, on one line or many; analyze and diff2 over nested object members with arrays and scalars whole",
             "analyze and diff2 fail closed on duplicate identities; a merge copies input bytes only, so a comma neither side has cannot be added; comma-first layout is merged as text",
+        ),
+        (
+            MARKDOWN_SECTIONS,
+            "kernel.markdown",
+            "markdown",
+            vec!["markdown"],
+            "merges by the recursive walk: sections by the text of their ATX heading, nested to any depth, and link reference definitions by label; every other block in order, identified by its text",
+            "merge2 and merge3 only; order carries meaning, so different blocks added at one place conflict; lists, tables, quotes and code blocks merge as lines; a setext heading does not open a section; a renamed heading is a removed and an added section",
         ),
         (PYTHON_DECLARATIONS, "kernel.python", "python", vec![], "", ""),
         (
@@ -196,7 +205,9 @@ pub(crate) fn native_language<'a>(family: &'a str, dialect: Option<&str>) -> Opt
         ("typescript", None | Some("typescript")) => Some("typescript"),
         ("typescript", Some("tsx")) => Some("tsx"),
         (_, None) => Some(family),
-        ("bash" | "go" | "rbs" | "rust" | "toml", Some(dialect)) if dialect == family => {
+        ("bash" | "go" | "markdown" | "rbs" | "rust" | "toml", Some(dialect))
+            if dialect == family =>
+        {
             Some(family)
         }
         _ => None,
