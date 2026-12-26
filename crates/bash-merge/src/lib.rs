@@ -2,11 +2,9 @@
 use std::collections::HashSet;
 
 use ast_merge::{
-    ConformanceFamilyPlanContext, ConformanceFeatureProfileView, Diagnostic, DiagnosticCategory,
-    DiagnosticSeverity, FamilyFeatureProfile, MergeConflict, NamedOwnerKind, ParseResult,
-    PolicyReference, SourcePreservingOwnerDocument, ThreeWayMergeResult,
-    merge_source_preserving_owners, normalized_parse_error_result, parse_error_result,
-    three_way_parse_error,
+    ConformanceFamilyPlanContext, ConformanceFeatureProfileView, FamilyFeatureProfile,
+    NamedOwnerKind, ParseResult, PolicyReference, SourcePreservingOwnerDocument,
+    ThreeWayMergeResult, normalized_parse_error_result, parse_error_result,
 };
 use tree_haver::{
     BackendReference, NodeRole, NormalizedTreeIndex, NormalizedTreeNode, ParserRequest,
@@ -16,7 +14,8 @@ use tree_haver::{
 
 pub const PACKAGE_NAME: &str = "bash-merge";
 
-pub mod directional;
+pub mod profile;
+pub mod recursive;
 pub mod typed;
 
 const BASH_OWNER_KINDS: &[NamedOwnerKind<'static>] = &[
@@ -138,65 +137,14 @@ pub fn parse_bash(source: &str, dialect: BashDialect) -> ParseResult<BashAnalysi
     }
 }
 
+/// Three-way merge of Bash sources: the recursive walk.
 pub fn merge_bash_three_way(
     base_source: &str,
     ours_source: &str,
     theirs_source: &str,
     _dialect: BashDialect,
 ) -> ThreeWayMergeResult<String> {
-    let base = match parse_source_preserving_bash(base_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("base", message),
-    };
-    let ours = match parse_source_preserving_bash(ours_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("ours", message),
-    };
-    let theirs = match parse_source_preserving_bash(theirs_source) {
-        Ok(document) => document,
-        Err(message) => return three_way_parse_error("theirs", message),
-    };
-
-    if let Some(conflict) = typed::unmanaged_source_conflict(&base, &ours, &theirs) {
-        return conflict;
-    }
-    merge_source_preserving_owners(base, ours, theirs, parse_source_preserving_bash)
-}
-
-pub(crate) fn unmanaged_source_conflict_result() -> ThreeWayMergeResult<String> {
-    let message = "Bash owner merge cannot prove ownership of changed unmanaged source";
-    let conflict = MergeConflict {
-        conflict_id: "bash-unmanaged-source".into(),
-        category: "unmanaged_source_change".into(),
-        path: "<unmanaged-source>".into(),
-        fallback_scope: "full_file".into(),
-        message: message.into(),
-        alternatives: vec![],
-    };
-    ThreeWayMergeResult {
-        outcome: ast_merge::ThreeWayMergeOutcome::Conflict,
-        diagnostics: vec![Diagnostic {
-            severity: DiagnosticSeverity::Error,
-            category: DiagnosticCategory::MergeConflict,
-            message: message.into(),
-            path: Some("<unmanaged-source>".into()),
-            review: None,
-        }],
-        conflicts: vec![conflict],
-        output: None,
-        policies: vec![],
-    }
-}
-
-fn parse_source_preserving_bash(source: &str) -> Result<SourcePreservingOwnerDocument, String> {
-    let parsed = parse_normalized_with_language_pack(&parse_request(source));
-    if !parsed.ok {
-        return Err(parsed.diagnostics.join("; "));
-    }
-    if !parsed.source_fragments_available {
-        return Err("Bash parser did not retain source fragments".to_string());
-    }
-    project_bash_functions(source, &parsed.root_id, &parsed.nodes)
+    recursive::merge_text(base_source, ours_source, theirs_source)
 }
 
 fn project_bash_functions(
@@ -584,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_conflicting_malformed_and_unowned_bash_changes() {
+    fn conflicting_malformed_and_command_changes_are_conflicts_not_errors() {
         let base = "value() { echo one; }\n";
         let ours = "value() { echo two; }\n";
         let theirs = "value() { echo three; }\n";
@@ -592,12 +540,21 @@ mod tests {
         assert_eq!(conflict.outcome, ThreeWayMergeOutcome::Conflict);
         assert_eq!(conflict.conflicts[0].path, "/function:value");
 
+        // An input the parser rejects is merged as text, with a warning naming it.
         let malformed = merge_bash_three_way(base, ours, "value() {\n", BashDialect::Bash);
-        assert_eq!(malformed.outcome, ThreeWayMergeOutcome::Error);
+        assert_eq!(malformed.outcome, ThreeWayMergeOutcome::Conflict);
         assert_eq!(malformed.diagnostics[0].category, DiagnosticCategory::ParseError);
+        assert_eq!(malformed.diagnostics[0].severity, ast_merge::DiagnosticSeverity::Warning);
 
+        // A command is a statement like any other: replacing the function
+        // one side edited with a command is a conflict at the function.
         let command = merge_bash_three_way(base, ours, "echo unmanaged\n", BashDialect::Bash);
-        assert_eq!(command.outcome, ThreeWayMergeOutcome::Error);
-        assert_eq!(command.diagnostics[0].category, DiagnosticCategory::ParseError);
+        assert_eq!(command.outcome, ThreeWayMergeOutcome::Conflict);
+        assert!(
+            command
+                .diagnostics
+                .iter()
+                .all(|diagnostic| { diagnostic.category != DiagnosticCategory::ParseError })
+        );
     }
 }

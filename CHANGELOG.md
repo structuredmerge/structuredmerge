@@ -12,6 +12,18 @@
 
 ### Changed
 
+- **Bash merges are the recursive walk, and only the walk** (`kernel.bash.owners.v1` `merge3` and `merge2`, `bash_merge::merge_bash_three_way`, every binding). The Bash owner merge, its unmanaged-source guard, its line-selection recovery and its insertion planner are removed.
+  - Any script merges. A top-level command, loop or condition is a statement identified by its text; before, it was an unsupported construct and the merge failed.
+  - A function body is merged statement by statement.
+  - A conflict is the smallest node both sides changed, never smaller than a line, and is offered for review as scoped marker text. `bash.unmanaged_source_change` is no longer produced.
+  - **Behaviour change:** removing a statement removes the comment directly above it and the comment on its line. Before, an inline comment of a removed assignment was promoted to a line of its own (`bash_merge3_inline_comment_owner_deletion`), and removing a commented function beside an edit elsewhere was a conflict. A comment separated from the statement by a blank line still stays.
+  - An input the parser rejects is merged as text with a `parse_error` warning (`merge3` only).
+  - `merge2` no longer refuses a reordered incoming source, a missing final newline or statements that share a line.
+  - **Removed:** `bash_merge::directional`, `bash_merge::typed::{directional_owners, merge_analysis, merge_analysis_with_diagnostics, unmanaged_source_conflict, merge_documents, merge3, line_selection_postprocessor}`.
+  - Not changed: Bash `analyze` and `diff2`.
+
+- **Members that share a line no longer make their container text** (`ast_merge::merge_profile`; spec slice 1063). The shared line is one text child that holds each member's identity; the rest of the group keeps its structure. Without a base, a template-only child is not added when the destination holds its identity on a shared line, and a shared template line is not added when the destination has one of its members. A result that brings such a line together with one of its members is rejected. Applies to every family: `func f() {}; func g() {}` in Go, `fn f() {} fn g() {}` in Rust.
+
 - **TypeScript and TSX merges are the recursive walk, and only the walk** (`kernel.typescript.owners.v1` `merge3` and `merge2`, `typescript_merge::merge_typescript_three_way`, `merge_typescript`, both backends, every binding). The TypeScript owner merge, its line-selection recovery and its insertion planner are removed.
   - Edits to separate declarators of one statement merge (`const first = 3, second = 4;`) instead of conflicting on the whole statement. A name added to an import merges with another edit of that import.
   - Class and interface members, namespace items and function statements are merged, not compared as one body.

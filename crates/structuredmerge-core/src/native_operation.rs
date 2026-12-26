@@ -512,11 +512,6 @@ pub(crate) fn execute_native_operation_with_service(
     let language =
         crate::profiles::native_language(family, input.provider_selection.dialect.as_deref())
             .expect("selection checked above");
-    let analyzer = if family == "bash" && input.operation.kind() == OperationKind::Merge2 {
-        bash_merge::typed::directional_owners as Analyzer
-    } else {
-        analyzer
-    };
     let supported = crate::profiles::profile_operations(
         input.provider_selection.profile_id.as_deref().unwrap_or(""),
     )
@@ -811,6 +806,7 @@ pub(crate) fn execute_native_operation_with_service(
         }
     }
     let walk: Option<crate::recursive_operation::FamilyWalk> = match family {
+        "bash" => Some(bash_merge::recursive::merge),
         "go" => Some(go_merge::recursive::merge),
         "rust" => Some(rust_merge::recursive::merge),
         "typescript" => Some(typescript_merge::recursive::merge),
@@ -830,11 +826,7 @@ pub(crate) fn execute_native_operation_with_service(
             snapshot,
             context,
             analyzer,
-            if family == "bash" {
-                bash_merge::directional::plan_insertions
-            } else {
-                python_merge::directional::plan_insertions
-            },
+            python_merge::directional::plan_insertions,
         ) {
             Ok(execution) => execution,
             Err(error) => {
@@ -965,38 +957,14 @@ pub(crate) fn execute_native_operation_with_service(
         }
         return finish(result, request, &evidence);
     }
-    let executed = if family == "bash" {
-        let merge = bash_merge::typed::merge_documents;
-        let (merge_analyzer, analyze_with_diagnostics) = (
-            bash_merge::typed::merge_analysis as _,
-            Some(bash_merge::typed::merge_analysis_with_diagnostics as _),
-        );
-        ast_merge::typed_merge::merge_native_sources_with_engine(
-            language,
-            parses.clone(),
-            service,
-            snapshot,
-            context,
-            ast_merge::typed_merge::NativeOwnerEngine {
-                analyze: merge_analyzer,
-                analyze_with_diagnostics,
-                merge,
-                postprocess: Some(
-                    bash_merge::typed::line_selection_postprocessor
-                        as ast_merge::typed_merge::NativeOwnerPostprocessor,
-                ),
-            },
-        )
-    } else {
-        merge_native_sources_with_evidence(
-            language,
-            parses.clone(),
-            service,
-            snapshot,
-            context,
-            analyzer,
-        )
-    };
+    let executed = merge_native_sources_with_evidence(
+        language,
+        parses.clone(),
+        service,
+        snapshot,
+        context,
+        analyzer,
+    );
     let mut execution = match executed {
         Ok(execution) => execution,
         Err(error) => {
@@ -1032,15 +1000,6 @@ pub(crate) fn execute_native_operation_with_service(
                 .collect();
             result.diagnostics =
                 projection.diagnostics.into_iter().map(DiagnosticRecord::Canonical).collect();
-            if matches!(family, "bash" | "rust") && !classified {
-                // The family guard classified an ownership conflict, but did
-                // not run the generic owner classifier (owner_classification
-                // remains null). The common contract counts either decision.
-                result.verification.classification_reached = Some(true);
-                result.verification.base_participated = Some(true);
-                result.verification.consumed_source_roles =
-                    Some(input.operation.kind().source_roles().to_vec());
-            }
             if family == "rust" {
                 match owner_conflict_preview(&execution, request) {
                     Ok((preview, full_file_fallback)) => {

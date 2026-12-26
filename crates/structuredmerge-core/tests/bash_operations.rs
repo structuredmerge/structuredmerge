@@ -120,7 +120,12 @@ fn bash_conflicts_and_failures_do_not_invent_outputs_or_capabilities() {
     let (result, _) = run(request("merge3", &["x=1\n", "x=2\n", "x=3\n"]));
     assert!(!result.ok);
     assert_eq!(result.conflicts.len(), 1);
-    assert!(result.output.is_none() && result.conflicted_output.is_none());
+    // The conflict is offered for review, scoped to the line; it is not output.
+    assert!(result.output.is_none());
+    assert_eq!(
+        result.conflicted_output.as_deref(),
+        Some("<<<<<<< ours\nx=2\n||||||| base\nx=1\n=======\nx=3\n>>>>>>> theirs\n")
+    );
     for text in ["echo unsupported\n", "f() {", "x=1\nx=2\n"] {
         let (result, _) = run(request("analyze", &[text]));
         assert!(!result.ok, "{text}");
@@ -187,7 +192,7 @@ fn bash_merge3_accepts_parser_owned_inline_comments() {
 }
 
 #[test]
-fn bash_merge3_promotes_inline_comment_from_removed_owner_with_source_evidence() {
+fn bash_merge3_removes_an_assignment_with_its_inline_comment() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../fixtures/polyglot/typed-core/bash_merge3_inline_comment_owner_deletion.json"
     ))
@@ -205,24 +210,11 @@ fn bash_merge3_promotes_inline_comment_from_removed_owner_with_source_evidence()
     assert!(result.ok, "{:?}", result.diagnostics);
     assert_eq!(result.output.as_deref(), fixture["expected"]["output"].as_str());
     assert_eq!(result.render_report["strategy"], "source-plan");
-    let source_segments = result.render_report["source_segments"].as_array().unwrap();
-    assert!(source_segments.iter().any(|segment| {
-        segment["source_range"]["start_byte"] == 4
-            && segment["source_range"]["end_byte"] == 12
-            && segment["output_range"]["start_byte"] == 0
-            && segment["output_range"]["end_byte"] == 8
-    }));
-    assert!(source_segments.iter().any(|segment| {
-        segment["source_range"]["start_byte"] == 12
-            && segment["source_range"]["end_byte"] == 13
-            && segment["output_range"]["start_byte"] == 8
-            && segment["output_range"]["end_byte"] == 9
-    }));
     result.validate_against(&request).unwrap();
 }
 
 #[test]
-fn bash_merge3_promotes_inline_comment_from_removed_owner_in_crlf_source() {
+fn bash_merge3_removes_an_assignment_with_its_inline_comment_in_crlf_source() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../fixtures/polyglot/typed-core/bash_merge3_inline_comment_owner_deletion.json"
     ))
@@ -235,8 +227,7 @@ fn bash_merge3_promotes_inline_comment_from_removed_owner_in_crlf_source() {
     assert!(result.ok, "{:?}", result.diagnostics);
     let output = result.output.as_deref().unwrap();
     let expected = fixture["expected"]["output"].as_str().unwrap();
-    // Promoted comment lines are LF; every other line keeps its CRLF ending.
-    assert_eq!(output.replace("\r\n", "\n"), expected);
+    assert_eq!(output, expected.replace('\n', "\r\n"));
     assert_eq!(result.render_report["strategy"], "source-plan");
     result.validate_against(&request).unwrap();
 }
@@ -312,18 +303,86 @@ fn bash_merge2_preserves_current_and_inserts_native_owner_fragments() {
 }
 
 #[test]
-fn bash_merge2_rejects_ambiguous_placement_without_exposing_output() {
-    for (incoming, current) in [
-        ("b=2\nnew=3\na=1\n", "a=9\nb=8\n"),
-        ("x=1\ny=2", "x=9\n"),
-        ("x=1\ny=2\n", "x=9"),
-        ("x=1; y=2\n", "x=9\n"),
-        ("x=1\ny=2\n", "x=9; z=8\n"),
+fn bash_merge2_places_additions_the_owner_model_refused() {
+    for (incoming, current, expected) in [
+        // The script runs top to bottom: an addition follows the incoming
+        // statement before it, once the current source has reached it.
+        ("b=2\nnew=3\na=1\n", "a=9\nb=8\n", "a=9\nb=8\nnew=3\n"),
+        ("x=1\ny=2", "x=9\n", "x=9\ny=2"),
+        ("x=1\ny=2\n", "x=9", "x=9\ny=2\n"),
+        // A line is never split: `y` shares its line with `x`, which the
+        // current source has, so the line is not added.
+        ("x=1; y=2\n", "x=9\n", "x=9\n"),
+        // The current line holds `x`: only `y` is added.
+        ("x=1\ny=2\n", "x=9; z=8\n", "x=9; z=8\ny=2\n"),
     ] {
         let (result, _) = run(request("merge2", &[incoming, current]));
-        assert!(!result.ok, "{incoming:?} into {current:?}");
-        assert!(result.output.is_none());
-        assert!(result.verification.retained_source_regions.is_none());
-        assert!(!result.diagnostics.is_empty());
+        assert!(result.ok, "{incoming:?} into {current:?}");
+        assert_eq!(result.output.as_deref(), Some(expected), "{incoming:?} into {current:?}");
+        assert_eq!(result.verification.output_reparsed, Some(true));
     }
+}
+
+/// The assertions the bindings' generated tests make from the shared
+/// fixtures hold in the kernel: `ok`, `output` and the conflict count.
+#[test]
+fn shared_fixture_assertions_hold_for_merges() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../fixtures/polyglot/typed-core");
+    let mut checked = 0;
+    let mut paths: Vec<_> =
+        std::fs::read_dir(&dir).unwrap().filter_map(|entry| Some(entry.ok()?.path())).collect();
+    paths.sort();
+    for path in paths {
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if !(["bash_merge"].iter().any(|prefix| name.starts_with(prefix))
+            && name.ends_with(".json"))
+        {
+            continue;
+        }
+        let fixture: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let (input, call) = (&fixture["input"], fixture["call"].as_str().unwrap_or(""));
+        let text = |role: &str| input[role].as_str();
+        // A fixture without a call is read by its inputs.
+        let (operation, texts) = if let (true, Some(base), Some(ours), Some(theirs)) = (
+            call.is_empty() || call.ends_with("_common_merge3"),
+            text("base"),
+            text("ours"),
+            text("theirs"),
+        ) {
+            ("merge3", vec![base, ours, theirs])
+        } else if let (true, Some(incoming), Some(current)) =
+            (call.is_empty() || call.ends_with("_common_merge2"), text("incoming"), text("current"))
+        {
+            ("merge2", vec![incoming, current])
+        } else {
+            continue;
+        };
+        let (result, _) = run(request(operation, &texts));
+        let expected = &fixture["expected"];
+        if let Some(ok) = expected["ok"].as_bool() {
+            assert_eq!(result.ok, ok, "{name}");
+        }
+        if let Some(output) = expected["output"].as_str() {
+            assert_eq!(result.output.as_deref(), Some(output), "{name}");
+        }
+        let none = vec![];
+        let assertions = fixture["assertions"].as_array().unwrap_or(&none);
+        for assertion in assertions {
+            let value = &assertion["value"];
+            match (assertion["field"].as_str().unwrap(), assertion["type"].as_str().unwrap()) {
+                ("ok", "equals") => assert_eq!(Some(result.ok), value.as_bool(), "{name}"),
+                ("output", "equals") => {
+                    assert_eq!(result.output.as_deref(), value.as_str(), "{name}")
+                }
+                ("conflicts", "count_equals") => {
+                    assert_eq!(Some(result.conflicts.len() as u64), value.as_u64(), "{name}")
+                }
+                _ => {}
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked >= 10, "only checked {checked} fixtures");
 }
