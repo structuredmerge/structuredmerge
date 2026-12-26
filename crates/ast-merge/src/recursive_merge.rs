@@ -324,14 +324,22 @@ impl<'a> Walk<'a> {
     }
 
     /// A child that began a line in its own revision begins one in the
-    /// output: the line end before it comes along when the output lacks one.
+    /// output: a line end comes along when the output lacks one. The
+    /// template's child brings the one before it. The destination's child
+    /// cannot, because every destination byte is kept exactly once, so it
+    /// takes a line end of the template's.
     fn begin_line(&mut self, revision: SourceRevision, start: usize) {
-        if self.length > 0
-            && start > 0
-            && self.sources.of(revision).as_bytes()[start - 1] == b'\n'
-            && !self.emitted_since(self.length - 1).ends_with('\n')
+        if self.length == 0
+            || start == 0
+            || self.sources.of(revision).as_bytes()[start - 1] != b'\n'
+            || self.emitted_since(self.length - 1).ends_with('\n')
         {
+            return;
+        }
+        if revision == SourceRevision::Theirs {
             self.emit(revision, start - 1..start);
+        } else if let Some(at) = self.sources.theirs.find('\n') {
+            self.emit(SourceRevision::Theirs, at..at + 1);
         }
     }
 

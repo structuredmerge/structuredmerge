@@ -458,26 +458,87 @@ fn go_merge2_exact_incoming_selects_and_reparses_incoming_source() {
 }
 
 #[test]
-fn directional_go_rejects_unproven_headers_and_ambiguous_placement() {
-    for (incoming, current) in [
-        ("package other\nfunc g() {}\n", "package main\nfunc f() {}\n"),
+fn directional_go_places_what_the_template_adds_by_rule() {
+    for (incoming, current, expected) in [
+        // The destination's package clause is kept.
+        (
+            "package other\nfunc g() {}\n",
+            "package main\nfunc f() {}\n",
+            "package main\nfunc g() {}\nfunc f() {}\n",
+        ),
+        // An import the template adds follows the package clause.
         (
             "package main\nimport \"fmt\"\nfunc g() { fmt.Println(1) }\n",
             "package main\nfunc f() {}\n",
+            "package main\nimport \"fmt\"\nfunc g() { fmt.Println(1) }\nfunc f() {}\n",
         ),
+        // The destination's order is kept; an addition waits for the sibling
+        // before it and every paired sibling before that one.
         (
             "package main\nfunc b() {}\nfunc new() {}\nfunc a() {}\n",
             "package main\nfunc a() {}\nfunc b() {}\n",
+            "package main\nfunc a() {}\nfunc b() {}\nfunc new() {}\n",
         ),
-        ("package main\nfunc f() {}; func g() {}\n", "package main\nfunc f() {}\n"),
-        ("package main\nfunc g() {}", "package main\nfunc f() {}\n"),
-        ("package main\nfunc g() {}\n", "package main\nfunc f() {}"),
-        ("package main\nfunc g() {}\n", ""),
-        ("package main\nvar x=1\nfunc g() {}\n", "package main\nfunc f() {}\n"),
+        // A missing final newline on either side does not join two lines.
+        (
+            "package main\nfunc g() {}",
+            "package main\nfunc f() {}\n",
+            "package main\nfunc g() {}\nfunc f() {}\n",
+        ),
+        (
+            "package main\nfunc g() {}\n",
+            "package main\nfunc f() {}",
+            "package main\nfunc g() {}\nfunc f() {}",
+        ),
+        (
+            "package main\nvar x=1\nfunc g() {}\n",
+            "package main\nfunc f() {}\n",
+            "package main\nvar x=1\nfunc g() {}\nfunc f() {}\n",
+        ),
+        // Inside a function both hold, a statement only the template has is
+        // added and the destination's own statements are kept.
+        (
+            "package main\n\nfunc f() {\n\ta()\n\tb()\n\tc()\n}\n",
+            "package main\n\nfunc f() {\n\ta()\n\tc()\n\tmine()\n}\n",
+            "package main\n\nfunc f() {\n\ta()\n\tb()\n\tc()\n\tmine()\n}\n",
+        ),
+        // Two declarations on one line are one child: the destination's line
+        // is kept.
+        (
+            "package main\nfunc f() {}; func g() {}\n",
+            "package main\nfunc f() {}\n",
+            "package main\nfunc f() {}\n",
+        ),
     ] {
         let (result, _) = run(request("merge2", &[incoming, current]));
-        assert!(!result.ok, "{incoming:?} into {current:?}");
-        assert!(result.output.is_none());
-        assert!(result.verification.retained_source_regions.is_none());
+        assert!(result.ok, "{incoming:?} into {current:?}: {:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some(expected), "{incoming:?} into {current:?}");
+        assert_eq!(result.verification.output_reparsed, Some(true));
+        assert_eq!(result.render_report["strategy"], "directional-source-plan");
+        assert!(result.verification.extra["floor"].is_null());
     }
+}
+
+#[test]
+fn directional_go_reports_every_decision_and_refuses_a_file_that_is_not_go() {
+    let (result, _) = run(request(
+        "merge2",
+        &[
+            "package main\nfunc f() { println(1) }\nfunc g() {}\n",
+            "package main\nfunc f() { println(9) }\n",
+        ],
+    ));
+    let decisions = result.verification.extra["merge_decisions"].as_array().unwrap();
+    assert!(decisions.iter().any(|decision| {
+        decision["path"] == "/function:g" && decision["rule"] == "template_only_added"
+    }));
+    assert!(decisions.iter().any(|decision| {
+        decision["path"] == "/function:f" && decision["rule"] == "preference_destination"
+    }));
+    assert!(!result.verification.extra.contains_key("owner_classification"));
+
+    let (result, _) = run(request("merge2", &["package main\nfunc g() {}\n", ""]));
+    assert!(!result.ok);
+    assert!(result.output.is_none());
+    assert!(result.verification.retained_source_regions.is_none());
 }

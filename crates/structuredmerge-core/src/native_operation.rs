@@ -520,8 +520,6 @@ pub(crate) fn execute_native_operation_with_service(
             .expect("selection checked above");
     let analyzer = if family == "bash" && input.operation.kind() == OperationKind::Merge2 {
         bash_merge::typed::directional_owners as Analyzer
-    } else if family == "go" && input.operation.kind() == OperationKind::Merge2 {
-        go_merge::directional::owners as Analyzer
     } else if family == "rust" && input.operation.kind() == OperationKind::Merge2 {
         rust_merge::directional::owners as Analyzer
     } else if family == "typescript" && input.operation.kind() == OperationKind::Merge2 {
@@ -822,6 +820,18 @@ pub(crate) fn execute_native_operation_with_service(
             );
         }
     }
+    if family == "go" {
+        return crate::recursive_operation::execute(
+            result,
+            request,
+            parses,
+            snapshot,
+            context,
+            service,
+            provider,
+            go_merge::recursive::merge,
+        );
+    }
     if input.operation.kind() == OperationKind::Merge2 {
         use ast_merge::typed_merge2::{DirectionalFailureStage, merge_directional_native_sources};
         let execution = match merge_directional_native_sources(
@@ -833,8 +843,6 @@ pub(crate) fn execute_native_operation_with_service(
             analyzer,
             if family == "bash" {
                 bash_merge::directional::plan_insertions
-            } else if family == "go" {
-                go_merge::directional::plan_insertions
             } else if family == "rust" {
                 rust_merge::directional::plan_insertions
             } else if family == "typescript" {
@@ -971,18 +979,6 @@ pub(crate) fn execute_native_operation_with_service(
             }
         }
         return finish(result, request, &evidence);
-    }
-    if family == "go" {
-        return crate::recursive_operation::execute_merge3(
-            result,
-            request,
-            parses,
-            snapshot,
-            context,
-            service,
-            provider,
-            go_merge::recursive::merge,
-        );
     }
     let executed = if matches!(family, "bash" | "rust" | "typescript") {
         let merge = match family {

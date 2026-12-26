@@ -1,6 +1,8 @@
-//! Three-way merge by the recursive walk (`RECURSIVE_MERGE_CONTRACT`). The
-//! walk is the engine: it reads the three parses through the family's merge
-//! profile, and its pieces, decisions and scoped conflicts are the result.
+//! Merges by the recursive walk (`RECURSIVE_MERGE_CONTRACT`). The walk is the
+//! engine: it reads the parses through the family's merge profile, and its
+//! pieces, decisions and scoped conflicts are the result. A three-way merge
+//! walks base, ours and theirs; a two-way merge walks the current source as
+//! the destination and the incoming one as the template.
 
 use crate::{
     ByteRange, CoreError, CoreParseResult, DiagnosticSeverity, Metadata, OperationKind,
@@ -17,6 +19,7 @@ use crate::{
 };
 use ast_merge::{
     SourceRevision,
+    directional_render::{DirectionalByteSegment, verify_directional_segments},
     recursive_merge::{
         FlooredMerge, MergeConflictKind, MergeMode, MergeSources, RecursiveMergeOutcome,
         ScopedConflict, merge_with_floor,
@@ -37,6 +40,7 @@ pub(crate) type FamilyWalk = fn(
 ) -> Result<FlooredMerge, String>;
 
 const ROLES: [SourceRole; 3] = [SourceRole::Base, SourceRole::Ours, SourceRole::Theirs];
+const DIRECTIONAL: [SourceRole; 2] = [SourceRole::Incoming, SourceRole::Current];
 
 fn role_of(revision: SourceRevision) -> SourceRole {
     match revision {
@@ -47,7 +51,7 @@ fn role_of(revision: SourceRevision) -> SourceRole {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_merge3(
+pub(crate) fn execute(
     mut result: OperationResult,
     request: &ValidatedOperationRequest,
     parses: Vec<ParseRequest>,
@@ -59,6 +63,8 @@ pub(crate) fn execute_merge3(
 ) -> Result<OperationResult, CoreError> {
     let none = ConflictEvidence::default();
     let input = request.request();
+    let two_way = input.operation.kind() == OperationKind::Merge2;
+    let roles: &[SourceRole] = if two_way { &DIRECTIONAL } else { &ROLES };
     let mut verification = parses[0].clone();
     let mut parsed = match service.parse_batch(parses, snapshot, context) {
         Ok(parsed) => parsed,
@@ -72,9 +78,9 @@ pub(crate) fn execute_merge3(
         return finalize(result, request, &none, context);
     }
     parsed.sort_by_key(|item| item.source.descriptor().role);
-    let bound = parsed.len() == ROLES.len()
-        && parsed.iter().zip(ROLES).all(|(item, role)| {
-            input.sources.get(&role).is_some_and(|source| {
+    let bound = parsed.len() == roles.len()
+        && parsed.iter().zip(roles).all(|(item, role)| {
+            input.sources.get(role).is_some_and(|source| {
                 request
                     .sources()
                     .get(&source.source_id)
@@ -95,9 +101,22 @@ pub(crate) fn execute_merge3(
             code: "operation.invalid_source".into(),
             message: error.to_string(),
         })?;
-    let sources = MergeSources { base: texts[0], ours: texts[1], theirs: texts[2] };
-    result.verification.base_participated = Some(true);
-    result.verification.consumed_source_roles = Some(ROLES.to_vec());
+    result.verification.consumed_source_roles = Some(roles.to_vec());
+    // A two-way merge has no base: the current source is the destination
+    // and the incoming one the template.
+    let sources = if two_way {
+        MergeSources { base: "", ours: texts[1], theirs: texts[0] }
+    } else {
+        result.verification.base_participated = Some(true);
+        MergeSources { base: texts[0], ours: texts[1], theirs: texts[2] }
+    };
+    if two_way && parsed.iter().any(|item| !item.document.output().ok) {
+        execution_failure(
+            &mut result,
+            NativeMergeError::NativeParseRejected { parses: parsed, sources: vec![] },
+        );
+        return finalize(result, request, &none, context);
+    }
 
     // Text is the floor. An input the parser rejects has no structure to
     // walk, so the three files are merged as text and the result says so.
@@ -170,7 +189,12 @@ pub(crate) fn execute_merge3(
             }
         }
     };
-    let merged = walk(Some(&parsed[0]), &parsed[1], &parsed[2], MergeMode::ThreeWay, &reparse);
+    let merged = if two_way {
+        let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
+        walk(None, &parsed[1], &parsed[0], mode, &reparse)
+    } else {
+        walk(Some(&parsed[0]), &parsed[1], &parsed[2], MergeMode::ThreeWay, &reparse)
+    };
     if let Some(error) = failure.borrow_mut().take() {
         service_failure(&mut result, error);
         return finalize(result, request, &none, context);
@@ -187,10 +211,13 @@ pub(crate) fn execute_merge3(
         }
     };
     result.verification.classification_reached = Some(true);
+    if two_way {
+        result.verification.directional_roles_preserved = Some(true);
+    }
     result.verification.extra.insert("merge_decisions".into(), decisions(&merged.outcome));
     result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
 
-    if !merged.outcome.is_clean() {
+    if !merged.outcome.is_clean() && !two_way {
         let evidence = conflicts(&mut result, request, provider, &merged.outcome, &sources)?;
         return finalize(result, request, &evidence, context);
     }
@@ -210,6 +237,98 @@ pub(crate) fn execute_merge3(
         .take()
         .filter(|(text, parse)| *text == merged.output && parse.document.output().ok)
         .map(|(_, parse)| parse);
+    if two_way {
+        // Every current byte is kept, in order; what the template adds is
+        // placed among them.
+        let source = |role: SourceRole| {
+            request.sources().get(&input.sources[&role].source_id).map_err(|error| CoreError {
+                code: "operation.invalid_evidence".into(),
+                message: error.to_string(),
+            })
+        };
+        let (incoming, current) = (source(SourceRole::Incoming)?, source(SourceRole::Current)?);
+        let mut at = 0;
+        let mut segments = Vec::new();
+        for (index, piece) in merged.outcome.pieces.iter().enumerate() {
+            let document =
+                if piece.revision == SourceRevision::Theirs { incoming } else { current };
+            let source_range =
+                ByteRange { start_byte: piece.range.start, end_byte: piece.range.end };
+            let output_range = ByteRange { start_byte: at, end_byte: at + piece.range.len() };
+            at = output_range.end_byte;
+            segments.push(DirectionalByteSegment {
+                id: format!("directional-fragment-{index}"),
+                source_id: document.descriptor().source_id.clone(),
+                source_role: document.descriptor().role,
+                sha256: document.range_digest(source_range.clone()).map_err(|error| CoreError {
+                    code: "operation.invalid_evidence".into(),
+                    message: error.to_string(),
+                })?,
+                source_range,
+                output_range,
+            });
+        }
+        let proven = merged.outcome.is_clean()
+            && verify_directional_segments(merged.output.as_bytes(), incoming, current, &segments)
+                .is_ok();
+        let (Some(output_parse), true) = (output_parse, proven) else {
+            diagnostic(
+                &mut result,
+                PortableCategory::VerificationError,
+                "merge2.verification_rejected",
+                "directional merge could not prove an accepted output",
+                DiagnosticLayer::Verifier,
+                vec![],
+            );
+            return finalize(result, request, &none, context);
+        };
+        result.extra.insert(
+            "output_parse".into(),
+            serde_json::to_value(CoreParseResult::from(output_parse)).unwrap(),
+        );
+        result.ok = true;
+        result.output = Some(merged.output);
+        result.verification.output_reparsed = Some(true);
+        result.verification.structural_equivalence = Some(true);
+        result.verification.preservation = Some(
+            ["exact-source-partition", "all-current-bytes-retained"]
+                .into_iter()
+                .map(|property| PreservationProperty {
+                    property: property.into(),
+                    required: true,
+                    status: "passed".into(),
+                    extra: Metadata::new(),
+                })
+                .collect(),
+        );
+        result.verification.retained_source_regions = Some(
+            segments
+                .iter()
+                .map(|segment| ResultSourceRegion {
+                    source_id: segment.source_id.clone(),
+                    source_role: segment.source_role,
+                    range: ResultRange {
+                        start_byte: segment.source_range.start_byte,
+                        end_byte: segment.source_range.end_byte,
+                        extra: Metadata::new(),
+                    },
+                    sha256: Some(segment.sha256.clone()),
+                    extra: [(
+                        "output_range".into(),
+                        serde_json::to_value(&segment.output_range).unwrap(),
+                    )]
+                    .into(),
+                })
+                .collect(),
+        );
+        result.render_report = [
+            ("producer".into(), serde_json::json!(provider)),
+            ("strategy".into(), serde_json::json!("directional-source-plan")),
+            ("source_segments".into(), serde_json::to_value(segments).unwrap()),
+        ]
+        .into();
+        return finalize(result, request, &none, context);
+    }
     let segments = merged.outcome.source_segments(&sources);
     let proven = ast_merge::byte_evidence::verify_source_byte_segments(
         merged.output.as_bytes(),
