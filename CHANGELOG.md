@@ -12,7 +12,14 @@
 
 ### Changed
 
-- **The recursive walk's two-way mode places and pairs children by rule** (`ast_merge::recursive_merge`, `MergeMode::TwoWay`). No kernel operation uses two-way mode yet; Go `merge2` still runs the owner planner.
+- **Go two-way merge is the recursive walk, and only the walk** (`kernel.go.owners.v1` `merge2`, `directional_merge: template-into-current`, every binding). The Go insertion planner is removed. Every current byte is still kept and the result contract is unchanged (`directional-source-plan`). What changes for callers:
+  - Merges that were refused now succeed: an import the incoming source brings is added after the package clause, incoming and current may differ in their package clause or imports (the current ones are kept), the current source may order shared functions differently, and either side may lack a final newline.
+  - A function both sources hold is walked instead of kept whole: a statement only the incoming source has is added to it. A line that differs stays the current source's line.
+  - `verification.merge_decisions` replaces `verification.owner_classification`, and `changes` is no longer filled for `merge2`.
+  - **Removed:** `go_merge::directional` (`owners`, `plan_insertions`).
+  - Not changed: `select-incoming-exact`, the `merge_go` string facade, Go `analyze` and `diff2`, and the other families' `merge2`.
+
+- **The recursive walk's two-way mode places and pairs children by rule** (`ast_merge::recursive_merge`, `MergeMode::TwoWay`).
   - A template-only child follows the paired template sibling before it, once the destination has reached that sibling and every paired sibling before it. It used to be dropped whenever the destination also had children of its own in the same stretch.
   - A keyed child the destination moved is paired with the template's by identity; the destination's order is kept.
   - A line is never mixed from two sides: it is the preferred side's line, whole.

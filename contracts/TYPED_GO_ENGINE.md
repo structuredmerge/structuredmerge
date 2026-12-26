@@ -76,8 +76,8 @@ rejected as before.
 conflict and the `localized-conflict-review` strategy are not produced for Go.
 
 The sections below that describe the owner engine, its guard and its
-line-selection recovery for `merge3` are history. Analyze, diff2 and merge2
-still use the owner model described there.
+line-selection recovery for `merge3`, and the insertion planner for `merge2`,
+are history. Analyze and diff2 still use the owner model described there.
 
 ## Validation
 
@@ -122,31 +122,29 @@ remain separate gates; executor projection checks are not foreign-result authent
 
 ## Directional merge2
 
-The shared directional classifier, source renderer and verifier now execute a
-Go-owned function insertion planner. Current owners and every current byte are
-retained; only incoming-only functions are inserted at ordered shared anchors or
-before the current footer. Unlike legacy `merge_go`, output is not reconstructed
-by trimming and joining declarations/imports. Formatting/source retention is proved
-by source segments, with a fresh parse verifying owner order and fingerprints.
+Go `merge2` with `directional_merge: template-into-current` is the same walk
+without a base: the current source is the destination and the incoming source
+the template, with the destination preferred and template-only children added.
+The owner insertion planner is not run and no longer exists for Go.
 
-Before insertion, both inputs must have identical native package/import declaration
-fragments in the same order. Different imports—including import formatting—reject
-additions rather than silently importing functions with unavailable dependencies.
-This is not import reconciliation, name resolution, type checking or a proof of
-whole-program validity. With no additions, current wins unchanged even if incoming
-headers differ; nothing from incoming is transferred in that case.
-
-Native root children recognize package/import-only directional endpoints. A missing
-package or unsupported declaration rejects. This does not widen analyze/merge3's
-existing owner requirements. Comments before the package remain module context;
-comments after the final package/import declaration travel with the first incoming
-function. Later gaps start after the preceding owner's full trailing line, keeping
-inline comments attached there. Current header/footer bytes are never replaced.
-
-Byte scans locate newline framing only; syntax, declaration identity and comment
-ranges come from native tree nodes. Reordered anchors with additions, overlapping
-or same-line placement, unowned code and absent newline boundaries reject without
-output. No separator, base revision or retention evidence is fabricated.
+- Every current byte is kept, in its order. `render_report.strategy` is
+  `directional-source-plan` and the result contract checks it as before.
+- A declaration only the incoming source has follows the paired incoming
+  sibling before it. An import it brings therefore follows the package clause
+  or the imports both hold.
+- A declaration both hold and that differs is walked: a statement only the
+  incoming source has is added, the current source's statements are kept, and
+  a line that differs is the current source's line, whole.
+- The current source's package clause is kept when the two differ.
+- A missing final newline on either side does not join two declarations.
+- Two declarations on one line are one child; the current line is kept.
+- `verification.merge_decisions` reports every decision.
+  `verification.owner_classification` and `changes` are not produced.
+- An input the parser rejects, or a file with no package clause, is refused.
+  The text floor of `merge3` is not applied to `merge2` yet.
+- `directional_merge: select-incoming-exact` is unchanged.
+- This is not name resolution or type checking: an added function may use an
+  import or a name the current source lacks.
 
 All nine common Go tests pass, with directional cases covering current preference,
 Unicode comments, first-function comments, module/footer retention, package-only
