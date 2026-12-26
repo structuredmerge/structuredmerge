@@ -147,7 +147,12 @@ class CorePackagingWorkflowTest(unittest.TestCase):
                     == "structuredmerge/structuredmerge-fixtures"
                 ):
                     consumers[name] = checkout["ref"]
-        assert set(consumers) == {"installed-kernel-cli", "check", "alef"}
+        assert set(consumers) == {
+            "installed-kernel-cli",
+            "typed-core-python-artifact",
+            "check",
+            "alef",
+        }
         for name, revision in consumers.items():
             with self.subTest(job=name):
                 assert revision == "226f47a976bb3fbf3ccc9af18e1b2255056417f4"

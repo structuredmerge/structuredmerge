@@ -112,6 +112,8 @@
 
 ### Fixed
 
+- The Python installed-artifact CI job checks out the shared fixtures: the kernel test that holds Python merges to them could not find them there and failed.
+
 - The generated Ruby and Python tests for four Rust fixtures (`rust_merge3_guard`, `rust_merge3_guard_shortcut`, `rust_merge2_use_rejected`, `rust_merge3_malformed_owner`) still expected the removed owner merge to refuse, and failed the installed-artifact jobs. The fixtures and generated tests now expect the walk's merges, and the kernel tests hold Rust and TypeScript merges to every shared fixture's `ok`, `output` and conflict count.
 
 - Two-way merges in the recursive walk: a template-only child with no sibling above it is placed below the comment the destination opens with, not above it, and a template's first child added after a destination that does not end its last line starts a new line instead of joining it.
