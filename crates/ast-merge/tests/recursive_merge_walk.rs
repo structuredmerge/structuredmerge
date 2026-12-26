@@ -138,3 +138,76 @@ fn a_merged_tree_that_repeats_a_keyed_child_does_not_keep_identities() {
     assert!(!identities_kept(&members("a 1\nx 1\nx 2\n"), &ours, &theirs));
     assert!(!identities_kept(&members("a 1\ny 1\n"), &ours, &theirs));
 }
+
+/// Two-way: `template` into `destination`, each line keyed by its first word
+/// unless it starts with `#`.
+fn two_way(template: &str, destination: &str, prefer_template: bool, add: bool) -> String {
+    let keyed = |source: &str| {
+        lines(source, "members", |line| {
+            (!line.starts_with('#')).then(|| first_word(line)).flatten()
+        })
+    };
+    let sources = MergeSources { base: "", ours: destination, theirs: template };
+    let mode = MergeMode::TwoWay { prefer_template, add_template_only: add };
+    let outcome = merge_trees(sources, None, &keyed(destination), &keyed(template), mode);
+    assert!(outcome.is_clean(), "{:?}", outcome.conflicts);
+    outcome.render(&sources)
+}
+
+#[test]
+fn a_template_only_child_follows_the_paired_sibling_before_it() {
+    // After its sibling, before the destination's own later children.
+    assert_eq!(
+        two_way("a 1\nnew 1\nb 1\n", "a 1\nmine 1\nb 1\n", false, true),
+        "a 1\nnew 1\nmine 1\nb 1\n"
+    );
+    // Before the first paired sibling: first.
+    assert_eq!(two_way("new 1\na 1\n", "mine 1\na 1\n", false, true), "new 1\nmine 1\na 1\n");
+    // After the last paired sibling, and before a closing comment.
+    assert_eq!(two_way("a 1\nnew 1\n", "a 1\n# footer\n", false, true), "a 1\nnew 1\n# footer\n");
+    // Not added when the policy says so.
+    assert_eq!(two_way("a 1\nnew 1\n", "a 1\n", false, false), "a 1\n");
+}
+
+#[test]
+fn a_keyed_child_the_destination_moved_is_the_same_child() {
+    // The destination's order is kept, and nothing is added twice.
+    assert_eq!(two_way("a 1\nb 1\nc 1\n", "c 2\na 2\nb 2\n", false, true), "c 2\na 2\nb 2\n");
+    assert_eq!(two_way("a 1\nb 1\nc 1\n", "c 2\na 2\nb 2\n", true, true), "c 1\na 1\nb 1\n");
+    // A template-only child waits for the sibling before it and every paired
+    // sibling before that one.
+    assert_eq!(two_way("b 1\nnew 1\na 1\n", "a 1\nb 1\n", false, true), "a 1\nb 1\nnew 1\n");
+}
+
+#[test]
+fn unkeyed_children_that_differ_follow_the_preference() {
+    // As many on each side: the same children, changed.
+    assert_eq!(two_way("a 1\n# t\nb 1\n", "a 1\n# d\nb 1\n", false, true), "a 1\n# d\nb 1\n");
+    assert_eq!(two_way("a 1\n# t\nb 1\n", "a 1\n# d\nb 1\n", true, true), "a 1\n# t\nb 1\n");
+    // A different number: the preferred side's run, whole.
+    assert_eq!(two_way("a 1\n# t\n# u\nb 1\n", "a 1\n# d\nb 1\n", false, true), "a 1\n# d\nb 1\n");
+    assert_eq!(
+        two_way("a 1\n# t\n# u\nb 1\n", "a 1\n# d\nb 1\n", true, false),
+        "a 1\n# t\n# u\nb 1\n"
+    );
+}
+
+#[test]
+fn a_line_is_never_mixed_from_two_sides_without_a_base() {
+    let merge = |template: &str, destination: &str, prefer_template| {
+        let sources = MergeSources { base: "", ours: destination, theirs: template };
+        let mode = MergeMode::TwoWay { prefer_template, add_template_only: true };
+        merge_trees(sources, None, &text(destination), &text(template), mode).render(&sources)
+    };
+    // Token for token the preference decides; the template's extra words are
+    // not added to the destination's line.
+    assert_eq!(merge("return 1 + x\n", "return 1\n", false), "return 1\n");
+    assert_eq!(merge("return 1 + x\n", "return 1\n", true), "return 1 + x\n");
+    assert_eq!(merge("a b c\n", "b c d\n", false), "b c d\n");
+}
+
+#[test]
+fn an_added_child_begins_its_own_line() {
+    assert_eq!(two_way("a 1\nnew 1\n", "a 1", false, true), "a 1\nnew 1\n");
+    assert_eq!(two_way("a 1\nnew 1", "a 1\nmine 1\n", false, true), "a 1\nnew 1\nmine 1\n");
+}
