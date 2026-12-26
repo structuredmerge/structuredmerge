@@ -9,13 +9,6 @@ pub fn analysis(parsed: &ParsedResult) -> Result<NativeOwnerAnalysis, String> {
     project_analysis(parsed, false)
 }
 
-/// Merge3 may treat one top-level multi-declarator statement as an atomic owner.
-/// Analyze, diff, and directional merge retain their existing per-operation
-/// support boundary.
-pub fn merge3_owners(parsed: &ParsedResult) -> Result<SourcePreservingOwnerDocument, String> {
-    project_analysis(parsed, true).map(|analysis| analysis.document)
-}
-
 fn project_analysis(
     parsed: &ParsedResult,
     include_grouped_lexical_owners: bool,
@@ -70,60 +63,7 @@ pub fn owners(parsed: &ParsedResult) -> Result<SourcePreservingOwnerDocument, St
     analysis(parsed).map(|analysis| analysis.document)
 }
 
-pub fn directional_owners(parsed: &ParsedResult) -> Result<SourcePreservingOwnerDocument, String> {
-    let nodes = parsed.normalized_nodes()?;
-    let index = tree_haver::NormalizedTreeIndex::new(&nodes)?;
-    let root = index
-        .root(parsed.document.output().root_id.as_deref().ok_or("missing TypeScript root")?)?;
-    for node in index.children(root).into_iter().filter(|node| node.kind == "lexical_declaration") {
-        let declarator_count = index
-            .children(node)
-            .into_iter()
-            .filter(|child| child.kind == "variable_declarator")
-            .count();
-        if declarator_count > 1 {
-            return Err(
-                "TypeScript directional merge does not support multi-declarator statements".into(),
-            );
-        }
-    }
-    owners(parsed)
-}
-
-/// Generic owner merge; TypeScript has no family-specific guard before line-selection recovery.
-pub fn merge_documents(
-    base: SourcePreservingOwnerDocument,
-    ours: SourcePreservingOwnerDocument,
-    theirs: SourcePreservingOwnerDocument,
-    verify: &mut dyn FnMut(&str) -> Result<SourcePreservingOwnerDocument, String>,
-) -> ast_merge::SourcePreservingMergeEvidence {
-    ast_merge::merge_source_preserving_owners_with_evidence(base, ours, theirs, verify)
-}
-
 pub type TypeScriptMergeExecution = ast_merge::typed_merge::ParsedOwnerMergeExecution;
-
-pub fn merge3(
-    base: &ParsedResult,
-    ours: &ParsedResult,
-    theirs: &ParsedResult,
-    parse_output: impl FnMut(&str) -> Result<ParsedResult, String>,
-) -> Result<TypeScriptMergeExecution, String> {
-    // TypeScript uses the generic owner engine, unlike the Go/Rust family guards.
-    ast_merge::typed_merge::merge_parsed_sources(
-        base,
-        ours,
-        theirs,
-        ast_merge::typed_merge::NativeOwnerEngine {
-            analyze_with_diagnostics: None,
-            analyze: merge3_owners,
-            merge: |base, ours, theirs, verify| {
-                ast_merge::merge_source_preserving_owners_with_evidence(base, ours, theirs, verify)
-            },
-            postprocess: Some(line_selection_postprocessor),
-        },
-        parse_output,
-    )
-}
 
 /// Line-level ownership facts for one validated TypeScript/TSX parse.
 pub fn source_line_analysis(
@@ -228,43 +168,4 @@ fn normalize_typescript_comment(text: &str) -> String {
         text.trim_start_matches('/')
     };
     body.trim().to_string()
-}
-
-/// Recover a merge the generic engine refused only because deleting or adding an owner changed
-/// inter-owner layout, by selecting whole physical source lines per owner decision. The result
-/// must reparse with the same parser, and its owners must be exactly the surviving owners.
-pub fn line_selection_postprocessor(
-    inputs: &[ParsedResult],
-    evidence: &mut ast_merge::SourcePreservingMergeEvidence,
-    parse_output: &mut dyn FnMut(&str) -> Result<ParsedResult, String>,
-) -> Result<bool, String> {
-    use ast_merge::line_selection::is_recoverable_owner_layout_error;
-    use tree_haver::source::SourceRole;
-
-    if inputs.len() != 3 || !is_recoverable_owner_layout_error(evidence) {
-        return Ok(false);
-    }
-    let find = |role| inputs.iter().find(|parsed| parsed.source.descriptor().role == role);
-    let (Some(base), Some(ours), Some(theirs)) =
-        (find(SourceRole::Base), find(SourceRole::Ours), find(SourceRole::Theirs))
-    else {
-        return Ok(false);
-    };
-    let (Ok(base_lines), Ok(ours_lines), Ok(theirs_lines)) =
-        (source_line_analysis(base), source_line_analysis(ours), source_line_analysis(theirs))
-    else {
-        return Ok(false);
-    };
-    let analyses = [base_lines, ours_lines, theirs_lines];
-    Ok(ast_merge::line_selection::recover_with_line_selection(
-        inputs,
-        &analyses,
-        evidence,
-        parse_output,
-        &|parsed| {
-            project_analysis(parsed, true).map(|analysis| {
-                analysis.document.owners.iter().map(|owner| owner.id.clone()).collect()
-            })
-        },
-    ))
 }

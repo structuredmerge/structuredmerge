@@ -12,6 +12,17 @@
 
 ### Changed
 
+- **TypeScript and TSX merges are the recursive walk, and only the walk** (`kernel.typescript.owners.v1` `merge3` and `merge2`, `typescript_merge::merge_typescript_three_way`, `merge_typescript`, both backends, every binding). The TypeScript owner merge, its line-selection recovery and its insertion planner are removed.
+  - Edits to separate declarators of one statement merge (`const first = 3, second = 4;`) instead of conflicting on the whole statement. A name added to an import merges with another edit of that import.
+  - Class and interface members, namespace items and function statements are merged, not compared as one body.
+  - A conflict is the smallest node both sides changed, never smaller than a line.
+  - An input the parser rejects is merged as text with a `parse_error` warning (`merge3` only).
+  - `merge2` no longer refuses when imports differ, the destination lacks a final newline, the template reorders shared items, or the destination is empty. It adds an import the incoming source brings, unless the current source already binds that name. A comment directly above an incoming item now travels with it, including above the first item.
+  - **Removed:** `typescript_merge::directional`, `typescript_merge::typed::{merge3_owners, directional_owners, merge_documents, merge3, line_selection_postprocessor}`.
+  - Not changed: TypeScript `analyze` and `diff2`.
+
+- **Declared names in the recursive walk** (`ast_merge::merge_profile::MergeProfile::names`, `MergeNode::names`; spec slice 1062). A profile may say which names a keyed child declares among its siblings. Without a base, a template-only child that declares a name the destination declares under another key is not added. `identities_kept` rejects a result that brings two such children together, so a three-way merge of them is the text merge's result. TypeScript imports are the first use; the OXC provider now emits an import's local names.
+
 - **Rust merges are the recursive walk, and only the walk** (`kernel.rust.owners.v1` `merge3` and `merge2`, `rust_merge::merge_rust_three_way`, `merge_rust`, both backends, every binding). The Rust owner merge, its membership guard, its owner-order conflict, its line-selection recovery and its insertion planner are removed.
   - Merges that were refused now succeed: an added or removed item with an edit elsewhere, a reorder on each side, a reorder with an addition between the moved items.
   - A conflict is the smallest node both sides changed, never smaller than a line, instead of the whole document or the whole item. `rust.membership_with_owner_edit`, `rust.crate_preamble_edit_edit` and `rust-owner-order-divergence` are no longer produced.
@@ -77,6 +88,10 @@
 ### Removed
 
 ### Fixed
+
+- The generated Ruby and Python tests for four Rust fixtures (`rust_merge3_guard`, `rust_merge3_guard_shortcut`, `rust_merge2_use_rejected`, `rust_merge3_malformed_owner`) still expected the removed owner merge to refuse, and failed the installed-artifact jobs. The fixtures and generated tests now expect the walk's merges, and the kernel tests hold Rust and TypeScript merges to every shared fixture's `ok`, `output` and conflict count.
+
+- Two-way merges in the recursive walk: a template-only child with no sibling above it is placed below the comment the destination opens with, not above it, and a template's first child added after a destination that does not end its last line starts a new line instead of joining it.
 
 - CI downloads the tree-sitter grammar bundle once per job before the suites that need it, retries failed downloads and prints the loader's own error. Failed downloads used to surface as unrelated `selection.no_parser` test failures.
 

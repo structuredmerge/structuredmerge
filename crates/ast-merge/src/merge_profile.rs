@@ -88,6 +88,10 @@ pub struct MergeProfile {
     /// Whether a comment documents what contains it (`//!` in Rust). Such a
     /// comment is never part of the child below it.
     pub inner_comment: Option<fn(&str) -> bool>,
+    /// The names a keyed node declares in the scope its siblings share (what
+    /// an import binds). Two siblings with different keys cannot declare one
+    /// name: a merge never adds the second.
+    pub names: Option<fn(&ProfileNode<'_>) -> Vec<String>>,
 }
 
 /// Read a normalized tree through `profile`.
@@ -255,7 +259,11 @@ impl<'a> Builder<'a> {
             .and_then(|rule| rule.children)
             .and_then(|group| self.group(&view, &range, &group))
             .unwrap_or(MergeShape::Text);
-        MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), lead: None, shape }
+        let names = match (self.profile.names, &key) {
+            (Some(names), Some(_)) => names(&view),
+            _ => Vec::new(),
+        };
+        MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), lead: None, names, shape }
     }
 
     /// Partition `range` into the members of the group and the text between
@@ -407,6 +415,7 @@ impl<'a> Builder<'a> {
                 .into_iter()
                 .filter(|line| line.end <= docs_end)
                 .map(|range| MergeNode {
+                    names: Vec::new(),
                     range,
                     key: None,
                     rank: None,
@@ -415,6 +424,7 @@ impl<'a> Builder<'a> {
                 })
                 .collect();
             nodes.push(MergeNode {
+                names: Vec::new(),
                 range: range.start..docs_end,
                 key: Some("inner-docs".to_string()),
                 rank: Some(0),

@@ -457,15 +457,9 @@ pub(crate) fn execute_native_operation_with_service(
         Some(crate::profiles::BASH_OWNERS) => ("bash", "kernel.bash", bash_merge::typed::owners),
         Some(crate::profiles::GO_OWNERS) => ("go", "kernel.go", go_merge::typed::owners),
         Some(crate::profiles::RUST_OWNERS) => ("rust", "kernel.rust", rust_merge::typed::owners),
-        Some(crate::profiles::TYPESCRIPT_OWNERS) => (
-            "typescript",
-            "kernel.typescript",
-            match input.operation.kind() {
-                OperationKind::Merge3 => typescript_merge::typed::merge3_owners,
-                OperationKind::Merge2 => typescript_merge::typed::directional_owners,
-                _ => typescript_merge::typed::owners,
-            },
-        ),
+        Some(crate::profiles::TYPESCRIPT_OWNERS) => {
+            ("typescript", "kernel.typescript", typescript_merge::typed::owners)
+        }
         _ => {
             // The rejecting executor is still identified in the result: a
             // diagnostic result with no provider identity reads upstream as
@@ -520,8 +514,6 @@ pub(crate) fn execute_native_operation_with_service(
             .expect("selection checked above");
     let analyzer = if family == "bash" && input.operation.kind() == OperationKind::Merge2 {
         bash_merge::typed::directional_owners as Analyzer
-    } else if family == "typescript" && input.operation.kind() == OperationKind::Merge2 {
-        typescript_merge::directional::owners as Analyzer
     } else {
         analyzer
     };
@@ -818,16 +810,15 @@ pub(crate) fn execute_native_operation_with_service(
             );
         }
     }
-    if matches!(family, "go" | "rust") {
+    let walk: Option<crate::recursive_operation::FamilyWalk> = match family {
+        "go" => Some(go_merge::recursive::merge),
+        "rust" => Some(rust_merge::recursive::merge),
+        "typescript" => Some(typescript_merge::recursive::merge),
+        _ => None,
+    };
+    if let Some(walk) = walk {
         return crate::recursive_operation::execute(
-            result,
-            request,
-            parses,
-            snapshot,
-            context,
-            service,
-            provider,
-            if family == "go" { go_merge::recursive::merge } else { rust_merge::recursive::merge },
+            result, request, parses, snapshot, context, service, provider, walk,
         );
     }
     if input.operation.kind() == OperationKind::Merge2 {
@@ -841,8 +832,6 @@ pub(crate) fn execute_native_operation_with_service(
             analyzer,
             if family == "bash" {
                 bash_merge::directional::plan_insertions
-            } else if family == "typescript" {
-                typescript_merge::directional::plan_insertions
             } else {
                 python_merge::directional::plan_insertions
             },
@@ -976,20 +965,12 @@ pub(crate) fn execute_native_operation_with_service(
         }
         return finish(result, request, &evidence);
     }
-    let executed = if matches!(family, "bash" | "typescript") {
-        let merge = match family {
-            "bash" => bash_merge::typed::merge_documents,
-            "typescript" => typescript_merge::typed::merge_documents,
-            _ => unreachable!("family was checked above"),
-        };
-        let (merge_analyzer, analyze_with_diagnostics) = if family == "bash" {
-            (
-                bash_merge::typed::merge_analysis as _,
-                Some(bash_merge::typed::merge_analysis_with_diagnostics as _),
-            )
-        } else {
-            (analyzer, None)
-        };
+    let executed = if family == "bash" {
+        let merge = bash_merge::typed::merge_documents;
+        let (merge_analyzer, analyze_with_diagnostics) = (
+            bash_merge::typed::merge_analysis as _,
+            Some(bash_merge::typed::merge_analysis_with_diagnostics as _),
+        );
         ast_merge::typed_merge::merge_native_sources_with_engine(
             language,
             parses.clone(),
@@ -1000,17 +981,10 @@ pub(crate) fn execute_native_operation_with_service(
                 analyze: merge_analyzer,
                 analyze_with_diagnostics,
                 merge,
-                postprocess: match family {
-                    "bash" => Some(
-                        bash_merge::typed::line_selection_postprocessor
-                            as ast_merge::typed_merge::NativeOwnerPostprocessor,
-                    ),
-                    "typescript" => Some(
-                        typescript_merge::typed::line_selection_postprocessor
-                            as ast_merge::typed_merge::NativeOwnerPostprocessor,
-                    ),
-                    _ => None,
-                },
+                postprocess: Some(
+                    bash_merge::typed::line_selection_postprocessor
+                        as ast_merge::typed_merge::NativeOwnerPostprocessor,
+                ),
             },
         )
     } else {

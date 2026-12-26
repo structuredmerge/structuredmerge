@@ -220,7 +220,7 @@ impl TypeScriptOxcParserProvider {
         if let Some(module) = statement.as_module_declaration() {
             use oxc_ast::ast::ModuleDeclaration as M;
             match module {
-                M::ImportDeclaration(_) => {
+                M::ImportDeclaration(import) => {
                     let mut n = node(
                         id,
                         "ImportDeclaration",
@@ -230,7 +230,26 @@ impl TypeScriptOxcParserProvider {
                         span,
                     );
                     n.parent_id = Some(root_id.into());
+                    // The local names the import binds, as its children.
+                    let mut bound = Vec::new();
+                    for (index, specifier) in import.specifiers.iter().flatten().enumerate() {
+                        let name_range = range(specifier.local().span);
+                        validate_range(source, &name_range)?;
+                        let name_id = format!("{id}:local:{index}");
+                        let mut name_node = node(
+                            &name_id,
+                            "BindingIdentifier",
+                            "identifier",
+                            NodeRole::Token,
+                            source,
+                            name_range,
+                        );
+                        name_node.parent_id = Some(id.into());
+                        n.children.push(edge(&name_id, index as u64, None));
+                        bound.push(name_node);
+                    }
                     out.push(n);
+                    out.extend(bound);
                 }
                 M::ExportNamedDeclaration(export) if export.declaration.is_some() => {
                     let declaration = export.declaration.as_ref().expect("checked above");

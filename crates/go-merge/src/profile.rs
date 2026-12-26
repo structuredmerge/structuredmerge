@@ -10,6 +10,7 @@ use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 // the ranks below. A template-only child is placed within them.
 pub const GO_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
+    names: None,
     rules: &[
         KindRule {
             kind: "source_file",

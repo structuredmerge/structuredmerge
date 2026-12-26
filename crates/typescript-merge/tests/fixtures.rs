@@ -45,8 +45,10 @@ fn consumes_shared_multi_declarator_fixture() {
         input["theirs"].as_str().unwrap(),
         TypeScriptDialect::TypeScript,
     );
-    assert_ne!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
-    assert!(!fixture["assertions"][0]["value"].as_bool().unwrap());
+    // Each side edits its own declarator: the statement merges by token.
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
+    assert!(fixture["assertions"][0]["value"].as_bool().unwrap());
+    assert_eq!(result.output.as_deref(), fixture["assertions"][1]["value"].as_str());
 }
 
 #[test]
@@ -100,7 +102,7 @@ fn preserves_single_lexical_declarations_when_merging_independent_edits() {
 }
 
 #[test]
-fn fails_closed_on_multi_declarator_lexical_merge_ownership() {
+fn merges_edits_to_separate_declarators_of_one_statement() {
     let base = "const left = 1, right = 2;\n";
     let ours = base.replace("left = 1", "left = 3");
     let theirs = base.replace("right = 2", "right = 4");
@@ -121,11 +123,8 @@ fn fails_closed_on_multi_declarator_lexical_merge_ownership() {
 
     let result = merge_typescript_three_way(base, &ours, &theirs, TypeScriptDialect::TypeScript);
 
-    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Conflict, "{result:?}");
-    assert_eq!(result.conflicts.len(), 1, "{result:?}");
-    assert_eq!(result.conflicts[0].category, "edit_edit");
-    assert_eq!(result.conflicts[0].path, "/variables:left,right");
-    assert!(result.output.is_none());
+    assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean, "{result:?}");
+    assert_eq!(result.output.as_deref(), Some("const left = 3, right = 4;\n"));
 }
 
 #[test]
@@ -138,7 +137,8 @@ fn reports_incompatible_function_edits_as_a_local_conflict() {
 
     assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Conflict);
     assert_eq!(result.conflicts[0].path, "/function:value");
-    assert_eq!(result.conflicts[0].fallback_scope, "owner");
+    // The conflict is the function's one line, not the file.
+    assert_eq!(result.conflicts[0].fallback_scope, "lines");
 }
 
 #[test]
@@ -183,23 +183,28 @@ fn preserves_destination_bytes_when_two_way_merge_has_no_additions() {
 }
 
 #[test]
-fn rejects_malformed_and_changed_layout_inputs_without_fallback() {
+fn merges_a_rejected_input_as_text_and_a_changed_layout_by_structure() {
     let valid = "function left(): number { return 1; }\nfunction right(): number { return 1; }\n";
     let malformed = "function left(: number { return 1; }\n";
+    // An input the parser rejects is merged as text, with a warning naming it.
     let malformed_result =
         merge_typescript_three_way(valid, valid, malformed, TypeScriptDialect::TypeScript);
-    assert_eq!(malformed_result.outcome, ast_merge::ThreeWayMergeOutcome::Error);
+    assert_eq!(malformed_result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
+    assert_eq!(malformed_result.output.as_deref(), Some(malformed));
     assert_eq!(malformed_result.diagnostics[0].category, ast_merge::DiagnosticCategory::ParseError);
+    assert_eq!(malformed_result.diagnostics[0].severity, ast_merge::DiagnosticSeverity::Warning);
 
+    // A blank line one side adds between two functions is kept beside the
+    // other side's edit.
     let ours = "function left(): number { return 2; }\nfunction right(): number { return 1; }\n";
     let theirs =
         "function left(): number { return 1; }\n\nfunction right(): number { return 2; }\n";
     let layout_result =
         merge_typescript_three_way(valid, ours, theirs, TypeScriptDialect::TypeScript);
-    assert_eq!(layout_result.outcome, ast_merge::ThreeWayMergeOutcome::Error);
+    assert_eq!(layout_result.outcome, ast_merge::ThreeWayMergeOutcome::Clean);
     assert_eq!(
-        layout_result.diagnostics[0].category,
-        ast_merge::DiagnosticCategory::UnsupportedFeature
+        layout_result.output.as_deref(),
+        Some("function left(): number { return 2; }\n\nfunction right(): number { return 2; }\n")
     );
 }
 

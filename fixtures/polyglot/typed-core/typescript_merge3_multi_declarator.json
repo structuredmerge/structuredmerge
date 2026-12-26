@@ -2,7 +2,7 @@
   "id": "typescript_merge3_multi_declarator",
   "category": "typescript_merge3",
   "call": "typescript_common_merge3",
-  "description": "Independent edits to one variable in a multi-declarator statement fail closed as the native statement owner conflicts.",
+  "description": "Independent edits to separate declarators of one multi-declarator statement merge by token.",
   "input": {
     "base": "const first = 1, second = 2;\n",
     "ours": "const first = 3, second = 2;\n",
@@ -13,7 +13,12 @@
     {
       "type": "equals",
       "field": "ok",
-      "value": false
+      "value": true
+    },
+    {
+      "type": "equals",
+      "field": "output",
+      "value": "const first = 3, second = 4;\n"
     }
   ]
 }

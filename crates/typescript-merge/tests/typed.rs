@@ -1,4 +1,3 @@
-use ast_merge::ThreeWayMergeOutcome;
 use std::sync::{Arc, atomic::AtomicBool};
 use tree_haver::{language_pack_provider::LanguagePackProvider, service::*, source::*};
 use typescript_merge::{TypeScriptDialect, typed};
@@ -146,90 +145,6 @@ fn analysis_retains_supported_owner_kinds_and_complete_wrapper_spans() {
 }
 
 #[test]
-fn directional_noop_revalidates_native_ownership_and_parser_language() {
-    let parser = Parser::new("typescript");
-    let incoming = parser.parse(BASE, SourceRole::Incoming);
-    let current = parser.parse(OURS, SourceRole::Current);
-    let mut incoming_owners = typescript_merge::directional::owners(&incoming).unwrap();
-    let current_owners = typescript_merge::directional::owners(&current).unwrap();
-    assert!(
-        typescript_merge::directional::plan_insertions(
-            &incoming,
-            &incoming_owners,
-            &current,
-            &current_owners
-        )
-        .unwrap()
-        .is_empty()
-    );
-    incoming_owners.owners[0].fingerprint.push_str(" forged");
-    assert!(
-        typescript_merge::directional::plan_insertions(
-            &incoming,
-            &incoming_owners,
-            &current,
-            &current_owners
-        )
-        .is_err()
-    );
-    let wrong = Parser::new("rust").parse("fn f() {}\n", SourceRole::Incoming);
-    assert!(typescript_merge::directional::owners(&wrong).is_err());
-}
-
-#[test]
-fn typed_merges_match_legacy_typescript_and_tsx_decisions() {
-    for (language, dialect) in
-        [("typescript", TypeScriptDialect::TypeScript), ("tsx", TypeScriptDialect::Tsx)]
-    {
-        let parser = Parser::new(language);
-        let added = format!("{BASE}function added() {{}}\n");
-        let conflict = OURS.replace("return 2", "return 3");
-        let mut cases = vec![
-            [BASE, OURS, THEIRS],
-            [BASE; 3],
-            [BASE, BASE, OURS],
-            [BASE, OURS, added.as_str()],
-            [BASE, OURS, conflict.as_str()],
-            [
-                "const a = 1;\ninterface I { x: string }\n",
-                "const a = 2;\ninterface I { x: string }\n",
-                "const a = 1;\ninterface I { x: number }\n",
-            ],
-        ];
-        if language == "tsx" {
-            cases.push([
-                "function View() { return <div>one</div>; }\nfunction f() { return 1; }\n",
-                "function View() { return <div>two</div>; }\nfunction f() { return 1; }\n",
-                "function View() { return <div>one</div>; }\nfunction f() { return 2; }\n",
-            ]);
-        }
-        for texts in cases {
-            let legacy =
-                typescript_merge::merge_typescript_three_way(texts[0], texts[1], texts[2], dialect);
-            let [base, ours, theirs] = parser.inputs(texts);
-            let mut calls = 0;
-            let result = typed::merge3(&base, &ours, &theirs, |text| {
-                calls += 1;
-                Ok(parser.parse(text, SourceRole::Output))
-            })
-            .unwrap();
-            assert_eq!(result.evidence.result, legacy);
-            if legacy.outcome == ThreeWayMergeOutcome::Clean {
-                assert_eq!(calls, 1);
-                assert_eq!(
-                    result.output_parse.unwrap().source.bytes(),
-                    legacy.output.unwrap().as_bytes()
-                );
-                assert!(!result.evidence.source_segments.is_empty());
-            } else {
-                assert_eq!(calls, 0);
-                assert!(result.output_parse.is_none());
-            }
-        }
-    }
-}
-
-#[test]
 fn unsupported_wrappers_ambiguous_owners_and_wrong_parsers_fail_closed() {
     let parser = Parser::new("typescript");
     // Preserve the existing single-wrapper/single-owner boundary, rather than
@@ -249,35 +164,73 @@ fn unsupported_wrappers_ambiguous_owners_and_wrong_parsers_fail_closed() {
     assert!(
         typed::analysis(&Parser::new("rust").parse("fn f() {}\n", SourceRole::Source)).is_err()
     );
-    let [base, ours, theirs] = parser.inputs([BASE, OURS, THEIRS]);
-    assert!(typed::merge3(&ours, &base, &theirs, |_| panic!("wrong roles")).is_err());
-    let tsx_base = Parser::new("tsx").parse(BASE, SourceRole::Base);
-    assert!(typed::merge3(&tsx_base, &ours, &theirs, |_| panic!("mixed dialect parsers")).is_err());
 }
 
+/// The walk merges parsed TypeScript sources: an edit on each side, edits to
+/// separate declarators of one statement, and a member added to a class each
+/// side also changed.
 #[test]
-fn output_identity_bytes_backend_and_service_failure_cannot_claim_success() {
-    let parser = Parser::new("typescript");
-    let [base, ours, theirs] = parser.inputs([BASE; 3]);
-    assert!(typed::merge3(&base, &ours, &theirs, |_| Ok(ours.clone())).is_err());
-    assert!(
-        typed::merge3(&base, &ours, &theirs, |_| Ok(parser.parse(OURS, SourceRole::Output)))
-            .is_err()
+fn the_walk_merges_parsed_typescript_sources() {
+    use ast_merge::recursive_merge::MergeMode;
+    for (language, texts, expected) in [
+        (
+            "typescript",
+            [BASE, OURS, THEIRS],
+            "import { x } from 'x';\n// é\nexport function f() { return 2; }\nfunction g() { return 2; }\n",
+        ),
+        (
+            "typescript",
+            [
+                "const first = 1, second = 2;\n",
+                "const first = 3, second = 2;\n",
+                "const first = 1, second = 4;\n",
+            ],
+            "const first = 3, second = 4;\n",
+        ),
+        (
+            "typescript",
+            [
+                "import { a } from 'm';\nclass C {\n  one() { return 1; }\n}\n",
+                "import { a, b } from 'm';\nclass C {\n  one() { return 2; }\n}\n",
+                "import { a } from 'm';\nclass C {\n  one() { return 1; }\n  two() {}\n}\n",
+            ],
+            "import { a, b } from 'm';\nclass C {\n  one() { return 2; }\n  two() {}\n}\n",
+        ),
+        (
+            "tsx",
+            [
+                "function View() { return <div>one</div>; }\nfunction f() { return 1; }\n",
+                "function View() { return <div>two</div>; }\nfunction f() { return 1; }\n",
+                "function View() { return <div>one</div>; }\nfunction f() { return 2; }\n",
+            ],
+            "function View() { return <div>two</div>; }\nfunction f() { return 2; }\n",
+        ),
+    ] {
+        let parser = Parser::new(language);
+        let [base, ours, theirs] = parser.inputs(texts);
+        let merged = typescript_merge::recursive::merge(
+            Some(&base),
+            &ours,
+            &theirs,
+            MergeMode::ThreeWay,
+            &|text| Some(parser.parse(text, SourceRole::Output)),
+        )
+        .unwrap();
+        assert!(merged.outcome.is_clean(), "{:?}", merged.outcome.conflicts);
+        assert_eq!(merged.output, expected);
+    }
+}
+
+/// Each side imports one name from a different module: the walk would keep
+/// both and bind the name twice, so the result is held to the text merge,
+/// which leaves the conflict to the reader.
+#[test]
+fn two_imports_of_one_name_do_not_merge_cleanly() {
+    let merged = typescript_merge::merge_typescript_three_way(
+        "function f() {}\n",
+        "import { x } from 'a';\nfunction f() {}\n",
+        "import { x } from 'b';\nfunction f() {}\n",
+        TypeScriptDialect::TypeScript,
     );
-    assert!(
-        typed::merge3(&base, &ours, &theirs, |text| {
-            let mut output = parser.parse(text, SourceRole::Output);
-            output.backend.id = "foreign".into();
-            Ok(output)
-        })
-        .is_err()
-    );
-    assert!(typed::merge3(&base, &ours, &theirs, |_| Err("service unavailable".into())).is_err());
-    let [base, ours, theirs] = parser.inputs([BASE, OURS, THEIRS]);
-    let failed =
-        typed::merge3(&base, &ours, &theirs, |_| Err("service unavailable".into())).unwrap();
-    assert_ne!(failed.evidence.result.outcome, ThreeWayMergeOutcome::Clean);
-    assert!(failed.evidence.result.output.is_none());
-    assert!(failed.evidence.source_segments.is_empty());
-    assert!(failed.output_parse.is_none());
+    assert_ne!(merged.outcome, ast_merge::ThreeWayMergeOutcome::Clean, "{:?}", merged.output);
 }
