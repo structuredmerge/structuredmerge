@@ -6,9 +6,10 @@
 
 ## 🌻 Synopsis
 
-`python-merge` derives whole top-level Python declaration owners in Rust from
-facts supplied by a native Python parser ([LibCST](https://libcst.readthedocs.io)).
-It is the analysis half of the `merge_python_declarations` operation exposed by
+`python-merge` holds the Python merge profile for the recursive walk, and
+derives whole top-level Python declaration owners in Rust from facts supplied
+by a native Python parser ([LibCST](https://libcst.readthedocs.io)). The owners
+serve analysis, diff and the `merge_python_declarations` operation exposed by
 [`structuredmerge-core`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/structuredmerge-core).
 
 This crate does not parse Python. A host (the generated Python package) parses
@@ -20,9 +21,18 @@ From those facts:
 - `declaration_owners` builds the source-preserving owner document.
 - `declaration_analysis` builds the native owner analysis the shared merge
   engine consumes.
-- `python_merge::directional` holds the typed diff and directional-merge lane.
+- `python_merge::profile::PYTHON_PROFILE` tells the recursive walk what a
+  Python tree means, for the LibCST projection and for the tree-sitter tree.
+  `python_merge::recursive::merge` runs the walk; the `kernel.python` common
+  `merge3` and `merge2` operations use it.
 
 ### Scope
+
+The scope below is the owner model's (analysis, diff and
+`merge_python_declarations`). The walk merges any module: a function, a class
+and a single-name assignment are recognised by name, every other statement by
+its text, and with the tree-sitter tree function and class bodies are merged
+statement by statement.
 
 Supported: simple single-name assignments and undecorated function and class
 definitions. Nested bodies stay whole exact-source owners; this is not
