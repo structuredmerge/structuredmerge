@@ -195,6 +195,9 @@ jobs:
           repository: structuredmerge/structuredmerge-fixtures
           ref: 226f47a976bb3fbf3ccc9af18e1b2255056417f4
           path: shared-fixtures
+          # Only what the kernel test reads: other fixture paths are too
+          # long for a Windows checkout.
+          sparse-checkout: polyglot/typed-core
       - name: Place fixtures beside kernel
         shell: bash
         run: mv shared-fixtures ../fixtures
