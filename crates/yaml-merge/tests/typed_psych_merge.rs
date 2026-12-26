@@ -1,6 +1,5 @@
 //! Native-parser integration gate. Run explicitly with --ignored where Ruby +
 //! Psych are installed. This process harness is not the generated binding gate.
-use ast_merge::ThreeWayMergeOutcome;
 use std::{
     collections::BTreeMap,
     io::Write,
@@ -15,7 +14,7 @@ use tree_haver::{
     service::*,
     source::{SourceEncoding, SourceRole, source_input},
 };
-use yaml_merge::typed::{MappingMergeError, diff_mapping_sources, merge_mapping_sources};
+use yaml_merge::typed::{MappingMergeError, diff_mapping_sources};
 
 fn diff_requests(before: &str, after: &str) -> Vec<ParseRequest> {
     requests(["", before, after])
@@ -221,155 +220,6 @@ fn native_owner_analysis_rejects_stale_or_incomplete_node_provenance() {
     for changed in corruptions {
         assert!(changed.validate(parsed).is_err(), "accepted invalid analysis: {changed:?}");
     }
-}
-
-#[test]
-#[ignore = "native Ruby/Psych integration gate"]
-fn merges_independent_native_mapping_changes_in_rust_preserving_exact_bytes() {
-    let (provider, snapshot, context) = setup();
-    let result = merge_mapping_sources(
-        requests([
-            "# header\r\né: 'one'  # stable\r\nbeta: two",
-            "# header\r\né: 'ours'  # stable\r\nbeta: two",
-            "# header\r\né: 'one'  # stable\r\nbeta: theirs",
-        ]),
-        &TreeHaverParseService::default(),
-        &snapshot,
-        &context,
-    )
-    .unwrap();
-    assert_eq!(result.outcome, ThreeWayMergeOutcome::Clean);
-    assert_eq!(result.output.as_deref(), Some("# header\r\né: 'ours'  # stable\r\nbeta: theirs"));
-    assert_eq!(provider.calls.load(Ordering::SeqCst), 2); // inputs + rendered-output parse
-}
-
-#[test]
-#[ignore = "native Ruby/Psych integration gate"]
-fn conflicting_changes_are_decided_in_rust_without_fabricated_output() {
-    let (_, snapshot, context) = setup();
-    let result = merge_mapping_sources(
-        requests(["a: one\n", "a: ours\n", "a: theirs\n"]),
-        &TreeHaverParseService::default(),
-        &snapshot,
-        &context,
-    )
-    .unwrap();
-    assert_eq!(result.outcome, ThreeWayMergeOutcome::Conflict);
-    assert!(result.output.is_none());
-    assert_eq!(result.conflicts.len(), 1);
-}
-
-#[test]
-#[ignore = "native Ruby/Psych integration gate"]
-fn malformed_native_syntax_and_unproven_profiles_fail_closed() {
-    for base in [
-        "a: [\n",
-        "a: one\na: two\n",
-        "a: &item one\nb: *item\n",
-        "{a: one}\n",
-        "true: one\n",
-        "? [a, b]\n: value\n",
-    ] {
-        let (_, snapshot, context) = setup();
-        assert!(
-            matches!(
-                merge_mapping_sources(
-                    requests([base, base, base]),
-                    &TreeHaverParseService::default(),
-                    &snapshot,
-                    &context
-                ),
-                Err(MappingMergeError::Unsupported(_)
-                    | MappingMergeError::NativeParseRejected { .. })
-            ),
-            "source: {base:?}"
-        );
-    }
-}
-
-#[test]
-#[ignore = "native Ruby/Psych integration gate"]
-fn changed_unowned_comment_layout_is_not_silently_rewritten() {
-    let (_, snapshot, context) = setup();
-    let result = merge_mapping_sources(
-        requests([
-            "# base\na: one\nb: two\n",
-            "# edited\na: ours\nb: two\n",
-            "# base\na: one\nb: theirs\n",
-        ]),
-        &TreeHaverParseService::default(),
-        &snapshot,
-        &context,
-    )
-    .unwrap();
-    assert_eq!(result.outcome, ThreeWayMergeOutcome::Error);
-    assert!(result.output.is_none());
-}
-
-#[test]
-#[ignore = "native Ruby/Psych integration gate"]
-fn retains_native_syntax_diagnostics_and_obeys_explicit_selection() {
-    let (provider, snapshot, context) = setup();
-    let error = merge_mapping_sources(
-        requests(["a: [\n", "a: 1\n", "a: 2\n"]),
-        &TreeHaverParseService::default(),
-        &snapshot,
-        &context,
-    )
-    .unwrap_err();
-    let MappingMergeError::NativeParseRejected { parses, sources } = error else {
-        panic!("expected native syntax failure")
-    };
-    let parsed = parses.iter().find(|result| !result.document.output().ok).unwrap();
-    assert_eq!(parsed.document.output().diagnostics[0].code.as_deref(), Some("psych.syntax"));
-    assert_eq!(parsed.document.output().source.role, SourceRole::Base);
-    assert_eq!(sources.len(), 3);
-    assert_eq!(parsed.selection.selected_backend.as_deref(), Some("test.psych"));
-    let mut inputs = requests(["a: one\n", "a: ours\n", "a: theirs\n"]);
-    for request in &mut inputs {
-        request.selection.backend_id = Some("absent".into());
-    }
-    assert!(matches!(
-        merge_mapping_sources(inputs, &TreeHaverParseService::default(), &snapshot, &context),
-        Err(MappingMergeError::Parse(ServiceError::Selection(_)))
-    ));
-    assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-#[ignore = "native Ruby/Psych integration gate"]
-fn nested_values_are_whole_owners_and_roles_are_not_argument_positions() {
-    let (_, snapshot, context) = setup();
-    let mut inputs = requests([
-        "parent:\n  nested: base\nother: base\n",
-        "parent:\n  nested: ours\nother: base\n",
-        "parent:\n  nested: base\nother: theirs\n",
-    ]);
-    inputs.reverse();
-    let result =
-        merge_mapping_sources(inputs, &TreeHaverParseService::default(), &snapshot, &context)
-            .unwrap();
-    assert_eq!(result.output.as_deref(), Some("parent:\n  nested: ours\nother: theirs\n"));
-    assert_eq!(result.outcome, ThreeWayMergeOutcome::Clean);
-}
-
-#[test]
-#[ignore = "native Ruby/Psych integration gate"]
-fn bom_is_retained_outside_native_first_key_coordinates() {
-    let (_, snapshot, context) = setup();
-    let result = merge_mapping_sources(
-        requests([
-            "\u{feff}é: one\nnext: two\n",
-            "\u{feff}é: ours\nnext: two\n",
-            "\u{feff}é: one\nnext: theirs\n",
-        ]),
-        &TreeHaverParseService::default(),
-        &snapshot,
-        &context,
-    )
-    .unwrap();
-    assert_eq!(result.outcome, ThreeWayMergeOutcome::Clean);
-    assert_eq!(result.output.as_deref(), Some("\u{feff}é: ours\nnext: theirs\n"));
 }
 
 #[test]
@@ -612,4 +462,135 @@ fn merge_rejects_family_analysis_that_changes_validated_input_bytes() {
     );
     assert_eq!(parses.len(), 3);
     assert_eq!(sources.len(), 3);
+}
+
+fn walk(sources: [&str; 3]) -> ast_merge::recursive_merge::FlooredMerge {
+    let (_, snapshot, context) = setup();
+    let service = TreeHaverParseService::default();
+    let inputs = requests(sources);
+    let template = inputs[0].clone();
+    let parsed = service.parse_batch(inputs, &snapshot, &context).unwrap();
+    let reparse = |text: &str| {
+        let mut request = template.clone();
+        request.source = source_input(
+            "output".into(),
+            SourceRole::Source,
+            SourceEncoding::Utf8,
+            text.as_bytes().to_vec(),
+        )
+        .ok()?;
+        service.parse_batch(vec![request], &snapshot, &context).ok()?.pop()
+    };
+    yaml_merge::recursive::merge(
+        Some(&parsed[0]),
+        &parsed[1],
+        &parsed[2],
+        ast_merge::recursive_merge::MergeMode::ThreeWay,
+        &reparse,
+    )
+    .unwrap()
+}
+
+#[test]
+#[ignore = "native Ruby/Psych integration gate"]
+fn the_walk_merges_yaml_through_the_psych_tree() {
+    for (sources, expected) in [
+        // Exact bytes: CRLF, a non-ASCII key, comments, no final newline.
+        (
+            [
+                "# header\r\né: 'one'  # stable\r\nbeta: two",
+                "# header\r\né: 'ours'  # stable\r\nbeta: two",
+                "# header\r\né: 'one'  # stable\r\nbeta: theirs",
+            ],
+            "# header\r\né: 'ours'  # stable\r\nbeta: theirs",
+        ),
+        // A comment one side edits beside the other side's entry.
+        (
+            [
+                "# base\na: one\nb: two\n",
+                "# edited\na: ours\nb: two\n",
+                "# base\na: one\nb: theirs\n",
+            ],
+            "# edited\na: ours\nb: theirs\n",
+        ),
+        // A nested mapping is descended into: an edit of one entry beside
+        // an entry added to the same mapping.
+        (
+            [
+                "parent:\n  nested: base\n  kept: 1\nother: base\n",
+                "parent:\n  nested: ours\n  kept: 1\nother: base\n",
+                "parent:\n  nested: base\n  kept: 1\n  new: 2\nother: theirs\n",
+            ],
+            "parent:\n  nested: ours\n  kept: 1\n  new: 2\nother: theirs\n",
+        ),
+        // Edits of neighbouring entries, which touch as lines.
+        (
+            [
+                "a:\n  # about b\n  b: 1\n\n  c: 2\n",
+                "a:\n  # about b\n  b: 1\n\n  c: 3\n",
+                "a:\n  # about b\n  b: 9\n\n  c: 2\n  d:\n    - x\n",
+            ],
+            "a:\n  # about b\n  b: 9\n\n  c: 3\n  d:\n    - x\n",
+        ),
+        // A byte order mark stays ahead of the first key.
+        (
+            [
+                "\u{feff}é: one\nnext: two\n",
+                "\u{feff}é: ours\nnext: two\n",
+                "\u{feff}é: one\nnext: theirs\n",
+            ],
+            "\u{feff}é: ours\nnext: theirs\n",
+        ),
+        // Anchors and aliases are text of their entries.
+        (
+            [
+                "a: &item one\nb: *item\n",
+                "a: &item two\nb: *item\n",
+                "a: &item one\nb: *item\nc: 3\n",
+            ],
+            "a: &item two\nb: *item\nc: 3\n",
+        ),
+        // What the profile does not describe is text: a complex key, a
+        // sequence, a block scalar.
+        (
+            ["? [a, b]\n: value\nz: 1\n", "? [a, b]\n: value\nz: 2\n", "? [a, b]\n: other\nz: 1\n"],
+            "? [a, b]\n: other\nz: 2\n",
+        ),
+        (
+            ["l:\n  - a\n  - b\n", "l:\n  - a\n  - b\n  - c\n", "l:\n  - z\n  - a\n  - b\n"],
+            "l:\n  - z\n  - a\n  - b\n  - c\n",
+        ),
+        (
+            [
+                "a: |\n  one\n  two\nb: 1\n",
+                "a: |\n  one\n  2\nb: 1\n",
+                "a: |\n  one\n  two\nb: 2\n",
+            ],
+            "a: |\n  one\n  2\nb: 2\n",
+        ),
+        // A key written twice pairs by occurrence.
+        (["a: one\n", "a: one\na: two\n", "a: three\n"], "a: three\na: two\n"),
+    ] {
+        let merged = walk(sources);
+        assert!(merged.outcome.conflicts.is_empty(), "{sources:?}: {:?}", merged.outcome.conflicts);
+        assert_eq!(merged.output, expected);
+        assert_eq!(merged.floor, None, "{sources:?}");
+    }
+}
+
+#[test]
+#[ignore = "native Ruby/Psych integration gate"]
+fn a_psych_conflict_is_scoped_to_its_entry() {
+    let merged = walk(["a:\n  b: one\nc: 1\n", "a:\n  b: ours\nc: 1\n", "a:\n  b: theirs\nc: 2\n"]);
+    assert_eq!(merged.outcome.conflicts.len(), 1);
+    assert_eq!(merged.outcome.conflicts[0].path, "/key:a/key:b");
+}
+
+#[test]
+#[ignore = "native Ruby/Psych integration gate"]
+fn input_psych_rejects_is_merged_as_text() {
+    let merged =
+        walk(["a: [\nb: 1\nk: 0\nc: 1\n", "a: [\nb: 2\nk: 0\nc: 1\n", "a: [\nb: 1\nk: 0\nc: 2\n"]);
+    assert!(merged.outcome.conflicts.is_empty());
+    assert_eq!(merged.output, "a: [\nb: 2\nk: 0\nc: 2\n");
 }

@@ -811,7 +811,13 @@ fn real_conflicts_use_canonical_records_and_executed_decision_catalogs() {
     assert!(!result.ok);
     assert_eq!(code(&result), "merge.delete_edit");
     assert!(result.output.is_none());
-    assert!(result.conflicted_output.is_none());
+    // The conflict is offered for review, scoped to the entry.
+    assert_eq!(
+        result.conflicted_output.as_deref(),
+        Some(
+            "anchor: kept\n<<<<<<< ours\n||||||| base\na: one\n=======\na: theirs\n>>>>>>> theirs\n"
+        )
+    );
     let portable_conflict::ConflictRecord::Canonical(conflict) = &result.conflicts[0] else {
         panic!()
     };
@@ -924,17 +930,30 @@ fn unsupported_operations_policies_and_selection_never_invoke_the_parser() {
 #[ignore = "native Ruby/Psych common-operation integration gate"]
 fn native_parse_and_analysis_failures_keep_exact_revision_and_original_parse_evidence() {
     let (_, registry, context) = setup(Behavior::Normal);
-    for (text, expected) in [("a: [", "parse.rejected"), ("a: one\na: two", "analysis.unsupported")]
-    {
-        let request = request(wire("merge3", &["a: one", text, "a: three"]));
-        let result = execute_native_operation(&request, &registry, &context).unwrap();
-        assert!(!result.ok);
-        assert_eq!(code(&result), expected);
-        let DiagnosticRecord::Canonical(diagnostic) = &result.diagnostics[0] else { panic!() };
-        assert_eq!(diagnostic.source_refs[0].role, SourceRole::Ours);
-        assert_eq!(result.extra["input_parses"].as_array().unwrap().len(), 3);
-        assert_eq!(result.verification.classification_reached, Some(false));
-    }
+    // Input the parser rejects is merged as text, with a warning naming the
+    // revision; the parses stay in the result.
+    let result = execute_native_operation(
+        &request(wire("merge3", &["a: [\nb: 1\n", "a: [\nb: 2\n", "a: [\nb: 1\n"])),
+        &registry,
+        &context,
+    )
+    .unwrap();
+    assert!(result.ok);
+    assert_eq!(result.output.as_deref(), Some("a: [\nb: 2\n"));
+    assert_eq!(code(&result), "parse.rejected_merged_as_text");
+    let DiagnosticRecord::Canonical(diagnostic) = &result.diagnostics[0] else { panic!() };
+    assert_eq!(diagnostic.source_refs[0].role, SourceRole::Base);
+    assert_eq!(result.extra["input_parses"].as_array().unwrap().len(), 3);
+    // A key written twice is no failure: the two pair by occurrence.
+    let result = execute_native_operation(
+        &request(wire("merge3", &["a: one\n", "a: one\na: two\n", "a: three\n"])),
+        &registry,
+        &context,
+    )
+    .unwrap();
+    assert!(result.ok);
+    assert_eq!(result.output.as_deref(), Some("a: three\na: two\n"));
+    assert!(result.diagnostics.is_empty());
 }
 
 #[test]
@@ -1240,4 +1259,51 @@ fn python_shared_fixture_assertions_hold_for_merges() {
         checked += 1;
     }
     assert_eq!(checked, 6);
+}
+
+/// The assertions the bindings' generated tests make from the shared YAML
+/// fixtures hold in the kernel: `ok`, `output`, and the conflict count.
+#[test]
+#[ignore = "native Ruby/Psych common-operation integration gate"]
+fn yaml_shared_fixture_assertions_hold_for_merges() {
+    let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../fixtures/polyglot/typed-core");
+    let mut checked = 0;
+    for name in [
+        "yaml_common_byte_preservation",
+        "yaml_common_conflicting_merge",
+        "yaml_common_independent_merge",
+        "yaml_common_nested_merge",
+    ] {
+        let fixture: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap(),
+        )
+        .unwrap();
+        let texts: Vec<&str> = ["base", "ours", "theirs"]
+            .iter()
+            .map(|role| fixture["input"][*role].as_str().unwrap())
+            .collect();
+        let (_, registry, context) = setup(Behavior::Normal);
+        let result =
+            execute_native_operation(&request(wire("merge3", &texts)), &registry, &context)
+                .unwrap();
+        for assertion in fixture["assertions"].as_array().unwrap() {
+            let value = &assertion["value"];
+            match (assertion["field"].as_str().unwrap(), assertion["type"].as_str().unwrap()) {
+                ("ok", "equals") => assert_eq!(Some(result.ok), value.as_bool(), "{name}"),
+                ("output", "equals") => {
+                    assert_eq!(result.output.as_deref(), value.as_str(), "{name}")
+                }
+                ("conflicts", "count_equals") => {
+                    assert_eq!(Some(result.conflicts.len() as u64), value.as_u64(), "{name}")
+                }
+                ("changes", "count_equals") => {
+                    assert_eq!(Some(result.changes.len() as u64), value.as_u64(), "{name}")
+                }
+                _ => {}
+            }
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 4);
 }

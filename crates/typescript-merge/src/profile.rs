@@ -33,6 +33,7 @@ pub const TYPESCRIPT_PROFILE: MergeProfile = MergeProfile {
             || line.starts_with("// eslint-disable ")
     }),
     names: Some(bound_names),
+    pair_fields: None,
     rules: &[
         KindRule { kind: "program", key: KeyRule::Content, children: Some(ITEMS), rank: None },
         // Imports come before what uses them.

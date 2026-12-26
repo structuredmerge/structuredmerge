@@ -1,0 +1,41 @@
+//! The YAML merge profile: what a YAML tree means to the recursive walk.
+//!
+//! One profile serves both parsers. Psych lists a mapping's keys and values
+//! as alternating children; tree-sitter wraps each in a pair. Either way a
+//! block mapping is an unordered group of entries keyed by the text of their
+//! keys, and an entry whose value is a block mapping is descended into.
+//! Sequences, scalars and flow collections are text.
+
+use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
+use ast_merge::recursive_merge::ChildOrder::Unordered;
+
+const fn entries(via: &'static [&'static str]) -> Option<ChildGroupRule> {
+    Some(ChildGroupRule { level: "entries", order: Unordered, via })
+}
+
+const fn container(kind: &'static str, via: &'static [&'static str]) -> KindRule {
+    KindRule { kind, key: KeyRule::Content, children: entries(via), rank: None }
+}
+
+pub const YAML_PROFILE: MergeProfile = MergeProfile {
+    inner_comment: None,
+    names: None,
+    pair_fields: Some(("key", "value")),
+    rules: &[
+        // Psych: a node's kind is its class.
+        container("Psych::Nodes::Stream", &["Psych::Nodes::Document", "Psych::Nodes::Mapping"]),
+        container("Psych::Nodes::Mapping", &[]),
+        // tree-sitter.
+        container("stream", &["document", "block_node", "block_mapping"]),
+        KindRule {
+            kind: "block_mapping_pair",
+            key: KeyRule::With(pair_key),
+            children: entries(&["value", "block_mapping"]),
+            rank: None,
+        },
+    ],
+};
+
+fn pair_key(node: &ProfileNode<'_>) -> Option<String> {
+    Some(format!("key:{}", node.field("key")?.text()))
+}

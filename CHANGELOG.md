@@ -12,6 +12,17 @@
 
 ### Changed
 
+- **YAML common `merge3` is the recursive walk** (`kernel.yaml.native_mapping.v1`). The top-level owner merge (`yaml_merge::typed::merge_mapping_sources`) is removed.
+  - Nested block mappings are merged entry by entry at every depth, through Psych and through tree-sitter; before, a nested value was one owner. Sequences, scalars and flow collections are text, merged by line and then by word.
+  - Any YAML document merges: anchors, aliases, tags, complex keys, flow mappings at the root and several documents no longer fail as unsupported. A key written twice pairs by occurrence (`analysis.unsupported` is no longer produced by `merge3`).
+  - A comment edited on one side beside an entry edited on the other merges; before, changed unowned layout was an error.
+  - A conflict is the smallest entry both sides changed, never smaller than a line, and is offered for review as scoped marker text. An input the parser rejects is merged as text with a `parse_error` warning (`parse.rejected_merged_as_text`) instead of failing with `parse.rejected`.
+  - **Not changed:** `merge_yaml_mapping` (the older native-merge entry point), YAML `analyze` and `diff2` are still the owner model. YAML has no `merge2`.
+  - **Known gap:** on a final line with no line terminator, a side that adds a line below it changes that line, so it conflicts with an edit of that line, as in Git.
+  - **Removed:** `yaml_merge::typed::merge_mapping_sources`.
+
+- **A key and its value are one member** (`ast_merge::merge_profile`; spec slice 1065). `MergeProfile::pair_fields` names the key and value edges of a parser with no node for a mapping entry (Psych); the two are one member keyed by the key's text and shaped by the value. Trailing space in a member's span is no longer the member's.
+
 - **Python common merges are the recursive walk** (`kernel.python.native_declarations.v1` `merge3` and `merge2`). The Python insertion planner (`python_merge::directional`) and the kernel's directional owner path are removed.
   - Any module merges through the common operations: imports, decorated definitions and other statements are identified by their text instead of being unsupported.
   - A function, a class and a single-name assignment share one namespace and are keyed by the NFKC-normalised name. With the tree-sitter tree, function and class bodies are merged statement by statement; the LibCST projection stops at the module's statements.
