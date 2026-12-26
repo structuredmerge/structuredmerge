@@ -10,7 +10,7 @@ use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, 
 use ast_merge::recursive_merge::ChildOrder::Unordered;
 
 const fn entries(via: &'static [&'static str]) -> Option<ChildGroupRule> {
-    Some(ChildGroupRule { level: "entries", order: Unordered, separator: None, via })
+    Some(ChildGroupRule { level: "entries", order: Unordered, separator: None, opening: &[], via })
 }
 
 const fn container(kind: &'static str, via: &'static [&'static str]) -> KindRule {

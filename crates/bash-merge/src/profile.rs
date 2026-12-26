@@ -8,9 +8,14 @@ use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, 
 use ast_merge::recursive_merge::ChildOrder::Ordered;
 
 const STATEMENTS: ChildGroupRule =
-    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &[] };
-const BODY: ChildGroupRule =
-    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &["body"] };
+    ChildGroupRule { level: "statements", order: Ordered, separator: None, opening: &[], via: &[] };
+const BODY: ChildGroupRule = ChildGroupRule {
+    level: "statements",
+    order: Ordered,
+    separator: None,
+    opening: &[],
+    via: &["body"],
+};
 
 pub const BASH_PROFILE: MergeProfile = MergeProfile {
     // The interpreter line speaks for the whole script and stays at its top.

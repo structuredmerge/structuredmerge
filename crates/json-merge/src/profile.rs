@@ -14,7 +14,8 @@ const SEPARATOR: Option<&str> = Some(",");
 
 /// A node shaped by the collection it holds.
 const fn holder(kind: &'static str, key: KeyRule, via: &'static [&'static str]) -> KindRule {
-    let children = Some(ChildGroupRule { level: "value", order: Ordered, separator: None, via });
+    let children =
+        Some(ChildGroupRule { level: "value", order: Ordered, separator: None, opening: &[], via });
     KindRule { kind, key, children, rank: None }
 }
 
@@ -33,6 +34,7 @@ pub const JSON_PROFILE: MergeProfile = MergeProfile {
                 level: "members",
                 order: Unordered,
                 separator: SEPARATOR,
+                opening: &[],
                 via: &[],
             }),
             rank: None,
@@ -44,6 +46,7 @@ pub const JSON_PROFILE: MergeProfile = MergeProfile {
                 level: "elements",
                 order: Ordered,
                 separator: SEPARATOR,
+                opening: &[],
                 via: &[],
             }),
             rank: None,

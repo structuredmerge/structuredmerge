@@ -12,9 +12,14 @@ use ast_merge::recursive_merge::ChildOrder::Ordered;
 use unicode_normalization::UnicodeNormalization;
 
 const STATEMENTS: ChildGroupRule =
-    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &[] };
-const BODY: ChildGroupRule =
-    ChildGroupRule { level: "statements", order: Ordered, separator: None, via: &["body"] };
+    ChildGroupRule { level: "statements", order: Ordered, separator: None, opening: &[], via: &[] };
+const BODY: ChildGroupRule = ChildGroupRule {
+    level: "statements",
+    order: Ordered,
+    separator: None,
+    opening: &[],
+    via: &["body"],
+};
 
 const fn named(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
     KindRule { kind, key: KeyRule::With(name_key), children, rank: None }

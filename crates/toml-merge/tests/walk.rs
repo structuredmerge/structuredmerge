@@ -1,0 +1,166 @@
+//! The TOML profile over the tree-sitter tree.
+
+use ast_merge::ThreeWayMergeOutcome;
+use ast_merge::merge_profile::{build_merge_tree, merge_text, merge_text_two_way};
+use ast_merge::recursive_merge::MergeNode;
+use toml_merge::profile::TOML_PROFILE;
+use tree_haver::ParserRequest;
+
+fn tree(source: &str) -> Result<MergeNode, String> {
+    let parsed = tree_haver::parse_normalized_with_language_pack(&ParserRequest {
+        source: source.to_string(),
+        language: "toml".to_string(),
+        dialect: None,
+    });
+    if !parsed.ok {
+        return Err(parsed.diagnostics.join("; "));
+    }
+    build_merge_tree(source, &parsed.nodes, &parsed.root_id, &TOML_PROFILE)
+}
+
+#[test]
+fn the_walk_merges_toml_tables_pairs_and_collections() {
+    for (texts, expected) in [
+        // Each side adds a pair below the last one of a table.
+        (
+            ["[a]\nx = 1\n", "[a]\nx = 1\ny = 2\n", "[a]\nx = 1\nz = 3\n"],
+            "[a]\nx = 1\ny = 2\nz = 3\n",
+        ),
+        // Each side adds a table at the end.
+        (
+            ["[a]\nx = 1\n", "[a]\nx = 1\n\n[b]\ny = 2\n", "[a]\nx = 1\n\n[c]\nz = 3\n"],
+            "[a]\nx = 1\n\n[b]\ny = 2\n\n[c]\nz = 3\n",
+        ),
+        // A pair of the document goes above its tables.
+        (
+            ["[a]\nx = 1\n", "[a]\nx = 2\n", "name = \"n\"\n\n[a]\nx = 1\n"],
+            "name = \"n\"\n\n[a]\nx = 2\n",
+        ),
+        // One side adds a pair to a table that the other adds a table below.
+        (
+            ["[a]\nx = 1\n", "[a]\nx = 1\ny = 2\n", "[a]\nx = 1\n\n[b]\nz = 3\n"],
+            "[a]\nx = 1\ny = 2\n\n[b]\nz = 3\n",
+        ),
+        // An array on one line: one side appends, the other changes the
+        // first element.
+        (
+            [
+                "deps = [\"a\", \"b\", \"c\"]\n",
+                "deps = [\"a\", \"b\", \"c\", \"d\"]\n",
+                "deps = [\"z\", \"b\", \"c\"]\n",
+            ],
+            "deps = [\"z\", \"b\", \"c\", \"d\"]\n",
+        ),
+        // An array on several lines, ending with a comma.
+        (
+            [
+                "deps = [\n  \"a\",\n  \"b\",\n]\n",
+                "deps = [\n  \"a\",\n  \"b\",\n  \"c\",\n]\n",
+                "deps = [\n  \"0\",\n  \"a\",\n  \"b\",\n]\n",
+            ],
+            "deps = [\n  \"0\",\n  \"a\",\n  \"b\",\n  \"c\",\n]\n",
+        ),
+        // An inline table: one side adds a pair, the other changes one.
+        (
+            ["p = { x = 1, y = 2 }\n", "p = { x = 1, y = 2, z = 3 }\n", "p = { x = 9, y = 2 }\n"],
+            "p = { x = 9, y = 2, z = 3 }\n",
+        ),
+        // The elements of an array of tables pair by where they are.
+        (
+            [
+                "[[bin]]\nname = \"a\"\n\n[[bin]]\nname = \"b\"\n",
+                "[[bin]]\nname = \"a\"\npath = \"a.rs\"\n\n[[bin]]\nname = \"b\"\n",
+                "[[bin]]\nname = \"a\"\n\n[[bin]]\nname = \"b\"\n\n[[bin]]\nname = \"c\"\n",
+            ],
+            "[[bin]]\nname = \"a\"\npath = \"a.rs\"\n\n[[bin]]\nname = \"b\"\n\n[[bin]]\nname = \"c\"\n",
+        ),
+        // A table leaves with the comment above it.
+        (
+            [
+                "[a]\nx = 1\n\n# about b\n[b]\ny = 2\n\n[c]\nz = 3\n",
+                "[a]\nx = 1\n\n[c]\nz = 3\n",
+                "[a]\nx = 1\n\n# about b\n[b]\ny = 2\n\n[c]\nz = 4 # four\n",
+            ],
+            "[a]\nx = 1\n\n[c]\nz = 4 # four\n",
+        ),
+        // Dotted headers are tables of their own.
+        (
+            [
+                "[a]\nx = 1\n\n[a.b]\ny = 2\n",
+                "[a]\nx = 1\nw = 0\n\n[a.b]\ny = 2\n",
+                "[a]\nx = 1\n\n[a.b]\ny = 2\nv = 5\n",
+            ],
+            "[a]\nx = 1\nw = 0\n\n[a.b]\ny = 2\nv = 5\n",
+        ),
+        // The first pairs of a table that has none, one from each side.
+        (
+            ["[a]\n\n[b]\nx = 1\n", "[a]\ny = 2\n\n[b]\nx = 1\n", "[a]\nz = 3\n\n[b]\nx = 1\n"],
+            "[a]\ny = 2\nz = 3\n\n[b]\nx = 1\n",
+        ),
+        // Line ends are the file's own.
+        (
+            ["[a]\r\nx = 1\r\n", "[a]\r\nx = 1\r\ny = 2\r\n", "[a]\r\nx = 5\r\n"],
+            "[a]\r\nx = 5\r\ny = 2\r\n",
+        ),
+        // A comment on an element's line stays with it.
+        (
+            [
+                "deps = [\n  \"a\", # first\n  \"b\"\n]\n",
+                "deps = [\n  \"a\", # first\n  \"b\",\n  \"c\"\n]\n",
+                "deps = [\n  \"b\"\n]\n",
+            ],
+            "deps = [\n  \"b\",\n  \"c\"\n]\n",
+        ),
+        // A pair with a dotted key is one pair.
+        (
+            ["a.b = 1\na.c = 2\n", "a.b = 1\na.c = 2\na.d = 3\n", "a.b = 7\na.c = 2\n"],
+            "a.b = 7\na.c = 2\na.d = 3\n",
+        ),
+    ] {
+        let merged = merge_text(&tree, texts[0], texts[1], texts[2]);
+        assert_eq!(
+            merged.outcome,
+            ThreeWayMergeOutcome::Clean,
+            "{texts:?} {:?} {:?}",
+            merged.conflicts,
+            merged.diagnostics
+        );
+        assert_eq!(merged.output.as_deref(), Some(expected), "{:?}", merged.diagnostics);
+    }
+}
+
+#[test]
+fn a_toml_conflict_is_the_pair_both_sides_changed() {
+    let merged = merge_text(
+        &tree,
+        "[a]\nx = 1\ny = 1\n",
+        "[a]\nx = 2\ny = 1\nw = 0\n",
+        "[a]\nx = 3\ny = 5\n",
+    );
+    assert_eq!(merged.outcome, ThreeWayMergeOutcome::Conflict);
+    assert_eq!(merged.conflicts.len(), 1, "{:?}", merged.conflicts);
+    assert_eq!(merged.conflicts[0].path, "/table:a/key:x");
+    let ours = &merged.conflicts[0].alternatives[1].regions[0];
+    assert_eq!((ours.start_byte, ours.end_byte), (4, 10));
+}
+
+#[test]
+fn a_toml_template_adds_what_the_destination_lacks() {
+    assert_eq!(
+        merge_text_two_way(
+            &tree,
+            "name = \"template\"\nedition = \"2024\"\n\n[a]\nx = 9\ny = 2\n\n[b]\nz = 3\n",
+            "name = \"mine\"\n\n[a]\nx = 1\n",
+        )
+        .as_deref(),
+        Ok("name = \"mine\"\nedition = \"2024\"\n\n[a]\nx = 1\ny = 2\n\n[b]\nz = 3\n")
+    );
+}
+
+#[test]
+fn a_toml_template_pair_goes_above_the_tables_of_the_destination() {
+    assert_eq!(
+        merge_text_two_way(&tree, "name = \"t\"\n[a]\nx = 9\n", "# mine\n[a]\nx = 1\n").as_deref(),
+        Ok("name = \"t\"\n# mine\n[a]\nx = 1\n")
+    );
+}

@@ -76,6 +76,10 @@ pub struct ChildGroupRule {
     /// a member is the same member with or without one after it, and the
     /// merged group has one between every two members.
     pub separator: Option<&'static str>,
+    /// Kinds of children that are part of the line the node opens with, not
+    /// members: the key in a TOML table header, which has no body node to
+    /// step to.
+    pub opening: &'static [&'static str],
 }
 
 #[derive(Clone, Copy)]
@@ -361,7 +365,10 @@ impl<'a> Builder<'a> {
         let mut pending_key: Option<ProfileNode<'a>> = None;
         let mut pair_keys: HashMap<&'a str, &'a str> = HashMap::new();
         for member in holder.children() {
-            if !member.node.named || member.node.role == NodeRole::Comment {
+            if !member.node.named
+                || member.node.role == NodeRole::Comment
+                || group.opening.contains(&member.node.kind.as_str())
+            {
                 continue;
             }
             let field = member.node.field_name.as_deref();
