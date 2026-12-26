@@ -13,6 +13,7 @@ pub(crate) const TYPESCRIPT_OWNERS: &str = "kernel.typescript.owners.v1";
 pub(crate) const TOML_DOCUMENT: &str = "kernel.toml.document.v1";
 pub(crate) const RBS_DECLARATIONS: &str = "kernel.rbs.declarations.v1";
 pub(crate) const MARKDOWN_SECTIONS: &str = "kernel.markdown.sections.v1";
+pub(crate) const RUBY_STATEMENTS: &str = "kernel.ruby.statements.v1";
 
 const ALL_OPERATIONS: &[OperationKind] =
     &[OperationKind::Analyze, OperationKind::Diff2, OperationKind::Merge2, OperationKind::Merge3];
@@ -34,6 +35,15 @@ pub(crate) fn operation_parse_options(id: &str, operation: OperationKind) -> cra
         } else {
             crate::ParseOptions::default()
         }
+    } else if profile_operations(id) == MERGE_OPERATIONS {
+        // The walk reads the tree alone: no optional channel is required,
+        // so a parser without an extension channel (Prism) is eligible.
+        crate::ParseOptions {
+            comments: false,
+            tokens: false,
+            diagnostics: false,
+            native_extensions: false,
+        }
     } else {
         // Native owner profiles retain layout as bytes; only the extension
         // channel is required, not optional comment/token/diagnostic channels.
@@ -50,7 +60,7 @@ pub(crate) fn profile_operations(id: &str) -> &'static [OperationKind] {
     match id {
         YAML_MAPPING => YAML_OPERATIONS,
         GIT_JSON => GIT_OPERATIONS,
-        MARKDOWN_SECTIONS | RBS_DECLARATIONS | TOML_DOCUMENT => MERGE_OPERATIONS,
+        MARKDOWN_SECTIONS | RBS_DECLARATIONS | RUBY_STATEMENTS | TOML_DOCUMENT => MERGE_OPERATIONS,
         JSON_NESTED | PYTHON_DECLARATIONS | BASH_OWNERS | GO_OWNERS | RUST_OWNERS
         | TYPESCRIPT_OWNERS => ALL_OPERATIONS,
         _ => &[],
@@ -139,6 +149,14 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             "merge2 and merge3 only; the overloads of one method are one text; a class with no member is text; a member under a changed visibility marker is not re-checked",
         ),
         (
+            RUBY_STATEMENTS,
+            "kernel.ruby",
+            "ruby",
+            vec!["ruby"],
+            "merges by the recursive walk over a Prism or tree-sitter tree: classes, modules and singleton classes by name with their members at every depth; methods by name and receiver; assignments by what they assign; calls by method and first argument, or by receiver when they assign, descending into a block",
+            "merge2 and merge3 only; a file's and a block's statements are ordered, so different statements added at one place conflict; a method body is merged as lines; a method whose parameters change is the same method; no Ruby semantic equivalence claim",
+        ),
+        (
             RUST_OWNERS,
             "kernel.rust",
             "rust",
@@ -205,7 +223,7 @@ pub(crate) fn native_language<'a>(family: &'a str, dialect: Option<&str>) -> Opt
         ("typescript", None | Some("typescript")) => Some("typescript"),
         ("typescript", Some("tsx")) => Some("tsx"),
         (_, None) => Some(family),
-        ("bash" | "go" | "markdown" | "rbs" | "rust" | "toml", Some(dialect))
+        ("bash" | "go" | "markdown" | "rbs" | "ruby" | "rust" | "toml", Some(dialect))
             if dialect == family =>
         {
             Some(family)

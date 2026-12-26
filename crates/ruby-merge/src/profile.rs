@@ -1,0 +1,147 @@
+//! The Ruby merge profile: what a Ruby tree means to the recursive walk.
+//!
+//! One profile serves both parsers: Prism and tree-sitter. A file runs top
+//! to bottom, so its statements are an ordered group, and so are the
+//! statements of a block. The body of a class or module declares: its
+//! members are an unordered group. A method is one text.
+//!
+//! Identities follow the `prism-merge` gem's signatures. A class, a module
+//! and a singleton class are known by what they name; a method by its name
+//! and whether it is a singleton method; an assignment by what it assigns;
+//! a call by its method and its first argument (`gem "rake"`), or by its
+//! receiver when it assigns (`spec.name = ...`), with or without a block.
+//! Every other statement is known by its text.
+
+use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
+use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
+
+const fn statements(via: &'static [&'static str]) -> Option<ChildGroupRule> {
+    Some(ChildGroupRule { level: "statements", order: Ordered, separator: None, opening: &[], via })
+}
+
+const fn members(via: &'static [&'static str]) -> Option<ChildGroupRule> {
+    Some(ChildGroupRule { level: "members", order: Unordered, separator: None, opening: &[], via })
+}
+
+const fn keyed(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
+    KindRule { kind, key: KeyRule::With(key), children, rank: None }
+}
+
+pub const RUBY_PROFILE: MergeProfile = MergeProfile {
+    // The interpreter line and the magic comments speak for the whole file.
+    inner_comment: Some(|line| {
+        let Some(comment) = line.strip_prefix('#') else { return false };
+        let comment = comment.trim_start_matches(['!', ' ']).trim_start_matches("-*-").trim_start();
+        line.starts_with("#!")
+            || ["frozen_string_literal:", "encoding:", "coding:", "warn_indent:", "typed:"]
+                .iter()
+                .any(|magic| comment.starts_with(magic))
+    }),
+    names: None,
+    pair_fields: None,
+    rules: &[
+        // Prism.
+        KindRule {
+            kind: "ProgramNode",
+            key: KeyRule::Content,
+            children: statements(&["statements"]),
+            rank: None,
+        },
+        keyed("ClassNode", members(&["body"])),
+        keyed("ModuleNode", members(&["body"])),
+        keyed("SingletonClassNode", members(&["body"])),
+        keyed("DefNode", None),
+        keyed("CallNode", statements(&["block", "body"])),
+        keyed("ConstantWriteNode", None),
+        keyed("ConstantOrWriteNode", None),
+        keyed("ConstantPathWriteNode", None),
+        keyed("LocalVariableWriteNode", None),
+        keyed("InstanceVariableWriteNode", None),
+        keyed("InstanceVariableOrWriteNode", None),
+        keyed("ClassVariableWriteNode", None),
+        keyed("GlobalVariableWriteNode", None),
+        // tree-sitter.
+        KindRule { kind: "program", key: KeyRule::Content, children: statements(&[]), rank: None },
+        keyed("class", members(&["body"])),
+        keyed("module", members(&["body"])),
+        keyed("singleton_class", members(&["body"])),
+        keyed("method", None),
+        keyed("singleton_method", None),
+        keyed("call", statements(&["block", "body"])),
+        keyed("assignment", None),
+        keyed("operator_assignment", None),
+    ],
+};
+
+/// The identity of a statement, the same for either parser's tree.
+fn key(node: &ProfileNode<'_>) -> Option<String> {
+    let text = |field: &str| node.field(field).map(|child| child.text());
+    match node.node.kind.as_str() {
+        "ClassNode" => Some(format!("class:{}", text("constant_path")?)),
+        "ModuleNode" => Some(format!("module:{}", text("constant_path")?)),
+        "SingletonClassNode" => Some(format!("singleton_class:{}", text("expression")?)),
+        "class" => Some(format!("class:{}", text("name")?)),
+        "module" => Some(format!("module:{}", text("name")?)),
+        "singleton_class" => Some(format!("singleton_class:{}", text("value")?)),
+        "DefNode" => Some(match text("receiver") {
+            Some(receiver) => format!("def:{receiver}.{}", node.fact("name")?),
+            None => format!("def:{}", node.fact("name")?),
+        }),
+        "method" => Some(format!("def:{}", text("name")?)),
+        "singleton_method" => Some(format!("def:{}.{}", text("object")?, text("name")?)),
+        "ConstantWriteNode" | "ConstantOrWriteNode" => {
+            Some(format!("const:{}", node.fact("name")?))
+        }
+        "ConstantPathWriteNode" => Some(format!("const:{}", text("target")?)),
+        "LocalVariableWriteNode"
+        | "InstanceVariableWriteNode"
+        | "InstanceVariableOrWriteNode"
+        | "ClassVariableWriteNode"
+        | "GlobalVariableWriteNode" => Some(format!("var:{}", node.fact("name")?)),
+        "assignment" | "operator_assignment" => {
+            let left = node.field("left")?;
+            match left.node.kind.as_str() {
+                "constant" | "scope_resolution" => Some(format!("const:{}", left.text())),
+                "identifier" | "instance_variable" | "class_variable" | "global_variable" => {
+                    Some(format!("var:{}", left.text()))
+                }
+                // `spec.name = "x"` is a call that assigns, as in Prism.
+                "call" => Some(format!(
+                    "call:{}.{}=",
+                    left.field("receiver")?.text(),
+                    left.field("method")?.text()
+                )),
+                _ => None,
+            }
+        }
+        "CallNode" => {
+            let name = node.fact("name")?;
+            Some(call_key(
+                name,
+                text("receiver"),
+                node.field("arguments").and_then(|list| list.children().next()).map(|a| a.text()),
+                node.field("block").is_some_and(|block| block.node.kind == "BlockNode"),
+            ))
+        }
+        "call" => Some(call_key(
+            text("method")?,
+            text("receiver"),
+            node.field("arguments")
+                .and_then(|list| list.children().find(|child| child.node.named))
+                .map(|argument| argument.text()),
+            node.field("block").is_some(),
+        )),
+        _ => None,
+    }
+}
+
+/// A call that assigns is known by its receiver, any other by its first
+/// argument. A call with a block is not the same call without one.
+fn call_key(name: &str, receiver: Option<&str>, first: Option<&str>, block: bool) -> String {
+    let label = if block { "block" } else { "call" };
+    if name.ends_with('=') && !matches!(name, "==" | "!=" | "<=" | ">=" | "===") {
+        return format!("{label}:{}.{name}", receiver.unwrap_or_default());
+    }
+    let receiver = receiver.map(|receiver| format!("{receiver}.")).unwrap_or_default();
+    format!("{label}:{receiver}{name}({})", first.unwrap_or_default())
+}

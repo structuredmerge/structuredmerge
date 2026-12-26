@@ -2,6 +2,8 @@
 use std::collections::HashMap;
 
 pub mod impact;
+pub mod profile;
+pub mod recursive;
 mod source_preserving;
 
 use ast_merge::{

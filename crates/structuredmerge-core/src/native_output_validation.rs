@@ -21,6 +21,7 @@ pub(crate) fn validate(
                     | profiles::RUST_OWNERS
                     | profiles::MARKDOWN_SECTIONS
                     | profiles::RBS_DECLARATIONS
+                    | profiles::RUBY_STATEMENTS
                     | profiles::TOML_DOCUMENT
                     | profiles::TYPESCRIPT_OWNERS
             )

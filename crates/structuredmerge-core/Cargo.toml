@@ -21,6 +21,7 @@ json-merge = { version = "0.6.0", path = "../json-merge" }
 markdown-merge = { version = "0.6.0", path = "../markdown-merge" }
 python-merge = { version = "0.6.0", path = "../python-merge" }
 rbs-merge = { version = "0.6.0", path = "../rbs-merge" }
+ruby-merge = { version = "0.6.0", path = "../ruby-merge" }
 rust-merge = { version = "0.6.0", path = "../rust-merge" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -28,6 +29,9 @@ structuredmerge-toml-merge = { version = "0.6.0", path = "../toml-merge" }
 tree-haver = { version = "0.6.0", path = "../tree-haver" }
 typescript-merge = { version = "0.6.0", path = "../typescript-merge" }
 yaml-merge = { version = "0.6.0", path = "../yaml-merge" }
+
+[dev-dependencies]
+prism-merge = { version = "0.6.0", path = "../prism-merge" }
 
 [lints]
 workspace = true

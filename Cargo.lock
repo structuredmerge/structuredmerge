@@ -1956,6 +1956,7 @@ name = "ruby-merge"
 version = "0.6.0"
 dependencies = [
  "ast-merge",
+ "prism-merge",
  "regex-lite",
  "serde_json",
  "tree-haver",
@@ -2411,8 +2412,10 @@ dependencies = [
  "go-merge",
  "json-merge",
  "markdown-merge",
+ "prism-merge",
  "python-merge",
  "rbs-merge",
+ "ruby-merge",
  "rust-merge",
  "serde",
  "serde_json",
