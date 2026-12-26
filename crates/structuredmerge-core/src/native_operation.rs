@@ -811,6 +811,7 @@ pub(crate) fn execute_native_operation_with_service(
         "python" => Some(python_merge::recursive::merge),
         "rust" => Some(rust_merge::recursive::merge),
         "typescript" => Some(typescript_merge::recursive::merge),
+        "yaml" => Some(yaml_merge::recursive::merge),
         _ => None,
     };
     if let Some(walk) = walk {

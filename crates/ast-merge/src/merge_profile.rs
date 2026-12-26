@@ -94,6 +94,10 @@ pub struct MergeProfile {
     /// an import binds). Two siblings with different keys cannot declare one
     /// name: a merge never adds the second.
     pub names: Option<fn(&ProfileNode<'_>) -> Vec<String>>,
+    /// The field names of a key and its value, for a parser that lists a
+    /// mapping's keys and values as alternating children (Psych). The two
+    /// are one member: keyed by the key's text, shaped by the value.
+    pub pair_fields: Option<(&'static str, &'static str)>,
 }
 
 /// Read a normalized tree through `profile`.
@@ -278,6 +282,21 @@ impl<'a> Builder<'a> {
         MergeNode { range, key, rank: rule.and_then(|rule| rule.rank), lead: None, names, shape }
     }
 
+    /// The merge node of a group's member: the node's own, keyed by its key's
+    /// text when it is the value of a pair.
+    fn member(
+        &self,
+        node: &'a NormalizedTreeNode,
+        range: Range<usize>,
+        pair_keys: &HashMap<&'a str, &'a str>,
+    ) -> MergeNode {
+        let mut child = self.node(node, range);
+        if let Some(key) = pair_keys.get(node.id.as_str()) {
+            child.key = Some(format!("key:{key}"));
+        }
+        child
+    }
+
     /// Partition `range` into the members of the group and the text between
     /// them. Members that share a line are one text child: a line is never
     /// split between two children. `None` when the first member does not
@@ -306,11 +325,34 @@ impl<'a> Builder<'a> {
         // comment lines directly above it.
         let mut members: Vec<(Vec<&'a NormalizedTreeNode>, Range<usize>, usize)> = Vec::new();
         let mut cursor = range.start;
+        // A key and the value after it are one member, spanning both.
+        let mut pending_key: Option<ProfileNode<'a>> = None;
+        let mut pair_keys: HashMap<&'a str, &'a str> = HashMap::new();
         for member in holder.children() {
             if !member.node.named || member.node.role == NodeRole::Comment {
                 continue;
             }
-            let span = &member.node.span.range;
+            let field = member.node.field_name.as_deref();
+            let mut start_byte = member.node.span.range.start_byte;
+            if let Some((key_field, value_field)) = self.profile.pair_fields {
+                if field == Some(key_field) {
+                    pending_key = Some(member);
+                    continue;
+                }
+                if field == Some(value_field)
+                    && let Some(key) = pending_key.take()
+                {
+                    start_byte = key.node.span.range.start_byte;
+                    pair_keys.insert(member.node.id.as_str(), key.text());
+                }
+            }
+            // Space a parser leaves at the end of a span is not the node's:
+            // some end a block where the next token begins.
+            let end_byte = start_byte
+                + self.source[start_byte..member.node.span.range.end_byte.max(start_byte)]
+                    .trim_end()
+                    .len();
+            let span = &tree_haver::ByteRange { start_byte, end_byte };
             let line_start = bytes[..span.start_byte]
                 .iter()
                 .rposition(|byte| *byte == b'\n')
@@ -393,7 +435,7 @@ impl<'a> Builder<'a> {
                 let mut child = MergeNode::text(owned.clone());
                 child.names = nodes
                     .iter()
-                    .filter_map(|node| self.node(node, owned.clone()).key)
+                    .filter_map(|node| self.member(node, owned.clone(), &pair_keys).key)
                     .map(|key| format!("{HELD_KEY}{key}"))
                     .collect();
                 after = owned.end;
@@ -413,7 +455,7 @@ impl<'a> Builder<'a> {
                 }
                 gap_end = next;
             }
-            let mut child = self.node(node, gap_end..owned.end);
+            let mut child = self.member(node, gap_end..owned.end, &pair_keys);
             if gap_end > owned.start {
                 if child.key.is_some() {
                     child.lead = Some(LeadGap {
@@ -423,7 +465,7 @@ impl<'a> Builder<'a> {
                             && children.last().is_some_and(|above| above.key.is_some()),
                     });
                 } else {
-                    child = self.node(node, owned.clone());
+                    child = self.member(node, owned.clone(), &pair_keys);
                 }
             }
             after = owned.end;

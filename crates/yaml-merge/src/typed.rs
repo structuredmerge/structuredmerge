@@ -3,7 +3,7 @@
 use ast_merge::native_analysis::NativeOwnerAnalysis;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ast_merge::{SourcePreservingOwner, SourcePreservingOwnerDocument, ThreeWayMergeResult};
+use ast_merge::{SourcePreservingOwner, SourcePreservingOwnerDocument};
 use tree_haver::{
     ByteRange,
     parsed::ParseNode,
@@ -159,22 +159,4 @@ fn plain_string_key(name: &str) -> bool {
             .all(|character| character.is_alphanumeric() || character == '_' || character == '-')
         && !["null", "true", "false", "yes", "no", "on", "off", "y", "n"]
             .contains(&name.to_ascii_lowercase().as_str())
-}
-
-/// All input and verification parsing goes through the same TreeHaver snapshot.
-/// This is the internal family operation, not yet the generated facade envelope.
-pub fn merge_mapping_sources(
-    requests: Vec<ParseRequest>,
-    service: &dyn ParseService,
-    snapshot: &ParserRegistrySnapshot,
-    context: &ExecutionContext,
-) -> Result<ThreeWayMergeResult<String>, MappingMergeError> {
-    ast_merge::typed_merge::merge_native_sources(
-        "yaml",
-        requests,
-        service,
-        snapshot,
-        context,
-        mapping_owners,
-    )
 }

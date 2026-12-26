@@ -1,22 +1,17 @@
 # Typed native-parser integration
 
-`typed::merge_mapping_sources` is an internal Rust family operation over the
-TreeHaver `ParseService`, not the completed public operation envelope.
-It assigns roles explicitly, requires one selected backend across revisions,
-derives top-level YAML entry ownership in Rust, and delegates matching,
-conflict classification, and exact-source rendering to the shared
-`ast_merge::merge_source_preserving_owners` implementation. Render verification
-uses the same TreeHaver registry snapshot and explicit selected backend.
+Three-way merge of YAML is the shared recursive walk read through
+`profile::YAML_PROFILE` (`recursive::merge`). A block mapping is a group of
+entries keyed by the text of their keys, at every depth; Psych lists keys and
+values as alternating children, which the profile's `pair_fields` joins into
+one entry. Sequences, scalars and flow collections are text. What the profile
+does not describe (a complex key, for one) is merged as text, never refused.
 
-The initial profile consumes `structuredmerge.extension/ruby-psych/v1` syntax
-facts: native node kinds, scalar `value`/`plain`, mapping `style`, and native
-`anchor`/`tag` fields. Mapping child edges identify alternating `key` and `value`
-relationships. These are syntax facts, not parser-supplied merge owners or
-decisions. Only a single block mapping with unique, unambiguous string keys is
-currently accepted. Complex keys, explicit tags, anchors/aliases, merge keys,
-and ambiguous plain scalar keys fail closed. Nested values are whole owners;
-recursive YAML merge parity is unfinished. Changed unowned layout also fails
-closed instead of guessing comment attachment.
+`typed::mapping_owners` and `typed::mapping_analysis` remain for `analyze`,
+`diff2` and the older `merge_yaml_mapping` entry point. They consume
+`structuredmerge.extension/ruby-psych/v1` syntax facts and accept only a
+single block mapping with unique, unambiguous string keys; nested values are
+whole owners there.
 
 Run the real native-parser gate with Ruby/Psych installed:
 

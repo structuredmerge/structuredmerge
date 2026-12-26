@@ -11,6 +11,7 @@ use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 pub const GO_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
+    pair_fields: None,
     rules: &[
         KindRule {
             kind: "source_file",

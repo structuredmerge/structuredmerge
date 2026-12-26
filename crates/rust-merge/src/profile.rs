@@ -29,6 +29,7 @@ const fn holding(kind: &'static str, label: &'static str, children: ChildGroupRu
 pub const RUST_PROFILE: MergeProfile = MergeProfile {
     inner_comment: Some(|line| line.starts_with("//!") || line.starts_with("/*!")),
     names: None,
+    pair_fields: None,
     rules: &[
         KindRule { kind: "source_file", key: KeyRule::Content, children: Some(ITEMS), rank: None },
         KindRule { kind: "syn::File", key: KeyRule::Content, children: Some(ITEMS), rank: None },
