@@ -88,7 +88,7 @@ fn manifest_separates_declarations_probes_authority_and_snapshot_lifetime() {
     });
     register_parser_host(host.clone()).unwrap();
     let inventory = capability_manifest(vec![], limits()).unwrap();
-    assert_eq!(inventory.profiles.profiles.len(), 9);
+    assert_eq!(inventory.profiles.profiles.len(), 10);
     assert_eq!(inventory.parsers.providers[0].id, "manifest-test");
     assert_eq!(host.probes.load(Ordering::SeqCst), 0);
 
