@@ -29,7 +29,7 @@ const fn entries(separator: Option<&'static str>, via: &'static [&'static str]) 
 
 pub const TOML_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
-    names: None,
+    names: Some(declaration_names),
     member_layout: None,
     group_filter: None,
     trailing_member: None,
@@ -113,6 +113,18 @@ fn validate_definitions(node: &MergeNode) -> Result<(), String> {
 
 fn is_descendant(path: &str, ancestor: &str) -> bool {
     path.strip_prefix(ancestor).is_some_and(|suffix| suffix.starts_with('.'))
+}
+
+/// A scalar key, table, and array of tables can declare the same name.
+/// A dotted table's scope also depends on its enclosing array instance.
+fn declaration_names(node: &ProfileNode<'_>) -> Vec<String> {
+    let mut name = String::new();
+    node.children()
+        .find(|child| matches!(child.node.kind.as_str(), "bare_key" | "quoted_key"))
+        .and_then(|key| append_key(&key, &mut name))
+        .map(|()| name)
+        .into_iter()
+        .collect()
 }
 
 /// Encode a key by its components so a quoted dot never becomes a path separator.

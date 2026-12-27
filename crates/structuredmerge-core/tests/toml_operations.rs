@@ -211,3 +211,24 @@ fn toml_allows_one_nested_table_per_array_instance() {
     assert!(result.ok, "{:?}", result.diagnostics);
     assert_eq!(result.output.as_deref(), Some(text));
 }
+
+#[test]
+fn toml_merge2_keeps_the_destination_when_definition_kinds_clash() {
+    let value = "name = 'value'\n";
+    let table = "[name]\nvalue = 'table'\n";
+    let tables = "[[\"name\"]]\nvalue = 'table array'\n";
+    for (incoming, current) in [
+        (value, table),
+        (table, value),
+        (value, tables),
+        (tables, value),
+        (table, tables),
+        (tables, table),
+    ] {
+        let incoming = format!("added = true\n{incoming}");
+        let (result, _) = run(request("merge2", &[&incoming, current]));
+        assert!(result.ok, "{incoming:?} into {current:?}: {:?}", result.diagnostics);
+        let expected = format!("added = true\n{current}");
+        assert_eq!(result.output.as_deref(), Some(expected.as_str()));
+    }
+}
