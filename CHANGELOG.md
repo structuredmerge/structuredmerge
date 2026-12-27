@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Go typed analysis recognizes multiline import blocks and attributes the opening keyword, individual import specs, closing parenthesis, and their comments to the correct source ranges.
+
 - The Ruby walk recognizes inline method visibility declarations such as `private def foo`. A template no longer adds a second method of the same name beside one declared inline.
 
 - In the Gemfile dialect, a gem declaration with a postfix `if` or `unless` is matched with the unguarded declaration of the same gem. The preferred side supplies the full statement.
