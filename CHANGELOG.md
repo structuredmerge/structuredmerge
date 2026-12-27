@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Tree-sitter Ruby heredoc bodies keep their opening statement’s identity in the walk, matching Prism when nearby statements are added or paired.
+
 - The Ruby walk keeps additions above the `__END__` marker. The data section is merged as one final member and stays outside the statement walk.
 
 - The Ruby walk descends into bracketed arrays in assignments, preserving member order and supplying a comma when combined additions need one. This works with Prism and tree-sitter.

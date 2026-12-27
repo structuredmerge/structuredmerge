@@ -14,6 +14,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
     member_layout: None,
     group_filter: None,
     trailing_member: None,
+    continuations: &[],
     pair_fields: None,
     rules: &[
         KindRule {

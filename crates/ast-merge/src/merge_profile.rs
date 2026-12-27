@@ -125,6 +125,8 @@ pub struct MergeProfile {
     pub group_filter: Option<GroupFilter>,
     /// A final, opaque member that starts at the reported byte offset.
     pub trailing_member: Option<TrailingMember>,
+    /// Kinds emitted as siblings by a parser that continue the preceding member.
+    pub continuations: &'static [&'static str],
     /// The field names of a key and its value, for a parser that lists a
     /// mapping's keys and values as alternating children (Psych). The two
     /// are one member: keyed by the key's text, shaped by the value.
@@ -542,7 +544,11 @@ impl<'a> Builder<'a> {
                 && above.2 <= line_start
             {
                 above.1.end = above.1.end.max(line_end);
-                above.0.push(member.node);
+                if self.profile.continuations.contains(&member.node.kind.as_str()) {
+                    above.3 = span.end_byte;
+                } else {
+                    above.0.push(member.node);
+                }
                 cursor = above.1.end;
                 continue;
             }
