@@ -274,9 +274,8 @@ pub fn merge_go_three_way(
     recursive::merge_text(base_source, ours_source, theirs_source)
 }
 
-/// Project supported Go declarations and imports as whole source owners.
-/// Grouped type, const, variable, and import declarations use stable member
-/// identities, matching the Ruby provider's whole-declaration ownership boundary.
+/// Project Go declarations and imports as source owners. An import block
+/// with separate lines has owners for its header, each spec, and its closer.
 pub(crate) fn project_go_owners(
     source: &str,
     root_id: &str,
@@ -326,7 +325,9 @@ pub(crate) fn project_go_owners(
             // added spec is placed between the owners around it like any other addition.
             let ordinal = grouped_imports;
             grouped_imports += 1;
-            let mut members = vec![(format!("/import_block:{ordinal}:open"), vec![group.open])];
+            let mut opening = go_leading_comments(source, group.open[0], &pending_comments);
+            opening.extend(group.open);
+            let mut members = vec![(format!("/import_block:{ordinal}:open"), opening)];
             for (spec, nodes) in group.specs {
                 members.push((go_import_spec_owner_id(spec, &index)?, nodes));
             }
@@ -337,25 +338,12 @@ pub(crate) fn project_go_owners(
                         "Go document has duplicate top-level owner identity {id:?}"
                     ));
                 }
-                let (first, last) = (nodes[0], nodes[nodes.len() - 1]);
-                let start_byte = first.span.range.start_byte;
-                let end_byte = last.span.range.end_byte;
+                let owner = go_source_owner(source, id, &nodes)?;
                 owner_node_ids
-                    .insert(id.clone(), nodes.iter().map(|part| part.id.clone()).collect());
-                owners.push(ast_merge::SourcePreservingOwner {
-                    id: id.clone(),
-                    path: id,
-                    fingerprint: source
-                        .get(start_byte..end_byte)
-                        .ok_or("Go owner source range is invalid")?
-                        .to_string(),
-                    start_byte,
-                    end_byte,
-                    start_line: first.span.start_point.row + 1,
-                    end_line: last.span.end_point.row + 1,
-                });
+                    .insert(owner.id.clone(), nodes.iter().map(|part| part.id.clone()).collect());
+                owners.push(owner);
             }
-            last_owner = None;
+            last_owner = owners.last().map(|owner| owner.id.clone());
             pending_comments.clear();
             continue;
         }
@@ -490,35 +478,12 @@ pub(crate) fn project_go_owners(
         if node.source_fragment.is_empty() {
             return Err(format!("Go owner {id:?} has no source fragment"));
         }
-        let mut start_byte = node.span.range.start_byte;
-        let mut start_line = node.span.start_point.row + 1;
-        let mut attached_ids = vec![node.id.clone()];
-        for comment in pending_comments.iter().rev() {
-            let gap = source.get(comment.span.range.end_byte..start_byte).unwrap_or("");
-            if !gap.bytes().all(|byte| matches!(byte, b'\t' | b'\r' | b'\n' | b' '))
-                || gap.bytes().filter(|byte| *byte == b'\n').count() > 1
-            {
-                break;
-            }
-            start_byte = comment.span.range.start_byte;
-            start_line = comment.span.start_point.row + 1;
-            attached_ids.push(comment.id.clone());
-        }
-        attached_ids.reverse();
-        let fingerprint = source
-            .get(start_byte..node.span.range.end_byte)
-            .ok_or("Go owner source range is invalid")?
-            .to_string();
-        owner_node_ids.insert(id.clone(), attached_ids);
-        owners.push(ast_merge::SourcePreservingOwner {
-            id: id.clone(),
-            path: id,
-            fingerprint,
-            start_byte,
-            end_byte: node.span.range.end_byte,
-            start_line,
-            end_line: node.span.end_point.row + 1,
-        });
+        let mut attached = go_leading_comments(source, node, &pending_comments);
+        attached.push(node);
+        let owner = go_source_owner(source, id, &attached)?;
+        owner_node_ids
+            .insert(owner.id.clone(), attached.iter().map(|part| part.id.clone()).collect());
+        owners.push(owner);
         last_owner = owners.last().map(|owner| owner.id.clone());
         pending_comments.clear();
     }
@@ -532,8 +497,51 @@ pub(crate) fn project_go_owners(
     })
 }
 
+fn go_leading_comments<'a>(
+    source: &str,
+    first: &NormalizedTreeNode,
+    pending: &[&'a NormalizedTreeNode],
+) -> Vec<&'a NormalizedTreeNode> {
+    let mut cursor = first.span.range.start_byte;
+    let mut leading = Vec::new();
+    for comment in pending.iter().rev().copied() {
+        let Some(gap) = source.get(comment.span.range.end_byte..cursor) else { break };
+        if !gap.bytes().all(|byte| matches!(byte, b'\t' | b'\r' | b'\n' | b' '))
+            || gap.bytes().filter(|byte| *byte == b'\n').count() > 1
+        {
+            break;
+        }
+        cursor = comment.span.range.start_byte;
+        leading.push(comment);
+    }
+    leading.reverse();
+    leading
+}
+
+fn go_source_owner(
+    source: &str,
+    id: String,
+    nodes: &[&NormalizedTreeNode],
+) -> Result<ast_merge::SourcePreservingOwner, String> {
+    let (first, last) = (nodes[0], nodes[nodes.len() - 1]);
+    let start_byte = first.span.range.start_byte;
+    let end_byte = last.span.range.end_byte;
+    Ok(ast_merge::SourcePreservingOwner {
+        path: id.clone(),
+        id,
+        fingerprint: source
+            .get(start_byte..end_byte)
+            .ok_or("Go owner source range is invalid")?
+            .to_owned(),
+        start_byte,
+        end_byte,
+        start_line: first.span.start_point.row + 1,
+        end_line: last.span.end_point.row + 1,
+    })
+}
+
 struct GoGroupedImport<'a> {
-    open: &'a NormalizedTreeNode,
+    open: Vec<&'a NormalizedTreeNode>,
     /// Each spec with the nodes its owner spans in source order: the comments on the lines
     /// directly above it, the spec, and a comment after it on its last line.
     specs: Vec<(&'a NormalizedTreeNode, Vec<&'a NormalizedTreeNode>)>,
@@ -548,7 +556,9 @@ fn go_grouped_import<'a>(
     node: &'a NormalizedTreeNode,
     index: &NormalizedTreeIndex<'a>,
 ) -> Option<GoGroupedImport<'a>> {
-    let list = index.children(node).into_iter().find(|child| child.kind == "import_spec_list")?;
+    let declaration = index.children(node);
+    let keyword = declaration.iter().copied().find(|child| child.kind == "import")?;
+    let list = declaration.into_iter().find(|child| child.kind == "import_spec_list")?;
     let children = index.children(list);
     let open = children.iter().copied().find(|child| child.kind == "(")?;
     let close = children.iter().copied().rfind(|child| child.kind == ")")?;
@@ -557,12 +567,16 @@ fn go_grouped_import<'a>(
     }
     let mut specs = Vec::<(&NormalizedTreeNode, Vec<&NormalizedTreeNode>)>::new();
     let mut pending = Vec::<&NormalizedTreeNode>::new();
+    let mut opening = vec![keyword, open];
     let mut previous_end = open.span.end_point.row;
     for child in children {
         if child.role == tree_haver::NodeRole::Comment || child.kind == "comment" {
-            match specs.last_mut() {
-                Some((_, nodes)) if child.span.start_point.row == previous_end => nodes.push(child),
-                _ => pending.push(child),
+            if child.span.start_point.row == previous_end {
+                let parts = specs.last_mut().map_or(&mut opening, |(_, parts)| parts);
+                parts.push(child);
+                previous_end = child.span.end_point.row;
+            } else {
+                pending.push(child);
             }
         } else if child.kind == "import_spec" {
             // Keep the comments that end on the line above the spec, or above one that does.
@@ -585,7 +599,7 @@ fn go_grouped_import<'a>(
         }
     }
     (!specs.is_empty() && previous_end < close.span.start_point.row).then_some(GoGroupedImport {
-        open,
+        open: opening,
         specs,
         close,
     })

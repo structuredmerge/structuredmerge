@@ -550,3 +550,32 @@ fn directional_go_reports_every_decision_and_refuses_a_file_that_is_not_go() {
     assert!(result.output.is_none());
     assert!(result.verification.retained_source_regions.is_none());
 }
+
+#[test]
+fn go_analysis_attributes_grouped_import_syntax_and_comments() {
+    for (open, close) in [("import (", ")"), ("import ( // opening", ") // closing")] {
+        let header = format!("// Standard imports.\n{open}");
+        let source = format!(
+            "package main\n\n{header}\n\t\"fmt\" // formatting\n\tstrings \"strings\"\n{close}\n"
+        );
+        let (result, _) = run(request("analyze", &[&source]));
+        assert!(result.ok, "{:?}", result.diagnostics);
+        let analysis = result.analysis.unwrap();
+        let owners = analysis.extra["owners"].as_array().unwrap();
+        let expected = [
+            ("/package:main", "package main"),
+            ("/import_block:0:open", header.as_str()),
+            ("/import:None:\"fmt\"", "\"fmt\" // formatting"),
+            ("/import:Some(\"strings\"):\"strings\"", "strings \"strings\""),
+            ("/import_block:0:close", close),
+        ];
+        assert_eq!(owners.len(), expected.len());
+        for (owner, (id, fragment)) in owners.iter().zip(expected) {
+            assert_eq!(owner["id"], id);
+            let range = &owner["span"]["range"];
+            let start = range["start_byte"].as_u64().unwrap() as usize;
+            let end = range["end_byte"].as_u64().unwrap() as usize;
+            assert_eq!(&source[start..end], fragment, "{id}");
+        }
+    }
+}
