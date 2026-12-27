@@ -82,9 +82,9 @@ pub struct ChildGroupRule {
     /// a member is the same member with or without one after it, and the
     /// merged group has one between every two members.
     pub separator: Option<&'static str>,
-    /// Kinds of children that are part of the line the node opens with, not
-    /// members: the key in a TOML table header, which has no body node to
-    /// step to.
+    /// Kinds of children that belong to the opening syntax. Field names
+    /// also match when the container itself holds the children, such as a
+    /// Ruby superclass when the parser omitted an empty class body.
     pub opening: &'static [&'static str],
 }
 
@@ -382,13 +382,15 @@ impl<'a> Builder<'a> {
         let mut pending_key: Option<ProfileNode<'a>> = None;
         let mut pair_keys: HashMap<&'a str, &'a str> = HashMap::new();
         for member in holder.children() {
+            let field = member.node.field_name.as_deref();
             if !member.node.named
                 || member.node.role == NodeRole::Comment
                 || group.opening.contains(&member.node.kind.as_str())
+                || (holder.node.id == view.node.id
+                    && field.is_some_and(|field| group.opening.contains(&field)))
             {
                 continue;
             }
-            let field = member.node.field_name.as_deref();
             let mut start_byte = member.node.span.range.start_byte;
             if let Some((key_field, value_field)) = self.profile.pair_fields {
                 if field == Some(key_field) {
@@ -501,19 +503,24 @@ impl<'a> Builder<'a> {
         let mut after = range.start;
         // A group with no member is still one: the line that closes it is
         // apart from what opens it, so a member can be added between them.
-        let closing = holder
-            .children()
-            .last()
-            .filter(|last| {
-                members.is_empty()
-                    && (last.node.role == NodeRole::Delimiter
-                        || (last.node.anonymous && last.node.kind == "end"))
-            })
-            .map(|last| {
-                let start = last.node.span.range.start_byte;
-                bytes[..start].iter().rposition(|byte| *byte == b'\n').map_or(0, |at| at + 1)
-            })
-            .filter(|line| *line > range.start && *line < range.end);
+        let closing = if members.is_empty() {
+            holder
+                .children()
+                .last()
+                .filter(|last| {
+                    last.node.role == NodeRole::Delimiter
+                        || (last.node.anonymous && last.node.kind == "end")
+                })
+                .map(|last| last.node.span.range.start_byte)
+                .or_else(|| holder.fact("closing_delimiter_start")?.parse().ok())
+                .filter(|start| range.contains(start))
+                .map(|start| {
+                    bytes[..start].iter().rposition(|byte| *byte == b'\n').map_or(0, |at| at + 1)
+                })
+                .filter(|line| *line > range.start)
+        } else {
+            None
+        };
         if let Some(line) = closing {
             children.extend(self.between(range.start..line));
             cursor = line;

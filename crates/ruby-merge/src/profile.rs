@@ -19,9 +19,21 @@ const fn statements(via: &'static [&'static str]) -> Option<ChildGroupRule> {
     Some(ChildGroupRule { level: "statements", order: Ordered, separator: None, opening: &[], via })
 }
 
-const fn members(via: &'static [&'static str]) -> Option<ChildGroupRule> {
-    Some(ChildGroupRule { level: "members", order: Unordered, separator: None, opening: &[], via })
-}
+const BLOCK: Option<ChildGroupRule> = Some(ChildGroupRule {
+    level: "statements",
+    order: Ordered,
+    separator: None,
+    opening: &["BlockParametersNode", "block_parameters"],
+    via: &["block", "?body"],
+});
+
+const MEMBERS: Option<ChildGroupRule> = Some(ChildGroupRule {
+    level: "members",
+    order: Unordered,
+    separator: None,
+    opening: &["constant_path", "expression", "name", "superclass", "value"],
+    via: &["?body"],
+});
 
 const fn keyed(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
     KindRule { kind, key: KeyRule::With(key), children, rank: None }
@@ -47,11 +59,11 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
             children: statements(&["statements"]),
             rank: None,
         },
-        keyed("ClassNode", members(&["body"])),
-        keyed("ModuleNode", members(&["body"])),
-        keyed("SingletonClassNode", members(&["body"])),
+        keyed("ClassNode", MEMBERS),
+        keyed("ModuleNode", MEMBERS),
+        keyed("SingletonClassNode", MEMBERS),
         keyed("DefNode", None),
-        keyed("CallNode", statements(&["block", "body"])),
+        keyed("CallNode", BLOCK),
         keyed("ConstantWriteNode", None),
         keyed("ConstantOrWriteNode", None),
         keyed("ConstantPathWriteNode", None),
@@ -62,12 +74,12 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
         keyed("GlobalVariableWriteNode", None),
         // tree-sitter.
         KindRule { kind: "program", key: KeyRule::Content, children: statements(&[]), rank: None },
-        keyed("class", members(&["body"])),
-        keyed("module", members(&["body"])),
-        keyed("singleton_class", members(&["body"])),
+        keyed("class", MEMBERS),
+        keyed("module", MEMBERS),
+        keyed("singleton_class", MEMBERS),
         keyed("method", None),
         keyed("singleton_method", None),
-        keyed("call", statements(&["block", "body"])),
+        keyed("call", BLOCK),
         keyed("assignment", None),
         keyed("operator_assignment", None),
     ],
