@@ -10,6 +10,8 @@
 
 ### Added
 
+- Expose `register_prism_parser` so bindings can explicitly select the bundled Prism parser for Ruby operations. Registration is idempotent and rejects an occupied `prism` ID when it belongs to another provider.
+
 - **A merge writes a separator where it has none to copy.** A member that gains a sibling gains the separator its group's profile declares (`,` in JSON objects and arrays, TOML arrays and inline tables), as a node added to a tree would. `{"x":{"add":2}}` merged into `{"x":{"keep":1}}` is now `{"x":{"add":2,"keep":1}}`, and both sides adding the first member of `{}` merge. A separator is still copied when the group, or the file, has one, so its spacing is the file's.
   - The evidence says so: such a piece is a `MergePiece` with `written`, and a source segment (`SourceByteSegment`, `DirectionalByteSegment`) with `written` holding the text, an empty `source_range` at the place it goes, and the text's digest. It has no entry in `retained_source_regions`. Everything else is still a copy of input bytes.
   - Validation accepts a written segment only when its text is a separator the result's profile declares (`MergeProfile::separators`), and never in a text merge.

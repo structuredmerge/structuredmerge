@@ -86,3 +86,19 @@ fn rust_syn_registration_is_explicit_idempotent_and_uses_shared_registry() {
     assert!(register_rust_syn_parser(collision_id.clone()).is_err());
     unregister_parser_provider(collision_id).unwrap();
 }
+
+#[test]
+fn prism_registration_is_idempotent_and_refuses_to_replace_other_parsers() {
+    let _guard = REGISTRATION_LOCK.lock().unwrap();
+    let id = "prism".to_string();
+    register_language_pack_parser(id.clone(), "ruby".into()).unwrap();
+    assert_eq!(register_prism_parser().unwrap_err().code, "registration");
+    unregister_parser_provider(id.clone()).unwrap();
+
+    let descriptor = register_prism_parser().unwrap();
+    assert_eq!(descriptor.id, id);
+    assert_eq!(descriptor.parser, "ruby-prism");
+    assert_eq!(descriptor, register_prism_parser().unwrap());
+    assert!(parser_registry_inventory().unwrap().providers.contains(&descriptor));
+    unregister_parser_provider(id).unwrap();
+}

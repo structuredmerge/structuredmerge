@@ -13442,6 +13442,14 @@ SmcHandle smc_register_cached_language_pack_parser(const char *id, const char *l
 SmcHandle smc_register_language_pack_parser(const char *id, const char *language);
 
 /**
+ * Register the bundled Ruby Prism parser as `prism` in the shared registry.
+ * Repeated registration returns the same descriptor and never replaces another provider.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
+ */
+SmcHandle smc_register_prism_parser(void);
+
+/**
  * Register the native Rust `syn` parser in the shared parser registry.
  * Registration is explicit and idempotent for this provider ID.
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
