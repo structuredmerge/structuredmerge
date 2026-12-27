@@ -67,6 +67,7 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
     // Prism calls percent literals and implicit RHS lists ArrayNode too.
     group_filter: Some(|level, node| level != "elements" || node.text().starts_with('[')),
     trailing_member: Some(data_section),
+    continuations: &["heredoc_body"],
     pair_fields: None,
     rules: &rules(KeyRule::With(key), KeyRule::With(key)),
 };

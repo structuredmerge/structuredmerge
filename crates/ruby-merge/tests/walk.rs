@@ -356,3 +356,26 @@ fn keeps_ruby_data_outside_the_statement_walk() {
         }
     }
 }
+
+#[test]
+fn keeps_heredoc_bodies_with_their_opening_statement() {
+    for (parser, tree) in PARSERS {
+        let result = merge_text_two_way(
+            &tree,
+            "data = <<~TEXT\n  template\nTEXT\ndef added = 1\n",
+            "data = <<~TEXT\n  current\nTEXT\n",
+        );
+        assert_eq!(
+            result.as_deref(),
+            Ok("data = <<~TEXT\n  current\nTEXT\ndef added = 1\n"),
+            "{parser}",
+        );
+        let result =
+            merge_text_two_way(&tree, "def added = 1\n", "data = <<~TEXT\n  current\nTEXT\n");
+        assert_eq!(
+            result.as_deref(),
+            Ok("def added = 1\ndata = <<~TEXT\n  current\nTEXT\n"),
+            "{parser}",
+        );
+    }
+}
