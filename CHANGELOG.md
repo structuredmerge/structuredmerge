@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The recursive walk keeps a trailing comment with the final member of an inline collection when that member gains a sibling.
+
 - The TOML walk rejects a subtable declared before its parent array element. Later array elements can still define their own subtables.
 
 - The TOML walk rejects an explicit top-level header that redefines a table created by a dotted key. A header can still add a separate subtable below that table.

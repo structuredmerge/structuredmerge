@@ -1049,3 +1049,19 @@ fn common_directional_json_copies_what_the_template_adds() {
     let diagnostic = diagnostic.get("canonical").unwrap_or(&diagnostic);
     assert_eq!(diagnostic["category"], "parse_error");
 }
+
+#[test]
+fn compact_jsonc_keeps_the_last_members_comment_when_it_gains_a_sibling() {
+    let (result, _) = run(request(
+        "merge2",
+        "jsonc",
+        &[r#"{"config":{"keep":9,"add":2}}"#, r#"{"config":{"keep":9 /* keep inline */}}"#],
+    ));
+
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(
+        result.output.as_deref(),
+        Some(r#"{"config":{"keep":9, /* keep inline */"add":2}}"#),
+    );
+    assert_eq!(result.verification.output_reparsed, Some(true));
+}
