@@ -196,6 +196,8 @@ fn toml_merge2_rejects_duplicate_definitions_even_when_the_grammar_parses_them()
         "name.value = 'first'\nname = 'second'\n",
         "name.value = 1\n[name]\nother = 2\n",
         "name.value = 1\n[[name]]\nother = 2\n",
+        "[name.detail]\nother = 2\n[[name]]\nvalue = 1\n",
+        "[[outer]]\n[outer.inner.detail]\nother = 2\n[[outer.inner]]\nvalue = 1\n",
         "name = { value = 'first' }\n\n[name.detail]\nfoo = 'second'\n",
     ] {
         let (result, _) = run(request("merge2", &[duplicate, "existing = true\n"]));
@@ -211,10 +213,14 @@ fn toml_merge2_rejects_duplicate_definitions_even_when_the_grammar_parses_them()
 
 #[test]
 fn toml_allows_one_nested_table_per_array_instance() {
-    let text = "[[bin]]\nname = 'a'\n[bin.meta]\nrelease = false\n\n[[bin]]\nname = 'b'\n[bin.meta]\nrelease = true\n";
-    let (result, _) = run(request("merge2", &[text, text]));
-    assert!(result.ok, "{:?}", result.diagnostics);
-    assert_eq!(result.output.as_deref(), Some(text));
+    for text in [
+        "[[bin]]\nname = 'a'\n[bin.meta]\nrelease = false\n\n[[bin]]\nname = 'b'\n[bin.meta]\nrelease = true\n",
+        "[[outer]]\n[outer.inner.detail]\nother = 2\n[[outer]]\n[[outer.inner]]\nvalue = 1\n",
+    ] {
+        let (result, _) = run(request("merge2", &[text, text]));
+        assert!(result.ok, "{:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some(text));
+    }
 }
 
 #[test]
