@@ -192,6 +192,9 @@ fn toml_merge2_rejects_duplicate_definitions_even_when_the_grammar_parses_them()
         "name = 'first'\n\"name\" = 'second'\n",
         "[package]\nname = 'first'\n\n[package]\nversion = '1'\n",
         "name = 'first'\n\n[name]\nvalue = 'second'\n",
+        "name = 'first'\nname.value = 'second'\n",
+        "name.value = 'first'\nname = 'second'\n",
+        "name = { value = 'first' }\n\n[name.detail]\nfoo = 'second'\n",
     ] {
         let (result, _) = run(request("merge2", &[duplicate, "existing = true\n"]));
         assert!(!result.ok, "{duplicate:?}: {:?}", result.output);
@@ -231,4 +234,12 @@ fn toml_merge2_keeps_the_destination_when_definition_kinds_clash() {
         let expected = format!("added = true\n{current}");
         assert_eq!(result.output.as_deref(), Some(expected.as_str()));
     }
+}
+
+#[test]
+fn toml_does_not_treat_quoted_dots_as_scope_boundaries() {
+    let text = "name = 'first'\n\"name.value\" = 'second'\n";
+    let (result, _) = run(request("merge2", &[text, text]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some(text));
 }
