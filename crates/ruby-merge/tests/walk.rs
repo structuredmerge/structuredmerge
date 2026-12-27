@@ -321,3 +321,38 @@ fn the_walk_merges_ruby_array_elements() {
         }
     }
 }
+
+#[test]
+fn keeps_ruby_data_outside_the_statement_walk() {
+    for (parser, tree) in PARSERS {
+        for (template, current, expected) in [
+            (
+                "def added = 1\n",
+                "__END__\ncurrent data\n",
+                "def added = 1\n__END__\ncurrent data\n",
+            ),
+            ("def added = 1\n", "__END__", "def added = 1\n__END__"),
+            (
+                "def base = 1\ndef added = 2\n__END__\ntemplate data\n",
+                "def base = 3\n__END__\ncurrent data\n",
+                "def base = 3\ndef added = 2\n__END__\ncurrent data\n",
+            ),
+            (
+                "def base = 1\n__END__\ntemplate data\n",
+                "def base = 3\n",
+                "def base = 3\n__END__\ntemplate data\n",
+            ),
+            (
+                "def existing = 1\ndef added = 1\n",
+                "x = <<~TEXT\n__END__\nTEXT\ndef existing = 2\n",
+                "x = <<~TEXT\n__END__\nTEXT\ndef existing = 2\ndef added = 1\n",
+            ),
+        ] {
+            assert_eq!(
+                merge_text_two_way(&tree, template, current).as_deref(),
+                Ok(expected),
+                "{parser}, {template:?}",
+            );
+        }
+    }
+}

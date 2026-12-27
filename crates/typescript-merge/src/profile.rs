@@ -46,6 +46,7 @@ pub const TYPESCRIPT_PROFILE: MergeProfile = MergeProfile {
     names: Some(bound_names),
     member_layout: None,
     group_filter: None,
+    trailing_member: None,
     pair_fields: None,
     rules: &[
         KindRule { kind: "program", key: KeyRule::Content, children: Some(ITEMS), rank: None },

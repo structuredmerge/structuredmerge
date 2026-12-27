@@ -156,6 +156,10 @@ impl PrismProvider {
                     below.into_iter().rev().map(|(field, child)| (child, Some(index), Some(field))),
                 );
             }
+            if let Some(data) = parsed.data_loc() {
+                let start = span(&data, bytes).range.start_byte;
+                nodes[0].metadata.insert("data_start".into(), start.to_string().into());
+            }
             cover_children(&mut nodes);
         }
         Ok(ParseOutput {

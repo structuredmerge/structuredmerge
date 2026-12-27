@@ -66,6 +66,7 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
     member_layout: Some(visibility_layout),
     // Prism calls percent literals and implicit RHS lists ArrayNode too.
     group_filter: Some(|level, node| level != "elements" || node.text().starts_with('[')),
+    trailing_member: Some(data_section),
     pair_fields: None,
     rules: &rules(KeyRule::With(key), KeyRule::With(key)),
 };
@@ -207,9 +208,30 @@ fn key(node: &ProfileNode<'_>) -> Option<String> {
     }
 }
 
+/// Both parsers identify the marker independently of the data it introduces.
+fn data_section(node: &ProfileNode<'_>) -> Option<(&'static str, usize)> {
+    let marker = match node.node.kind.as_str() {
+        "ProgramNode" => node.fact("data_start")?.parse().ok()?,
+        "program" => {
+            let data = node.child_of_kind("uninterpreted")?;
+            let marker = data.node.span.range.start_byte.checked_sub("__END__".len())?;
+            let relative = marker.checked_sub(node.node.span.range.start_byte)?;
+            node.text().get(relative..)?.starts_with("__END__").then_some(marker)?
+        }
+        _ => return None,
+    };
+    Some(("data", marker))
+}
+
 /// A visibility switch controls the instance methods after it. Give the
 /// walk both the visibility of a method and the name it still declares.
-fn visibility_layout(level: &str, children: &mut [MergeNode]) {
+fn visibility_layout(container: &ProfileNode<'_>, level: &str, children: &mut [MergeNode]) {
+    if matches!(container.node.kind.as_str(), "program" | "ProgramNode") {
+        for child in children {
+            child.rank = Some(0);
+        }
+        return;
+    }
     if level != "members" {
         return;
     }

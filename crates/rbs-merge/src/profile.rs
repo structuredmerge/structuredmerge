@@ -43,6 +43,7 @@ pub const RBS_PROFILE: MergeProfile = MergeProfile {
     names: None,
     member_layout: Some(visibility_layout),
     group_filter: None,
+    trailing_member: None,
     pair_fields: None,
     rules: &[
         KindRule {
@@ -119,7 +120,7 @@ fn key(node: &ProfileNode<'_>) -> Option<String> {
 }
 
 /// An unqualified member uses the visibility of the section containing it.
-fn visibility_layout(level: &str, children: &mut [MergeNode]) {
+fn visibility_layout(_container: &ProfileNode<'_>, level: &str, children: &mut [MergeNode]) {
     if level != "members" {
         return;
     }

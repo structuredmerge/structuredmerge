@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The Ruby walk keeps additions above the `__END__` marker. The data section is merged as one final member and stays outside the statement walk.
+
 - The Ruby walk descends into bracketed arrays in assignments, preserving member order and supplying a comma when combined additions need one. This works with Prism and tree-sitter.
 
 - The RBS merge entry point descends into matching classes, modules, and interfaces. It adds missing members while keeping destination signatures and preserving public and private sections.
