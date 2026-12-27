@@ -24,6 +24,7 @@ pub const YAML_PROFILE: MergeProfile = MergeProfile {
     group_filter: None,
     trailing_member: None,
     continuations: &[],
+    validate: None,
     pair_fields: Some(("key", "value")),
     rules: &[
         // Psych: a node's kind is its class.

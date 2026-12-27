@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The TOML walk rejects duplicate keys and conflicting table definitions within a scope, even when the grammar accepts them. Independent instances of an array of tables still merge.
+
 - Go typed analysis recognizes multiline import blocks and attributes the opening keyword, individual import specs, closing parenthesis, and their comments to the correct source ranges.
 
 - The Ruby walk recognizes inline method visibility declarations such as `private def foo`. A template no longer adds a second method of the same name beside one declared inline.

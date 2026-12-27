@@ -6,6 +6,11 @@ use tree_haver::service::ParsedResult;
 
 use crate::profile::TOML_PROFILE;
 
+/// Validate that a parsed TOML document can participate in the walk.
+pub fn validate_input(parsed: &ParsedResult) -> Result<(), String> {
+    ast_merge::merge_profile::parsed_merge_tree(parsed, &TOML_PROFILE).map(|_| ())
+}
+
 /// Walk two or three parsed TOML sources. See
 /// [`ast_merge::merge_profile::merge_parsed`].
 pub fn merge(

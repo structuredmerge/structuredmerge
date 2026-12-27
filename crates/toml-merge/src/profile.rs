@@ -9,10 +9,13 @@
 //! A pair written below a table header belongs to that table, so the pairs
 //! of a document come before its tables, and a header before its pairs.
 
-use std::fmt::Write;
+use std::{collections::HashMap, fmt::Write};
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
-use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
+use ast_merge::recursive_merge::{
+    ChildOrder::{Ordered, Unordered},
+    MergeNode, MergeShape,
+};
 
 const SEPARATOR: Option<&str> = Some(",");
 const PAIR: Option<u8> = Some(0);
@@ -31,6 +34,7 @@ pub const TOML_PROFILE: MergeProfile = MergeProfile {
     group_filter: None,
     trailing_member: None,
     continuations: &[],
+    validate: Some(validate_definitions),
     pair_fields: None,
     rules: &[
         KindRule {
@@ -77,6 +81,39 @@ pub const TOML_PROFILE: MergeProfile = MergeProfile {
         },
     ],
 };
+
+/// A new array element starts a separate scope for its descendant tables.
+fn validate_definitions(node: &MergeNode) -> Result<(), String> {
+    let MergeShape::Group { children, .. } = &node.shape else { return Ok(()) };
+    let mut seen = HashMap::new();
+    let mut arrays = HashMap::<&str, usize>::new();
+    for (index, child) in children.iter().enumerate() {
+        if let Some((kind @ ("key" | "table" | "tables"), path)) =
+            child.key.as_deref().and_then(|key| key.split_once(':'))
+        {
+            let parent = arrays
+                .iter()
+                .filter(|(array, _)| is_descendant(path, array))
+                .max_by_key(|(array, _)| array.len())
+                .map(|(_, instance)| *instance);
+            if let Some(previous) = seen.insert((parent, path), kind)
+                && (previous != "tables" || kind != "tables")
+            {
+                return Err(format!("Duplicate or conflicting TOML definition {path}."));
+            }
+            if kind == "tables" {
+                arrays.retain(|array, _| !is_descendant(array, path));
+                arrays.insert(path, index);
+            }
+        }
+        validate_definitions(child)?;
+    }
+    Ok(())
+}
+
+fn is_descendant(path: &str, ancestor: &str) -> bool {
+    path.strip_prefix(ancestor).is_some_and(|suffix| suffix.starts_with('.'))
+}
 
 /// Encode a key by its components so a quoted dot never becomes a path separator.
 fn header_key(node: &ProfileNode<'_>, label: &str) -> Option<String> {

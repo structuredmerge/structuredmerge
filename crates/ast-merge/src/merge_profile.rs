@@ -103,6 +103,9 @@ pub struct KindRule {
 /// Decide whether the rule applies to this spelling of a container.
 pub type GroupFilter = fn(&str, &ProfileNode<'_>) -> bool;
 
+/// Check language-specific constraints the parser does not enforce.
+pub type TreeValidation = fn(&MergeNode) -> Result<(), String>;
+
 /// The stable key and starting byte of a container's final opaque member.
 pub type TrailingMember = fn(&ProfileNode<'_>) -> Option<(&'static str, usize)>;
 
@@ -127,6 +130,8 @@ pub struct MergeProfile {
     pub trailing_member: Option<TrailingMember>,
     /// Kinds emitted as siblings by a parser that continue the preceding member.
     pub continuations: &'static [&'static str],
+    /// Reject a tree that parses but breaks a condition of the profile.
+    pub validate: Option<TreeValidation>,
     /// The field names of a key and its value, for a parser that lists a
     /// mapping's keys and values as alternating children (Psych). The two
     /// are one member: keyed by the key's text, shaped by the value.
@@ -166,7 +171,11 @@ pub fn build_merge_tree(
     starts.sort_unstable();
     ends.sort_unstable();
     let builder = Builder { source, nodes: &by_id, comments, starts, ends, profile };
-    Ok(builder.node(root, 0..source.len()))
+    let tree = builder.node(root, 0..source.len());
+    if let Some(validate) = profile.validate {
+        validate(&tree)?;
+    }
+    Ok(tree)
 }
 
 /// The merge tree of one parsed source, read through `profile`.

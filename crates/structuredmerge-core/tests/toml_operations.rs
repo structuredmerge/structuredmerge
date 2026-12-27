@@ -185,3 +185,29 @@ fn toml_declares_merges_only() {
     let (result, _) = run(labelled);
     assert_eq!(code(&result), "operation.unsupported_requirements");
 }
+
+#[test]
+fn toml_merge2_rejects_duplicate_definitions_even_when_the_grammar_parses_them() {
+    for duplicate in [
+        "name = 'first'\n\"name\" = 'second'\n",
+        "[package]\nname = 'first'\n\n[package]\nversion = '1'\n",
+        "name = 'first'\n\n[name]\nvalue = 'second'\n",
+    ] {
+        let (result, _) = run(request("merge2", &[duplicate, "existing = true\n"]));
+        assert!(!result.ok, "{duplicate:?}: {:?}", result.output);
+        assert!(result.output.is_none());
+        let Some(DiagnosticRecord::Canonical(diagnostic)) = result.diagnostics.first() else {
+            panic!("expected a TOML diagnostic for {duplicate:?}");
+        };
+        assert_eq!(diagnostic.code, "toml.conflicting_definition");
+        assert_eq!(diagnostic.source_refs[0].role, SourceRole::Incoming);
+    }
+}
+
+#[test]
+fn toml_allows_one_nested_table_per_array_instance() {
+    let text = "[[bin]]\nname = 'a'\n[bin.meta]\nrelease = false\n\n[[bin]]\nname = 'b'\n[bin.meta]\nrelease = true\n";
+    let (result, _) = run(request("merge2", &[text, text]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some(text));
+}
