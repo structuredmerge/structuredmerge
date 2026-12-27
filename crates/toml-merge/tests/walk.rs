@@ -2,7 +2,7 @@
 
 use ast_merge::ThreeWayMergeOutcome;
 use ast_merge::merge_profile::{build_merge_tree, merge_text, merge_text_two_way};
-use ast_merge::recursive_merge::MergeNode;
+use ast_merge::recursive_merge::{MergeNode, MergeShape};
 use toml_merge::profile::TOML_PROFILE;
 use tree_haver::ParserRequest;
 
@@ -209,4 +209,20 @@ fn the_walk_pairs_equivalent_key_spellings_by_component() {
     ] {
         assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
     }
+}
+
+#[test]
+fn a_toml_array_can_add_members_around_leading_commas() {
+    let current = "values = [\n  10\n  , 2\n]\n";
+    let incoming = "values = [\n  1\n  , 2\n  , 3\n]\n";
+
+    let parsed = tree(current).unwrap();
+    let MergeShape::Group { children, .. } = parsed.shape else {
+        panic!("expected a document group");
+    };
+    assert!(matches!(&children[0].shape, MergeShape::Group { level, .. } if level == "elements"));
+    assert_eq!(
+        merge_text_two_way(&tree, incoming, current).as_deref(),
+        Ok("values = [\n  10\n  , 2\n  , 3\n]\n")
+    );
 }

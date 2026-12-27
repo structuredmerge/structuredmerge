@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The walk can merge multiline collections structurally when a separator begins the next member's line. Appending a member to an array that uses leading commas preserves that style.
+
 - The TOML walk matches bare, literal-quoted, and basic-quoted spellings of the same key. A dot inside a quoted key stays part of that key.
 
 - An empty RBS class, module, or interface can receive its first members from both sides of a three-way merge. The walk aligns the declaration header and closing keyword around the added members.
@@ -73,7 +75,7 @@
   - `ChildGroupRule` gains `separator`, `MergeNode` gains `tail` and `MergeShape::Group` gains `inline`; all are new public fields.
 
 - **A JSON merge profile for the recursive walk** (`json_merge::profile::JSON_PROFILE`, `json_merge::recursive::merge`). Objects are unordered groups of members keyed by name, arrays are ordered groups of elements identified by their text, at every depth, through the JSON and JSON5 grammars, whether written on one line or many.
-  - **Known gaps:** a comma that begins a member's line makes the group text. Several members on one line of a group written on several lines are one text child. In an array, an element one side removes next to an element the other side adds is a conflict, as in Git.
+  - **Known gaps:** separators on lines of their own can still make the group text. Several members on one line of a group written on several lines are one text child. In an array, an element one side removes next to an element the other side adds is a conflict, as in Git.
 
 - **YAML common `merge3` is the recursive walk** (`kernel.yaml.native_mapping.v1`). The top-level owner merge (`yaml_merge::typed::merge_mapping_sources`) is removed.
   - Nested block mappings are merged entry by entry at every depth, through Psych and through tree-sitter; before, a nested value was one owner. Sequences, scalars and flow collections are text, merged by line and then by word.
