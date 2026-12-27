@@ -103,8 +103,11 @@ pub struct KindRule {
 /// Decide whether the rule applies to this spelling of a container.
 pub type GroupFilter = fn(&str, &ProfileNode<'_>) -> bool;
 
+/// The stable key and starting byte of a container's final opaque member.
+pub type TrailingMember = fn(&ProfileNode<'_>) -> Option<(&'static str, usize)>;
+
 /// Apply contextual identities and placement rules to a container's members.
-pub type MemberLayout = fn(&str, &mut [MergeNode]);
+pub type MemberLayout = fn(&ProfileNode<'_>, &str, &mut [MergeNode]);
 
 #[derive(Clone, Copy)]
 pub struct MergeProfile {
@@ -117,9 +120,11 @@ pub struct MergeProfile {
     /// name: a merge never adds the second.
     pub names: Option<fn(&ProfileNode<'_>) -> Vec<String>>,
     /// Refine members after their source ranges have been established and
-    /// before the walk matches them. The callback receives the group level.
+    /// before the walk matches them. The callback receives the container and group level.
     pub member_layout: Option<MemberLayout>,
     pub group_filter: Option<GroupFilter>,
+    /// A final, opaque member that starts at the reported byte offset.
+    pub trailing_member: Option<TrailingMember>,
     /// The field names of a key and its value, for a parser that lists a
     /// mapping's keys and values as alternating children (Psych). The two
     /// are one member: keyed by the key's text, shaped by the value.
@@ -458,6 +463,12 @@ impl<'a> Builder<'a> {
         {
             return Some(shape);
         }
+        let trailing = self
+            .profile
+            .trailing_member
+            .and_then(|trailing| trailing(view))
+            .filter(|(_, start)| range.contains(start) && self.source.is_char_boundary(*start));
+        let body_end = trailing.map_or(range.end, |(_, start)| start);
         let bytes = self.source.as_bytes();
         // Each member with the lines it owns: its own, and the blank and
         // comment lines directly above it.
@@ -472,6 +483,7 @@ impl<'a> Builder<'a> {
         for member in holder.children() {
             let field = member.node.field_name.as_deref();
             if !member.node.named
+                || member.node.span.range.start_byte >= body_end
                 || member.node.role == NodeRole::Comment
                 || group.opening.contains(&member.node.kind.as_str())
                 || (holder.node.id == view.node.id
@@ -520,7 +532,7 @@ impl<'a> Builder<'a> {
                         .map_or(bytes.len(), |at| comment.end + at + 1);
                 }
             }
-            if line_end > range.end {
+            if line_end > body_end {
                 return None;
             }
             // The member begins on the line the member above ends on: the
@@ -602,7 +614,7 @@ impl<'a> Builder<'a> {
                 })
                 .map(|last| last.node.span.range.start_byte)
                 .or_else(|| holder.fact("closing_delimiter_start")?.parse().ok())
-                .filter(|start| range.contains(start))
+                .filter(|start| (range.start..body_end).contains(start))
                 .map(|start| {
                     bytes[..start].iter().rposition(|byte| *byte == b'\n').map_or(0, |at| at + 1)
                 })
@@ -679,10 +691,17 @@ impl<'a> Builder<'a> {
             children.push(child);
         }
         if let (Some(layout), Some(first)) = (self.profile.member_layout, first_member) {
-            layout(group.level, &mut children[first..]);
+            layout(view, group.level, &mut children[first..]);
         }
-        if cursor < range.end {
-            children.extend(self.between(cursor..range.end));
+        if cursor < body_end {
+            children.extend(self.between(cursor..body_end));
+        }
+        if let Some((key, start)) = trailing {
+            let mut member = MergeNode::text(start..range.end);
+            member.key = Some(key.to_owned());
+            member.rank = Some(u8::MAX);
+            member.shape = MergeShape::Atom;
+            children.push(member);
         }
         Some(MergeShape::Group {
             level: group.level.to_string(),
