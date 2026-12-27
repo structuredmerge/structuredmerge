@@ -69,16 +69,20 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
     trailing_member: Some(data_section),
     continuations: &["heredoc_body"],
     pair_fields: None,
-    rules: &rules(KeyRule::With(key), KeyRule::With(key)),
+    rules: &rules(KeyRule::With(key), KeyRule::With(key), KeyRule::Content),
 };
 
-/// Bundler's Gemfile DSL adds singleton declarations to the Ruby profile.
+/// Bundler's Gemfile DSL identifies singleton and guarded declarations.
 pub const GEMFILE_PROFILE: MergeProfile = MergeProfile {
-    rules: &rules(KeyRule::With(gemfile_key), KeyRule::With(gemfile_key)),
+    rules: &rules(
+        KeyRule::With(gemfile_key),
+        KeyRule::With(gemfile_key),
+        KeyRule::With(guarded_gem_key),
+    ),
     ..RUBY_PROFILE
 };
 
-const fn rules(call: KeyRule, identifier: KeyRule) -> [KindRule; 26] {
+const fn rules(call: KeyRule, identifier: KeyRule, guarded: KeyRule) -> [KindRule; 30] {
     [
         // Prism.
         KindRule {
@@ -91,6 +95,8 @@ const fn rules(call: KeyRule, identifier: KeyRule) -> [KindRule; 26] {
         keyed("ModuleNode", MEMBERS),
         keyed("SingletonClassNode", MEMBERS),
         keyed("DefNode", None),
+        KindRule { kind: "IfNode", key: guarded, children: None, rank: None },
+        KindRule { kind: "UnlessNode", key: guarded, children: None, rank: None },
         KindRule { kind: "ArrayNode", key: KeyRule::Content, children: elements(&[]), rank: None },
         KindRule { kind: "CallNode", key: call, children: BLOCK, rank: None },
         keyed("ConstantWriteNode", elements(&[">ArrayNode"])),
@@ -107,6 +113,8 @@ const fn rules(call: KeyRule, identifier: KeyRule) -> [KindRule; 26] {
         keyed("module", MEMBERS),
         keyed("singleton_class", MEMBERS),
         keyed("method", None),
+        KindRule { kind: "if_modifier", key: guarded, children: None, rank: None },
+        KindRule { kind: "unless_modifier", key: guarded, children: None, rank: None },
         KindRule { kind: "array", key: KeyRule::Content, children: elements(&[]), rank: None },
         keyed("singleton_method", None),
         KindRule { kind: "call", key: call, children: BLOCK, rank: None },
@@ -130,6 +138,36 @@ fn gemfile_key(node: &ProfileNode<'_>) -> Option<String> {
         return Some(format!("gemfile:{name}"));
     }
     key(node)
+}
+
+/// A postfix guard changes when Bundler evaluates a gem declaration, but
+/// the statement still declares that gem. Multi-statement conditionals keep
+/// their own identity.
+fn guarded_gem_key(node: &ProfileNode<'_>) -> Option<String> {
+    let call = match node.node.kind.as_str() {
+        "IfNode" | "UnlessNode" => {
+            let body = node.field("statements")?;
+            let mut statements = body.children();
+            let statement = statements.next()?;
+            if statements.next().is_some()
+                || statement.node.span.range.start_byte != node.node.span.range.start_byte
+            {
+                return None;
+            }
+            statement
+        }
+        "if_modifier" | "unless_modifier" => node.field("body")?,
+        _ => return None,
+    };
+    let name = match call.node.kind.as_str() {
+        "CallNode" => call.fact("name")?,
+        "call" => call.field("method")?.text(),
+        _ => return None,
+    };
+    if name == "gem" && call.field("receiver").is_none() && call.field("block").is_none() {
+        return key(&call);
+    }
+    None
 }
 
 /// The identity of a statement, the same for either parser's tree.

@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- In the Gemfile dialect, a gem declaration with a postfix `if` or `unless` is matched with the unguarded declaration of the same gem. The preferred side supplies the full statement.
+
 - Tree-sitter Ruby heredoc bodies keep their opening statement’s identity in the walk, matching Prism when nearby statements are added or paired.
 
 - The Ruby walk keeps additions above the `__END__` marker. The data section is merged as one final member and stays outside the statement walk.
