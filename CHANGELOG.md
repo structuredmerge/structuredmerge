@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- An empty RBS class, module, or interface can receive its first members from both sides of a three-way merge. The walk aligns the declaration header and closing keyword around the added members.
+
 - The Ruby walk matches calls whose first argument is the same plain Ruby string in single or double quotes. A Gemfile merge keeps one declaration when the two inputs quote the same gem name differently.
 
 - Three-way TOML merges keep distinct pairs added to the same empty inline table, even when both sides add spaces inside the braces. The walk writes the comma between the pairs if no input has one to copy.
@@ -33,7 +35,7 @@
   - **Known gaps:** groups are ordered, so two sides that add different blocks at one place conflict (as for Git). Lists, tables, quotes and code blocks are merged as lines. A setext heading does not open a section in the tree-sitter grammar. A renamed heading is a removed and an added section. `markdown_merge::merge_markdown*` are still the older engine.
 
 - Add an RBS profile for the recursive walk (`rbs_merge::profile::RBS_PROFILE`, `rbs_merge::recursive::merge`) and the operation profile `kernel.rbs.declarations.v1` (provider `kernel.rbs`, family `rbs`): RBS `merge2` and `merge3` through `execute_operation`. A file is an unordered group of declarations identified by kind and name; classes, modules and interfaces are unordered groups of their members at every depth; a method is identified by its name and whether it is a singleton method, an attribute by its kind and name. Both sides can add a method to one class, or a declaration at the end, where Git conflicts. The profile declares merges only (`analyze` and `diff2` are refused). The operation catalog now lists ten profiles.
-  - **Known gaps:** the overloads of one method are one text. A class with no member is text, so both sides adding its first members merge as lines. A member moved across a `private`/`public` marker is not detected. The tree-sitter RBS grammar rejects a one-letter global (`$g`); such a file is merged as text with a warning. `rbs_merge::merge_rbs` is still the older engine.
+  - **Known gaps:** the overloads of one method are one text. A member moved across a `private`/`public` marker is not detected. The tree-sitter RBS grammar rejects a one-letter global (`$g`); such a file is merged as text with a warning. `rbs_merge::merge_rbs` is still the older engine.
 
 - Add a TOML profile for the recursive walk (`toml_merge::profile::TOML_PROFILE`, `toml_merge::recursive::merge`). A document is an unordered group of its pairs and tables; a table is an unordered group of pairs; an inline table and an array are comma-separated groups, on one line or many; the elements of an array of tables pair by occurrence. Pairs of the document are ranked above its tables, so an added pair never lands inside a table. Both sides can add a pair to one table, or a table at the end, where Git conflicts.
   - `ChildGroupRule::opening` names kinds of children that are part of the line a node opens with, not members: the key in a table header, for a grammar that gives a table no body node.

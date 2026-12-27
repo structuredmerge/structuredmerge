@@ -484,7 +484,11 @@ impl<'a> Builder<'a> {
         let closing = holder
             .children()
             .last()
-            .filter(|last| members.is_empty() && last.node.role == NodeRole::Delimiter)
+            .filter(|last| {
+                members.is_empty()
+                    && (last.node.role == NodeRole::Delimiter
+                        || (last.node.anonymous && last.node.kind == "end"))
+            })
             .map(|last| {
                 let start = last.node.span.range.start_byte;
                 bytes[..start].iter().rposition(|byte| *byte == b'\n').map_or(0, |at| at + 1)
