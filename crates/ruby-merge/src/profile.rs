@@ -143,5 +143,15 @@ fn call_key(name: &str, receiver: Option<&str>, first: Option<&str>, block: bool
         return format!("{label}:{}.{name}", receiver.unwrap_or_default());
     }
     let receiver = receiver.map(|receiver| format!("{receiver}.")).unwrap_or_default();
-    format!("{label}:{receiver}{name}({})", first.unwrap_or_default())
+    let first = first.unwrap_or_default();
+    // The spellings 'name' and "name" identify the same Ruby string.
+    // Retain source spelling when changing quotes could change its meaning.
+    let single_quoted = first.strip_prefix('\'').and_then(|text| text.strip_suffix('\''));
+    if let Some(text) = single_quoted
+        && !text.contains(['\'', '"', '\\'])
+        && !["#{", "#@", "#$"].iter().any(|marker| text.contains(marker))
+    {
+        return format!(r#"{label}:{receiver}{name}("{text}")"#);
+    }
+    format!("{label}:{receiver}{name}({first})")
 }

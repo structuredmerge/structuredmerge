@@ -217,3 +217,20 @@ fn the_caller_chooses_what_two_different_additions_at_one_place_are() {
     let (result, _) = run(serde_json::from_value(input).unwrap());
     assert!(!result.ok && result.conflicts.len() == 1);
 }
+
+#[test]
+fn keep_both_does_not_duplicate_a_gem_with_different_quotes() {
+    let texts = [
+        "source \"https://gem.coop\"\n",
+        "source \"https://gem.coop\"\ngem 'rake', '~> 12'\n",
+        "source \"https://gem.coop\"\ngem \"rake\", \"~> 13\"\n",
+    ];
+    for backend in BACKENDS {
+        let mut input = serde_json::to_value(request("merge3", &texts)).unwrap();
+        input["parser_selection"]["backend"] = json!(backend);
+        input["policy"]["concurrent_additions"] = json!("keep_both");
+        let (result, _) = run(serde_json::from_value(input).unwrap());
+        assert!(!result.ok && result.output.is_none(), "{backend}: {:?}", result.output);
+        assert_eq!(result.conflicts.len(), 1, "{backend}: {:?}", result.diagnostics);
+    }
+}
