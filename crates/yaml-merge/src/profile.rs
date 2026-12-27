@@ -20,6 +20,7 @@ const fn container(kind: &'static str, via: &'static [&'static str]) -> KindRule
 pub const YAML_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
+    member_layout: None,
     pair_fields: Some(("key", "value")),
     rules: &[
         // Psych: a node's kind is its class.

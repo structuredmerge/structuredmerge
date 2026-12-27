@@ -22,6 +22,7 @@ const fn holder(kind: &'static str, key: KeyRule, via: &'static [&'static str]) 
 pub const JSON_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
+    member_layout: None,
     pair_fields: None,
     rules: &[
         // The JSON grammar's root, then the JSON5 grammar's.

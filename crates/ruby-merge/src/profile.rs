@@ -13,7 +13,10 @@
 //! Every other statement is known by its text.
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
-use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
+use ast_merge::recursive_merge::{
+    ChildOrder::{Ordered, Unordered},
+    MergeNode,
+};
 
 const fn statements(via: &'static [&'static str]) -> Option<ChildGroupRule> {
     Some(ChildGroupRule { level: "statements", order: Ordered, separator: None, opening: &[], via })
@@ -50,8 +53,9 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
                 .any(|magic| comment.starts_with(magic))
     }),
     names: None,
+    member_layout: Some(visibility_layout),
     pair_fields: None,
-    rules: &rules(KeyRule::With(key), KeyRule::Content),
+    rules: &rules(KeyRule::With(key), KeyRule::With(key)),
 };
 
 /// Bundler's Gemfile DSL adds singleton declarations to the Ruby profile.
@@ -101,7 +105,7 @@ fn gemfile_key(node: &ProfileNode<'_>) -> Option<String> {
         "CallNode" => node.fact("name")?,
         "call" => node.field("method")?.text(),
         "identifier" if node.text() == "gemspec" => "gemspec",
-        _ => return None,
+        _ => return key(node),
     };
     if matches!(name, "source" | "gemspec")
         && node.field("receiver").is_none()
@@ -115,6 +119,21 @@ fn gemfile_key(node: &ProfileNode<'_>) -> Option<String> {
 /// The identity of a statement, the same for either parser's tree.
 fn key(node: &ProfileNode<'_>) -> Option<String> {
     let text = |field: &str| node.field(field).map(|child| child.text());
+    let visibility = match node.node.kind.as_str() {
+        "identifier" => Some(node.text()),
+        "CallNode" => node.fact("name"),
+        "call" => text("method"),
+        _ => None,
+    };
+    if let Some(name @ ("public" | "protected" | "private")) = visibility
+        && node.field("receiver").is_none()
+        && node.field("block").is_none()
+        && node
+            .field("arguments")
+            .is_none_or(|arguments| !arguments.children().any(|child| child.node.named))
+    {
+        return Some(format!("visibility:{name}"));
+    }
     match node.node.kind.as_str() {
         "ClassNode" => Some(format!("class:{}", text("constant_path")?)),
         "ModuleNode" => Some(format!("module:{}", text("constant_path")?)),
@@ -171,6 +190,31 @@ fn key(node: &ProfileNode<'_>) -> Option<String> {
             node.field("block").is_some(),
         )),
         _ => None,
+    }
+}
+
+/// A visibility switch controls the instance methods after it. Give the
+/// walk both the visibility of a method and the name it still declares.
+fn visibility_layout(level: &str, children: &mut [MergeNode]) {
+    if level != "members" {
+        return;
+    }
+    let mut rank = 0;
+    let mut visibility = "public";
+    for child in children {
+        match child.key.as_deref() {
+            Some("visibility:public") => (rank, visibility) = (0, "public"),
+            Some("visibility:protected") => (rank, visibility) = (1, "protected"),
+            Some("visibility:private") => (rank, visibility) = (2, "private"),
+            Some(key) if key.starts_with("def:") && !key.contains('.') => {
+                child.names.push(key.to_string());
+                if rank > 0 {
+                    child.key = Some(format!("{visibility}:{key}"));
+                }
+            }
+            _ => {}
+        }
+        child.rank = Some(rank);
     }
 }
 

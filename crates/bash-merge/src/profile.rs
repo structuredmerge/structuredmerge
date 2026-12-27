@@ -21,6 +21,7 @@ pub const BASH_PROFILE: MergeProfile = MergeProfile {
     // The interpreter line speaks for the whole script and stays at its top.
     inner_comment: Some(|line| line.starts_with("#!")),
     names: None,
+    member_layout: None,
     pair_fields: None,
     rules: &[
         KindRule { kind: "program", key: KeyRule::Content, children: Some(STATEMENTS), rank: None },
