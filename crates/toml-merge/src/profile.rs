@@ -108,15 +108,21 @@ fn validate_definitions(node: &MergeNode) -> Result<(), String> {
         }
         validate_definitions(child)?;
     }
-    for &(parent, path) in seen.keys() {
+    for (&(parent, path), &kind) in &seen {
         for (dot, _) in path.match_indices('.') {
             let prefix = &path[..dot];
             // Canonical keys include their quotes, so a partial quoted
             // component cannot match a complete definition in the map.
-            if seen.get(&(parent, prefix)) == Some(&"key") {
-                return Err(format!(
-                    "TOML definition {path} extends the already assigned key {prefix}."
-                ));
+            match seen.get(&(parent, prefix)).copied() {
+                Some("key") => {
+                    return Err(format!(
+                        "TOML definition {path} extends the already assigned key {prefix}."
+                    ));
+                }
+                Some("table" | "tables") if kind == "key" => {
+                    return Err(format!("TOML header redefines {prefix} from dotted key {path}."));
+                }
+                _ => {}
             }
         }
     }

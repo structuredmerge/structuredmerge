@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The TOML walk rejects an explicit top-level header that redefines a table created by a dotted key. A header can still add a separate subtable below that table.
+
 - The TOML walk rejects dotted definitions that extend an assigned key, including a key assigned an inline table. Quoted dots remain part of a single key.
 
 - A two-way TOML merge keeps the destination when a key, table, or array of tables declares the same name as a different kind in the template. Independent template additions still merge.
