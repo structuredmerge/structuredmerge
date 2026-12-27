@@ -377,6 +377,7 @@ impl<'a> Builder<'a> {
         let mut members: Vec<(Vec<&'a NormalizedTreeNode>, Range<usize>, usize, usize)> =
             Vec::new();
         let mut cursor = range.start;
+        let mut leading_separator = false;
         // A key and the value after it are one member, spanning both.
         let mut pending_key: Option<ProfileNode<'a>> = None;
         let mut pair_keys: HashMap<&'a str, &'a str> = HashMap::new();
@@ -408,7 +409,7 @@ impl<'a> Builder<'a> {
                     .trim_end()
                     .len();
             let span = &tree_haver::ByteRange { start_byte, end_byte };
-            let line_start = bytes[..span.start_byte]
+            let mut line_start = bytes[..span.start_byte]
                 .iter()
                 .rposition(|byte| *byte == b'\n')
                 .map_or(0, |at| at + 1);
@@ -442,6 +443,25 @@ impl<'a> Builder<'a> {
                 above.0.push(member.node);
                 cursor = above.1.end;
                 continue;
+            }
+            // A separator at the start of this line belongs to the
+            // previous member's tail.
+            if line_start == cursor
+                && let Some(separator) = group.separator
+                && let Some(above) = members.last_mut()
+                && above.0.len() == 1
+                && self.separator_after(above.3, cursor, separator).is_empty()
+            {
+                let leading = self.separator_after(line_start, span.start_byte, separator);
+                if !leading.is_empty()
+                    && self.source[line_start..leading.start].trim().is_empty()
+                    && self.source[leading.end..span.start_byte].trim().is_empty()
+                {
+                    above.1.end = leading.end;
+                    line_start = leading.end;
+                    cursor = leading.end;
+                    leading_separator = true;
+                }
             }
             // A byte order mark begins the file, not the member's line.
             let before = self.source[line_start..span.start_byte].trim_start_matches('\u{feff}');
@@ -501,10 +521,17 @@ impl<'a> Builder<'a> {
         for (nodes, owned, line_start, content_end) in members {
             // In a separated group a member ends where its text does: the
             // separator and the rest of the line are the group's.
-            let tail = group.separator.map(|separator| Tail {
-                text: separator,
-                separator: self.separator_after(content_end, owned.end, separator),
-                end: owned.end,
+            let tail = group.separator.map(|text| {
+                let mut separator = self.separator_after(content_end, owned.end, text);
+                if leading_separator && separator.is_empty() {
+                    // Copy a leading separator after the member's final newline.
+                    separator = owned.end..owned.end;
+                } else if let Some(newline) = self.source[content_end..separator.start].rfind('\n')
+                {
+                    // The copied comma brings its indentation.
+                    separator.start = content_end + newline + 1;
+                }
+                Tail { text, separator, end: owned.end }
             });
             let end = if tail.is_some() { content_end } else { owned.end };
             if owned.start > after {
@@ -686,13 +713,13 @@ impl<'a> Builder<'a> {
     }
 
     /// The separator that follows a member whose text ends at `from`, on
-    /// what is left of its lines: after spaces and comments only. Empty, at
+    /// what is left of its tail: after whitespace and comments only. Empty, at
     /// `from`, when there is none.
     fn separator_after(&self, from: usize, until: usize, separator: &str) -> Range<usize> {
         let mut at = from;
         loop {
             let rest = &self.source[at..until];
-            at += rest.len() - rest.trim_start_matches([' ', '\t']).len();
+            at += rest.len() - rest.trim_start_matches([' ', '\t', '\r', '\n']).len();
             let comment = self
                 .comments
                 .iter()
