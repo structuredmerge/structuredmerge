@@ -303,3 +303,27 @@ fn keeping_both_ruby_array_additions_writes_the_missing_comma() {
         assert_eq!(written, vec![&json!(",")], "{backend}");
     }
 }
+
+#[test]
+fn a_gemfile_pairs_a_guarded_gem_with_an_unguarded_declaration() {
+    for backend in ["ruby.common", "prism"] {
+        for current in [
+            "gem 'rake', '~> 12' if Gem.win_platform?\n",
+            "gem 'rake', '~> 12' unless Gem.win_platform?\n",
+        ] {
+            for preference in ["destination", "template"] {
+                let template = "gem \"rake\", '~> 13'\n";
+                let mut input =
+                    serde_json::to_value(request("merge2", &[template, current])).unwrap();
+                input["parser_selection"]["backend"] = json!(backend);
+                input["provider_selection"]["dialect"] = json!("gemfile");
+                input["policy"]["preference"] = json!(preference);
+                let (result, _) = run(serde_json::from_value(input).unwrap());
+
+                assert!(result.ok, "{backend}: {:?}", result.diagnostics);
+                let expected = if preference == "template" { template } else { current };
+                assert_eq!(result.output.as_deref(), Some(expected), "{backend}");
+            }
+        }
+    }
+}
