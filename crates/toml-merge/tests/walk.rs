@@ -197,3 +197,16 @@ fn a_toml_template_addition_brings_the_blank_line_below_it() {
         assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
     }
 }
+
+#[test]
+fn the_walk_pairs_equivalent_key_spellings_by_component() {
+    for (template, destination, expected) in [
+        ("'port' = 80\n", "port = 81\n", "port = 81\n"),
+        ("\"\\u0070ort\" = 80\n", "port = 81\n", "port = 81\n"),
+        ("server . 'port' = 80\n", "server.port = 81\n", "server.port = 81\n"),
+        ("['server'.'web']\nport = 80\n", "[server.web]\nport = 81\n", "[server.web]\nport = 81\n"),
+        ("'server.port' = 80\n", "server.port = 81\n", "'server.port' = 80\nserver.port = 81\n"),
+    ] {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+    }
+}
