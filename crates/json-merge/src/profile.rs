@@ -26,6 +26,7 @@ pub const JSON_PROFILE: MergeProfile = MergeProfile {
     group_filter: None,
     trailing_member: None,
     continuations: &[],
+    validate: None,
     pair_fields: None,
     rules: &[
         // The JSON grammar's root, then the JSON5 grammar's.

@@ -854,16 +854,17 @@ pub(crate) fn execute_native_operation_with_service(
         _ => None,
     };
     if let Some(walk) = walk {
+        let toml_refuse = |parsed: &ParsedResult| {
+            toml_merge::recursive::validate_input(parsed).err().map(|_| {
+                ("toml.conflicting_definition", "TOML has a duplicate or conflicting definition")
+            })
+        };
+        let mut policy = crate::recursive_operation::WalkPolicy::default();
+        if family == "toml" {
+            policy.refuse = Some(&toml_refuse);
+        }
         return crate::recursive_operation::execute(
-            result,
-            request,
-            parses,
-            snapshot,
-            context,
-            service,
-            provider,
-            walk,
-            &crate::recursive_operation::WalkPolicy::default(),
+            result, request, parses, snapshot, context, service, provider, walk, &policy,
         );
     }
     let executed = merge_native_sources_with_evidence(
