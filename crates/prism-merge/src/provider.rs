@@ -6,7 +6,7 @@
 //! in its `ParserSelection` or in the service's language profile.
 use tree_haver::{
     ByteRange, NodeRole, SourcePoint, SourceSpan,
-    parsed::{ChildEdge, ParseDiagnostic, ParseNode, ParseOutput, ParseSeverity},
+    parsed::{ChildEdge, Metadata, ParseDiagnostic, ParseNode, ParseOutput, ParseSeverity},
     service::{
         ExecutionContext, PARSE_RESULT_SCHEMA, ParseRequest, ParserProbeRequest, ParserProbeResult,
         ParserProvider, ParserProviderDescriptor, ProviderFault,
@@ -127,6 +127,14 @@ impl PrismProvider {
                     });
                 }
                 let below = fields(&node);
+                let mut metadata = Metadata::new();
+                if let Some(name) = name(&node) {
+                    metadata.insert("name".into(), serde_json::Value::String(name));
+                }
+                if let Some(location) = closing_delimiter(&node) {
+                    let start = span(&location, bytes).range.start_byte;
+                    metadata.insert("closing_delimiter_start".into(), start.to_string().into());
+                }
                 nodes.push(ParseNode {
                     id,
                     kind: snake_case(kind(&node)),
@@ -141,11 +149,7 @@ impl PrismProvider {
                     semantic_roles: vec![],
                     unsupported_features: vec![],
                     extensions: vec![],
-                    // A fact with no span of its own rides along on the node.
-                    metadata: name(&node)
-                        .map(|name| ("name".to_string(), serde_json::Value::String(name)))
-                        .into_iter()
-                        .collect(),
+                    metadata,
                     extra: Default::default(),
                 });
                 stack.extend(
@@ -170,6 +174,19 @@ impl PrismProvider {
             )]
             .into(),
         })
+    }
+}
+
+/// Prism reports closing delimiters as locations rather than child nodes.
+fn closing_delimiter<'pr>(node: &ruby_prism::Node<'pr>) -> Option<ruby_prism::Location<'pr>> {
+    match node {
+        ruby_prism::Node::BlockNode { .. } => Some(node.as_block_node()?.closing_loc()),
+        ruby_prism::Node::ClassNode { .. } => Some(node.as_class_node()?.end_keyword_loc()),
+        ruby_prism::Node::ModuleNode { .. } => Some(node.as_module_node()?.end_keyword_loc()),
+        ruby_prism::Node::SingletonClassNode { .. } => {
+            Some(node.as_singleton_class_node()?.end_keyword_loc())
+        }
+        _ => None,
     }
 }
 

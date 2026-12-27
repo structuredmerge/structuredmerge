@@ -230,3 +230,39 @@ fn a_literal_argument_and_an_interpolated_argument_are_distinct() {
         assert!(output.contains(template) && output.contains(destination), "{parser}: {output}");
     }
 }
+
+#[test]
+fn both_sides_can_add_the_first_member_of_a_ruby_declaration() {
+    for header in ["class A < B", "module M", "class << self"] {
+        let base = format!("{header}\nend\n");
+        let ours = format!("{header}\n  def a = 1\nend\n");
+        let theirs = format!("{header}\n  def b = 2\nend\n");
+        let expected = format!("{header}\n  def a = 1\n  def b = 2\nend\n");
+        for (parser, tree) in PARSERS {
+            let merged = merge_text(&tree, &base, &ours, &theirs);
+            assert_eq!(
+                merged.outcome,
+                ThreeWayMergeOutcome::Clean,
+                "{parser}, {header}: {:?}",
+                merged.conflicts
+            );
+            assert_eq!(merged.output.as_deref(), Some(expected.as_str()), "{parser}, {header}");
+        }
+    }
+}
+
+#[test]
+fn a_template_can_add_the_first_statement_of_a_block() {
+    for (start, end) in [("group :test do", "end"), ("group(:test) { |context|", "}")] {
+        let current = format!("{start}\n{end} # current\n");
+        let template = format!("{start}\n  gem \"rspec\"\n{end}\n");
+        let expected = format!("{start}\n  gem \"rspec\"\n{end} # current\n");
+        for (parser, tree) in PARSERS {
+            assert_eq!(
+                merge_text_two_way(&tree, &template, &current).as_deref(),
+                Ok(expected.as_str()),
+                "{parser}, {start}",
+            );
+        }
+    }
+}

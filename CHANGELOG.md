@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The Ruby walk can merge the first statements of empty class, module, singleton class, and block bodies with Prism or tree-sitter. A template can add the first gem to an empty Gemfile group.
+
 - The walk can merge multiline collections structurally when a separator begins the next member's line. Appending a member to an array that uses leading commas preserves that style.
 
 - The TOML walk matches bare, literal-quoted, and basic-quoted spellings of the same key. A dot inside a quoted key stays part of that key.
