@@ -11,4 +11,4 @@
 # Do not hand-edit; it is rewritten by `alef generate`/`alef all` on every successful run.
 
 [crates]
-structuredmerge-core = "1b471c50e5b1bcd8f2ff89141778076f5e514f70597e3a56facbf132ea517395"
+structuredmerge-core = "9f5ae9e84bc55090c88365381624e8ff22b0270198eaf9bb53cb9fd644b6d87f"

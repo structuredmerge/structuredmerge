@@ -6,7 +6,7 @@
 
 use crate::{
     ByteRange, CoreError, CoreParseResult, DiagnosticSeverity, Metadata, OperationKind,
-    ParseRequest, SourceEncoding, SourceRole,
+    OperationPolicy, ParseRequest, SourceEncoding, SourceRole,
     native_operation::{
         diagnostic, execution_failure, finalize, parser_diagnostic_span, retain_parses,
         service_failure,
@@ -19,7 +19,9 @@ use crate::{
 };
 use ast_merge::{
     SourceRevision,
-    directional_render::{DirectionalByteSegment, verify_directional_segments},
+    directional_render::{
+        DirectionalByteSegment, verify_directional_partition, verify_directional_segments,
+    },
     recursive_merge::{
         FlooredMerge, MergeConflictKind, MergeMode, MergeSources, RecursiveMergeOutcome,
         ReviewMarkers, ScopedConflict, merge_with_floor,
@@ -253,8 +255,12 @@ pub(crate) fn execute(
             }
         }
     };
-    let merged = if two_way {
-        let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
+    let prefer_template = input.operation.prefers_template();
+    let merged = if let OperationPolicy::Merge2(policy) = &input.operation {
+        let mode = MergeMode::TwoWay {
+            prefer_template,
+            add_template_only: policy.add_template_only_nodes.unwrap_or(true),
+        };
         walk(None, &parsed[1], &parsed[0], mode, &reparse)
     } else {
         walk(Some(&parsed[0]), &parsed[1], &parsed[2], input.operation.three_way_mode(), &reparse)
@@ -303,8 +309,6 @@ pub(crate) fn execute(
         .filter(|(text, parse)| *text == merged.output && parse.document.output().ok)
         .map(|(_, parse)| parse);
     if two_way {
-        // Every current byte is kept, in order; what the template adds is
-        // placed among them.
         let source = |role: SourceRole| {
             request.sources().get(&input.sources[&role].source_id).map_err(|error| CoreError {
                 code: "operation.invalid_evidence".into(),
@@ -338,9 +342,14 @@ pub(crate) fn execute(
                 output_range,
             });
         }
+        let verify = if prefer_template {
+            verify_directional_partition
+        } else {
+            verify_directional_segments
+        };
         let proven = merged.outcome.is_clean()
-            && verify_directional_segments(merged.output.as_bytes(), incoming, current, &segments)
-                .is_ok();
+            && (!prefer_template || merged.floor.is_none())
+            && verify(merged.output.as_bytes(), incoming, current, &segments).is_ok();
         let (Some(output_parse), true) = (output_parse, proven) else {
             diagnostic(
                 &mut result,
@@ -363,6 +372,7 @@ pub(crate) fn execute(
         result.verification.preservation = Some(
             ["exact-source-partition", "all-current-bytes-retained"]
                 .into_iter()
+                .filter(|property| !prefer_template || *property == "exact-source-partition")
                 .map(|property| PreservationProperty {
                     property: property.into(),
                     required: true,
@@ -394,7 +404,7 @@ pub(crate) fn execute(
         );
         result.render_report = [
             ("producer".into(), serde_json::json!(provider)),
-            ("strategy".into(), serde_json::json!("directional-source-plan")),
+            ("strategy".into(), serde_json::json!(input.operation.directional_strategy())),
             ("source_segments".into(), serde_json::to_value(segments).unwrap()),
         ]
         .into();

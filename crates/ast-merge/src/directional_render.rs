@@ -57,6 +57,29 @@ pub fn verify_directional_segments(
     current: &SourceDocument,
     segments: &[DirectionalByteSegment],
 ) -> Result<(), String> {
+    if directional_partition(output, incoming, current, segments)? != current.bytes().len() {
+        return Err("incomplete directional byte evidence".into());
+    }
+    Ok(())
+}
+
+/// Verify exact origins and the complete output partition when the caller
+/// allows a template to replace matched destination content.
+pub fn verify_directional_partition(
+    output: &[u8],
+    incoming: &SourceDocument,
+    current: &SourceDocument,
+    segments: &[DirectionalByteSegment],
+) -> Result<(), String> {
+    directional_partition(output, incoming, current, segments).map(|_| ())
+}
+
+fn directional_partition(
+    output: &[u8],
+    incoming: &SourceDocument,
+    current: &SourceDocument,
+    segments: &[DirectionalByteSegment],
+) -> Result<usize, String> {
     if incoming.descriptor().role != SourceRole::Incoming
         || current.descriptor().role != SourceRole::Current
         || incoming.descriptor().source_id == current.descriptor().source_id
@@ -107,10 +130,10 @@ pub fn verify_directional_segments(
         }
         cursor = segment.output_range.end_byte;
     }
-    if cursor != output.len() || current_cursor != current.bytes().len() {
+    if cursor != output.len() {
         return Err("incomplete directional byte evidence".into());
     }
-    Ok(())
+    Ok(current_cursor)
 }
 
 fn append(

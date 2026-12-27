@@ -141,7 +141,12 @@ fn validate_partition(
             let segments: Vec<directional_render::DirectionalByteSegment> =
                 serde_json::from_value(raw.clone()).map_err(|_| Invalid)?;
             let incoming = source(SourceRole::Incoming)?;
-            if segments.len() != 1 || regions.len() != 1 {
+            if result.profile.profile_id.as_deref() != Some(profiles::GO_OWNERS)
+                || !matches!(&request.request().operation, OperationPolicy::Merge2(policy)
+                if policy.directional_merge == "select-incoming-exact")
+                || segments.len() != 1
+                || regions.len() != 1
+            {
                 return Err(Invalid);
             }
             let segment = &segments[0];
@@ -165,16 +170,21 @@ fn validate_partition(
                 &segment.sha256,
             )?;
         } else {
-            strategy = "directional-source-plan";
+            let operation = &request.request().operation;
+            strategy = operation.directional_strategy();
             let segments: Vec<directional_render::DirectionalByteSegment> =
                 serde_json::from_value(raw.clone()).map_err(|_| Invalid)?;
-            directional_render::verify_directional_segments(
-                output,
-                source(SourceRole::Incoming)?,
-                source(SourceRole::Current)?,
-                &segments,
-            )
-            .map_err(|_| Invalid)?;
+            let verify = if operation.prefers_template() {
+                if result.profile.profile_id.as_deref() != Some(profiles::RUBY_STATEMENTS) {
+                    return Err(Invalid);
+                }
+                directional_render::verify_directional_partition
+            } else {
+                validate_property(result, "all-current-bytes-retained")?;
+                directional_render::verify_directional_segments
+            };
+            verify(output, source(SourceRole::Incoming)?, source(SourceRole::Current)?, &segments)
+                .map_err(|_| Invalid)?;
             let written = segments.iter().filter_map(|segment| segment.written.as_deref());
             validate_written(result, written)?;
             let segments: Vec<_> =
@@ -192,7 +202,6 @@ fn validate_partition(
                     &segment.sha256,
                 )?;
             }
-            validate_property(result, "all-current-bytes-retained")?;
         }
     } else if result.operation == OperationKind::Merge3
         && result.render_report.get("strategy").and_then(|value| value.as_str())

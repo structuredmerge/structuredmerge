@@ -535,6 +535,14 @@ pub(crate) fn execute_native_operation_with_service(
                 (policy.directional_merge == "template-into-current"
                     || (family == "go" && policy.directional_merge == "select-incoming-exact"))
                     && policy.render_policy == "source-preserving"
+                    && if family == "ruby" {
+                        matches!(
+                            policy.preference.as_deref(),
+                            None | Some("destination" | "template")
+                        )
+                    } else {
+                        policy.preference.is_none() && policy.add_template_only_nodes.is_none()
+                    }
                     && policy.extra.is_empty()
                     && policy.fallback_policy.as_deref().is_none_or(|p| p == "none")
             }

@@ -234,3 +234,36 @@ fn keep_both_does_not_duplicate_a_gem_with_different_quotes() {
         assert_eq!(result.conflicts.len(), 1, "{backend}: {:?}", result.diagnostics);
     }
 }
+
+#[test]
+fn ruby_two_way_merge_only_replaces_matching_members_when_template_is_preferred() {
+    let texts = [
+        "group :test do\n  gem 'rake', '2'\n  gem 'rspec'\nend\n",
+        "group :test do\n  gem 'rake', '1'\n  gem 'minitest'\nend\n",
+    ];
+    for backend in BACKENDS {
+        let with = |preference: &str, add: bool| {
+            let mut input = serde_json::to_value(request("merge2", &texts)).unwrap();
+            input["parser_selection"]["backend"] = json!(backend);
+            input["policy"]["preference"] = json!(preference);
+            input["policy"]["add_template_only_nodes"] = json!(add);
+            run(serde_json::from_value(input).unwrap())
+        };
+        let (preferred, _) = with("template", false);
+        assert!(preferred.ok, "{backend}: {:?}", preferred.diagnostics);
+        assert_eq!(
+            preferred.output.as_deref(),
+            Some("group :test do\n  gem 'rake', '2'\n  gem 'minitest'\nend\n"),
+            "{backend}"
+        );
+        assert_eq!(preferred.render_report["strategy"], "directional-template-preferred");
+        let (preserving, preserving_request) = with("destination", false);
+        assert!(preserving.ok, "{backend}: {:?}", preserving.diagnostics);
+        assert_eq!(preserving.output.as_deref(), Some(texts[1]));
+        assert_eq!(preserving.render_report["strategy"], "directional-source-plan");
+        assert!(preferred.validate_against(&preserving_request).is_err(), "{backend}");
+        let (unsupported, _) = with("unknown", true);
+        assert!(!unsupported.ok, "{backend}");
+        assert!(unsupported.output.is_none(), "{backend}");
+    }
+}
