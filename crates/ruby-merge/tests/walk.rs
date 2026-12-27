@@ -379,3 +379,12 @@ fn keeps_heredoc_bodies_with_their_opening_statement() {
         );
     }
 }
+
+#[test]
+fn matches_a_ruby_method_with_an_inline_visibility_modifier() {
+    for (parser, tree) in PARSERS {
+        let inline = "class A\n  private def hidden = :current\nend\n";
+        let public = "class A\n  def hidden = :template\nend\n";
+        assert_eq!(merge_text_two_way(&tree, public, inline).as_deref(), Ok(inline), "{parser}",);
+    }
+}
