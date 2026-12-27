@@ -26,6 +26,7 @@ pub const MARKDOWN_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
     member_layout: None,
+    group_filter: None,
     pair_fields: None,
     rules: &[
         KindRule { kind: "document", key: KeyRule::Content, children: BLOCKS, rank: None },

@@ -292,3 +292,32 @@ fn the_walk_preserves_ruby_method_visibility() {
         assert_eq!(merged.output.as_deref(), Some(combined), "{parser}");
     }
 }
+
+#[test]
+fn the_walk_merges_ruby_array_elements() {
+    for (parser, tree) in PARSERS {
+        let merged =
+            merge_text(&tree, "items = [1, 2]\n", "items = [1, 2, 3]\n", "items = [0, 2]\n");
+        assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{parser}: {merged:?}");
+        assert_eq!(merged.output.as_deref(), Some("items = [0, 2, 3]\n"), "{parser}");
+
+        for (template, current, expected) in [
+            ("items = [1, 2]\n", "items = [1]\n", "items = [1, 2]\n"),
+            ("items = [1]\n", "items = []\n", "items = [1]\n"),
+            ("items = [\n  1\n]\n", "items = [\n]\n", "items = [\n  1\n]\n"),
+            ("items = %w[one two]\n", "items = %w[one]\n", "items = %w[one]\n"),
+            ("items = 1, 2, 3\n", "items = 1, 2\n", "items = 1, 2\n"),
+            (
+                "ITEMS = [\n  :first,\n  :second\n]\n",
+                "ITEMS = [\n  :first\n]\n",
+                "ITEMS = [\n  :first,\n  :second\n]\n",
+            ),
+        ] {
+            assert_eq!(
+                merge_text_two_way(&tree, template, current).as_deref(),
+                Ok(expected),
+                "{parser}, {template:?}",
+            );
+        }
+    }
+}

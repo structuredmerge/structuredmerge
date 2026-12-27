@@ -100,6 +100,9 @@ pub struct KindRule {
     pub rank: Option<u8>,
 }
 
+/// Decide whether the rule applies to this spelling of a container.
+pub type GroupFilter = fn(&str, &ProfileNode<'_>) -> bool;
+
 /// Apply contextual identities and placement rules to a container's members.
 pub type MemberLayout = fn(&str, &mut [MergeNode]);
 
@@ -116,6 +119,7 @@ pub struct MergeProfile {
     /// Refine members after their source ranges have been established and
     /// before the walk matches them. The callback receives the group level.
     pub member_layout: Option<MemberLayout>,
+    pub group_filter: Option<GroupFilter>,
     /// The field names of a key and its value, for a parser that lists a
     /// mapping's keys and values as alternating children (Psych). The two
     /// are one member: keyed by the key's text, shaped by the value.
@@ -446,6 +450,9 @@ impl<'a> Builder<'a> {
                 None => return None,
             }
         }
+        if self.profile.group_filter.is_some_and(|accept| !accept(group.level, &holder)) {
+            return None;
+        }
         if let Some(separator) = group.separator
             && let Some(shape) = self.inline_group(&holder, range, group, separator)
         {
@@ -713,7 +720,9 @@ impl<'a> Builder<'a> {
             .children()
             .last()
             .filter(|last| last.node.role == NodeRole::Delimiter)
-            .map_or(span.end_byte, |last| last.node.span.range.start_byte);
+            .map(|last| last.node.span.range.start_byte)
+            .or_else(|| holder.fact("closing_delimiter_start")?.parse().ok())
+            .unwrap_or(span.end_byte);
         let mut children = Vec::new();
         let mut after = range.start;
         for (index, member) in members.iter().enumerate() {

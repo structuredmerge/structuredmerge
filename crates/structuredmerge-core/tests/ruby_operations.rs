@@ -285,3 +285,21 @@ fn the_gemfile_dialect_merges_the_global_source_and_gemspec_once() {
         assert_eq!(result.output.as_deref(), Some(expected), "{backend}");
     }
 }
+
+#[test]
+fn keeping_both_ruby_array_additions_writes_the_missing_comma() {
+    for backend in ["ruby.common", "prism"] {
+        let texts = ["items = []\n", "items = [1]\n", "items = [2]\n"];
+        let mut input = serde_json::to_value(request("merge3", &texts)).unwrap();
+        input["parser_selection"]["backend"] = json!(backend);
+        input["policy"]["concurrent_additions"] = json!("keep_both");
+        let (result, _) = run(serde_json::from_value(input).unwrap());
+
+        assert!(result.ok, "{backend}: {:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some("items = [1,2]\n"), "{backend}");
+        let segments = result.render_report["source_segments"].as_array().unwrap();
+        let written: Vec<_> =
+            segments.iter().filter_map(|segment| segment.get("written")).collect();
+        assert_eq!(written, vec![&json!(",")], "{backend}");
+    }
+}

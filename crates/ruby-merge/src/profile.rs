@@ -38,6 +38,16 @@ const MEMBERS: Option<ChildGroupRule> = Some(ChildGroupRule {
     via: &["?body"],
 });
 
+const fn elements(via: &'static [&'static str]) -> Option<ChildGroupRule> {
+    Some(ChildGroupRule {
+        level: "elements",
+        order: Ordered,
+        separator: Some(","),
+        opening: &[],
+        via,
+    })
+}
+
 const fn keyed(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
     KindRule { kind, key: KeyRule::With(key), children, rank: None }
 }
@@ -54,6 +64,8 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
     }),
     names: None,
     member_layout: Some(visibility_layout),
+    // Prism calls percent literals and implicit RHS lists ArrayNode too.
+    group_filter: Some(|level, node| level != "elements" || node.text().starts_with('[')),
     pair_fields: None,
     rules: &rules(KeyRule::With(key), KeyRule::With(key)),
 };
@@ -64,7 +76,7 @@ pub const GEMFILE_PROFILE: MergeProfile = MergeProfile {
     ..RUBY_PROFILE
 };
 
-const fn rules(call: KeyRule, identifier: KeyRule) -> [KindRule; 24] {
+const fn rules(call: KeyRule, identifier: KeyRule) -> [KindRule; 26] {
     [
         // Prism.
         KindRule {
@@ -77,25 +89,27 @@ const fn rules(call: KeyRule, identifier: KeyRule) -> [KindRule; 24] {
         keyed("ModuleNode", MEMBERS),
         keyed("SingletonClassNode", MEMBERS),
         keyed("DefNode", None),
+        KindRule { kind: "ArrayNode", key: KeyRule::Content, children: elements(&[]), rank: None },
         KindRule { kind: "CallNode", key: call, children: BLOCK, rank: None },
-        keyed("ConstantWriteNode", None),
-        keyed("ConstantOrWriteNode", None),
-        keyed("ConstantPathWriteNode", None),
-        keyed("LocalVariableWriteNode", None),
-        keyed("InstanceVariableWriteNode", None),
-        keyed("InstanceVariableOrWriteNode", None),
-        keyed("ClassVariableWriteNode", None),
-        keyed("GlobalVariableWriteNode", None),
+        keyed("ConstantWriteNode", elements(&[">ArrayNode"])),
+        keyed("ConstantOrWriteNode", elements(&[">ArrayNode"])),
+        keyed("ConstantPathWriteNode", elements(&[">ArrayNode"])),
+        keyed("LocalVariableWriteNode", elements(&[">ArrayNode"])),
+        keyed("InstanceVariableWriteNode", elements(&[">ArrayNode"])),
+        keyed("InstanceVariableOrWriteNode", elements(&[">ArrayNode"])),
+        keyed("ClassVariableWriteNode", elements(&[">ArrayNode"])),
+        keyed("GlobalVariableWriteNode", elements(&[">ArrayNode"])),
         // tree-sitter.
         KindRule { kind: "program", key: KeyRule::Content, children: statements(&[]), rank: None },
         keyed("class", MEMBERS),
         keyed("module", MEMBERS),
         keyed("singleton_class", MEMBERS),
         keyed("method", None),
+        KindRule { kind: "array", key: KeyRule::Content, children: elements(&[]), rank: None },
         keyed("singleton_method", None),
         KindRule { kind: "call", key: call, children: BLOCK, rank: None },
-        keyed("assignment", None),
-        keyed("operator_assignment", None),
+        keyed("assignment", elements(&[">array"])),
+        keyed("operator_assignment", elements(&[">array"])),
         KindRule { kind: "identifier", key: identifier, children: None, rank: None },
     ]
 }
