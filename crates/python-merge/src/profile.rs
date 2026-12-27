@@ -29,6 +29,7 @@ pub const PYTHON_PROFILE: MergeProfile = MergeProfile {
     // The interpreter and encoding lines speak for the whole file.
     inner_comment: Some(|line| line.starts_with("#!") || line.starts_with("# -*-")),
     names: None,
+    member_layout: None,
     pair_fields: None,
     rules: &[
         // LibCST.

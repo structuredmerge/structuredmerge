@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The Ruby walk respects bare visibility switches in class and module bodies. Adding a private method no longer makes existing public methods private, and a method already declared in another visibility section is kept once.
+
 - The Ruby walk can merge the first statements of empty class, module, singleton class, and block bodies with Prism or tree-sitter. A template can add the first gem to an empty Gemfile group.
 
 - The walk can merge multiline collections structurally when a separator begins the next member's line. Appending a member to an array that uses leading commas preserves that style.

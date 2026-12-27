@@ -40,6 +40,7 @@ const DECLARATION_MEMBERS: ChildGroupRule = ChildGroupRule {
 pub const RBS_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
+    member_layout: None,
     pair_fields: None,
     rules: &[
         KindRule {

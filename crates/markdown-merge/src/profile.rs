@@ -25,6 +25,7 @@ const BLOCKS: Option<ChildGroupRule> = Some(ChildGroupRule {
 pub const MARKDOWN_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
+    member_layout: None,
     pair_fields: None,
     rules: &[
         KindRule { kind: "document", key: KeyRule::Content, children: BLOCKS, rank: None },

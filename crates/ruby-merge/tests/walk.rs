@@ -266,3 +266,29 @@ fn a_template_can_add_the_first_statement_of_a_block() {
         }
     }
 }
+
+#[test]
+fn the_walk_preserves_ruby_method_visibility() {
+    let private = "class A\n  private\n\n  def secret = 1\nend\n";
+    let public = "class A\n  def public_method = 2\nend\n";
+    let combined = "class A\n  def public_method = 2\n  private\n\n  def secret = 1\nend\n";
+    let other_secret = "class A\n  private\n\n  def other_secret = 3\nend\n";
+    let both_private = "class A\n  private\n\n  def other_secret = 3\n\n  def secret = 1\nend\n";
+    for (parser, tree) in PARSERS {
+        for (template, destination, expected) in [
+            (private, public, combined),
+            (public, private, combined),
+            (other_secret, private, both_private),
+            ("class A\n  def secret = 2\nend\n", private, private),
+        ] {
+            assert_eq!(
+                merge_text_two_way(&tree, template, destination).as_deref(),
+                Ok(expected),
+                "{parser}, {template:?}"
+            );
+        }
+        let merged = merge_text(&tree, "class A\nend\n", public, private);
+        assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{parser}: {merged:?}");
+        assert_eq!(merged.output.as_deref(), Some(combined), "{parser}");
+    }
+}

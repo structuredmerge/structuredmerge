@@ -100,6 +100,9 @@ pub struct KindRule {
     pub rank: Option<u8>,
 }
 
+/// Apply contextual identities and placement rules to a container's members.
+pub type MemberLayout = fn(&str, &mut [MergeNode]);
+
 #[derive(Clone, Copy)]
 pub struct MergeProfile {
     pub rules: &'static [KindRule],
@@ -110,6 +113,9 @@ pub struct MergeProfile {
     /// an import binds). Two siblings with different keys cannot declare one
     /// name: a merge never adds the second.
     pub names: Option<fn(&ProfileNode<'_>) -> Vec<String>>,
+    /// Refine members after their source ranges have been established and
+    /// before the walk matches them. The callback receives the group level.
+    pub member_layout: Option<MemberLayout>,
     /// The field names of a key and its value, for a parser that lists a
     /// mapping's keys and values as alternating children (Psych). The two
     /// are one member: keyed by the key's text, shaped by the value.
@@ -566,6 +572,7 @@ impl<'a> Builder<'a> {
         }
         let mut children: Vec<MergeNode> = Vec::new();
         let mut after = range.start;
+        let mut first_member = None;
         // A group with no member is still one: the line that closes it is
         // apart from what opens it, so a member can be added between them.
         let closing = if members.is_empty() {
@@ -609,6 +616,7 @@ impl<'a> Builder<'a> {
             if owned.start > after {
                 children.extend(self.between(after..owned.start));
             }
+            first_member.get_or_insert(children.len());
             let node = nodes[0];
             if nodes.len() > 1 {
                 // The line's text is one child. It still holds the
@@ -652,6 +660,9 @@ impl<'a> Builder<'a> {
             child.tail = tail;
             after = owned.end;
             children.push(child);
+        }
+        if let (Some(layout), Some(first)) = (self.profile.member_layout, first_member) {
+            layout(group.level, &mut children[first..]);
         }
         if cursor < range.end {
             children.extend(self.between(cursor..range.end));

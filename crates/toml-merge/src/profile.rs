@@ -27,6 +27,7 @@ const fn entries(separator: Option<&'static str>, via: &'static [&'static str]) 
 pub const TOML_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
+    member_layout: None,
     pair_fields: None,
     rules: &[
         KindRule {
