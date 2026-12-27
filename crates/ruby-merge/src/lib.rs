@@ -4,7 +4,6 @@ use std::collections::HashMap;
 pub mod impact;
 pub mod profile;
 pub mod recursive;
-mod source_preserving;
 
 use ast_merge::{
     AppliedDelegatedChildOutput, CommentAttachment, CommentRegion, ConformanceFamilyPlanContext,
@@ -498,50 +497,18 @@ pub fn match_ruby_owners(
     }
 }
 
+/// Merge Ruby statements through the shared recursive profile.
 pub fn merge_ruby(
     template_source: &str,
     destination_source: &str,
-    dialect: RubyDialect,
+    _dialect: RubyDialect,
 ) -> MergeResult<String> {
-    let template = parse_ruby(template_source, dialect);
-    if !template.ok || template.analysis.is_none() {
-        return MergeResult {
-            ok: false,
-            diagnostics: template.diagnostics,
-            output: None,
-            policies: vec![],
-        };
-    }
-
-    let destination = parse_ruby(destination_source, dialect);
-    if !destination.ok || destination.analysis.is_none() {
-        let diagnostics = destination
-            .diagnostics
-            .into_iter()
-            .map(|mut diagnostic| {
-                if diagnostic.category == DiagnosticCategory::ParseError {
-                    diagnostic.category = DiagnosticCategory::DestinationParseError;
-                }
-                diagnostic
-            })
-            .collect();
-        return MergeResult { ok: false, diagnostics, output: None, policies: vec![] };
-    }
-
-    match source_preserving::merge_ruby_source_preserving(template_source, destination_source) {
-        Ok(output) => MergeResult {
-            ok: true,
-            diagnostics: vec![],
-            output: Some(output),
-            policies: vec![destination_wins_array_policy()],
-        },
-        Err(error) => MergeResult {
-            ok: false,
-            diagnostics: vec![configuration_error(&error)],
-            output: None,
-            policies: vec![],
-        },
-    }
+    ast_merge::merge_profile::merge_language_pack_two_way(
+        "ruby",
+        &profile::RUBY_PROFILE,
+        template_source,
+        destination_source,
+    )
 }
 
 fn ruby_example_line_prefix(line: &str) -> String {
