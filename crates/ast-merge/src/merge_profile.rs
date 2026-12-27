@@ -728,8 +728,8 @@ impl<'a> Builder<'a> {
 
     /// A separated group written on one line: its members are told apart by
     /// their separators, not by their lines. A member's tail runs to the
-    /// member after it; the last one's ends with its separator, when it has
-    /// one. `None` when the group is not on one line.
+    /// member after it; the last one takes its separator and same-line
+    /// comments before the closing delimiter. `None` for multiline groups.
     fn inline_group(
         &self,
         holder: &ProfileNode<'a>,
@@ -771,7 +771,17 @@ impl<'a> Builder<'a> {
                 // Two members with nothing between them are not separated.
                 Some(_) if found.is_empty() => return None,
                 Some(next) => Tail { separator: found, end: next, text: separator },
-                None => Tail { end: found.end, separator: found, text: separator },
+                None => {
+                    let trailing_end = self
+                        .comments
+                        .iter()
+                        .filter(|comment| comment.start >= end && comment.end <= close)
+                        .map(|comment| comment.end)
+                        .max()
+                        .unwrap_or(found.end)
+                        .max(found.end);
+                    Tail { end: trailing_end, separator: found, text: separator }
+                }
             };
             if start > after {
                 children.push(MergeNode::text(after..start));
