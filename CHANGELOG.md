@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The TOML walk rejects dotted definitions that extend an assigned key, including a key assigned an inline table. Quoted dots remain part of a single key.
+
 - A two-way TOML merge keeps the destination when a key, table, or array of tables declares the same name as a different kind in the template. Independent template additions still merge.
 
 - The TOML walk rejects duplicate keys and conflicting table definitions within a scope, even when the grammar accepts them. Independent instances of an array of tables still merge.
