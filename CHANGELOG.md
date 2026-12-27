@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The Ruby walk recognizes inline method visibility declarations such as `private def foo`. A template no longer adds a second method of the same name beside one declared inline.
+
 - In the Gemfile dialect, a gem declaration with a postfix `if` or `unless` is matched with the unguarded declaration of the same gem. The preferred side supplies the full statement.
 
 - Tree-sitter Ruby heredoc bodies keep their opening statement’s identity in the walk, matching Prism when nearby statements are added or paired.

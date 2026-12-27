@@ -182,11 +182,21 @@ fn key(node: &ProfileNode<'_>) -> Option<String> {
     if let Some(name @ ("public" | "protected" | "private")) = visibility
         && node.field("receiver").is_none()
         && node.field("block").is_none()
-        && node
-            .field("arguments")
-            .is_none_or(|arguments| !arguments.children().any(|child| child.node.named))
     {
-        return Some(format!("visibility:{name}"));
+        let arguments = node.field("arguments");
+        let mut arguments =
+            arguments.iter().flat_map(|list| list.children()).filter(|arg| arg.node.named);
+        match arguments.next() {
+            None => return Some(format!("visibility:{name}")),
+            Some(method)
+                if matches!(method.node.kind.as_str(), "DefNode" | "method")
+                    && method.field("receiver").is_none()
+                    && arguments.next().is_none() =>
+            {
+                return Some(format!("visibility-method:{name}:{}", key(&method)?));
+            }
+            _ => {}
+        }
     }
     match node.node.kind.as_str() {
         "ClassNode" => Some(format!("class:{}", text("constant_path")?)),
@@ -281,13 +291,21 @@ fn visibility_layout(container: &ProfileNode<'_>, level: &str, children: &mut [M
             Some("visibility:public") => (rank, visibility) = (0, "public"),
             Some("visibility:protected") => (rank, visibility) = (1, "protected"),
             Some("visibility:private") => (rank, visibility) = (2, "private"),
-            Some(key) if key.starts_with("def:") && !key.contains('.') => {
-                child.names.push(key.to_string());
-                if rank > 0 {
-                    child.key = Some(format!("{visibility}:{key}"));
+            Some(key) => {
+                let (access, method) = key
+                    .strip_prefix("visibility-method:")
+                    .and_then(|key| key.split_once(':'))
+                    .unwrap_or((visibility, key));
+                if method.starts_with("def:") && !method.contains('.') {
+                    child.names.push(method.to_owned());
+                    child.key = Some(if access == "public" {
+                        method.to_owned()
+                    } else {
+                        format!("{access}:{method}")
+                    });
                 }
             }
-            _ => {}
+            None => {}
         }
         child.rank = Some(rank);
     }
