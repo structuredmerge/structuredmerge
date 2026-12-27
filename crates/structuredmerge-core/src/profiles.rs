@@ -146,7 +146,7 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             "rbs",
             vec!["rbs"],
             "merges by the recursive walk: declarations by kind and name; the members of classes, modules and interfaces at every depth, methods by name and singleton, attributes by kind and name",
-            "merge2 and merge3 only; the overloads of one method are one text; a class with no member is text; a member under a changed visibility marker is not re-checked",
+            "merge2 and merge3 only; the overloads of one method are one text; a member under a changed visibility marker is not re-checked",
         ),
         (
             RUBY_STATEMENTS,

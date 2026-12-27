@@ -15,11 +15,27 @@ const fn group(level: &'static str, via: &'static [&'static str]) -> Option<Chil
     Some(ChildGroupRule { level, order: Unordered, separator: None, opening: &[], via })
 }
 
-/// A node identified by [`key`], with the members of its body when it has
-/// one.
-const fn keyed(kind: &'static str, via: &'static [&'static str]) -> KindRule {
-    KindRule { kind, key: KeyRule::With(key), children: group("members", via), rank: None }
+const fn keyed(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
+    KindRule { kind, key: KeyRule::With(key), children, rank: None }
 }
+
+// When the grammar omits the body of an empty declaration, the only
+// named children are in the header. They must not be treated as members.
+const DECLARATION_MEMBERS: ChildGroupRule = ChildGroupRule {
+    level: "members",
+    order: Unordered,
+    separator: None,
+    opening: &[
+        "class_name",
+        "module_name",
+        "interface_name",
+        "class_type_parameters",
+        "module_type_parameters",
+        "superclass",
+        "module_self_type_binds",
+    ],
+    via: &["?body"],
+};
 
 pub const RBS_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
@@ -32,14 +48,14 @@ pub const RBS_PROFILE: MergeProfile = MergeProfile {
             children: group("declarations", &[]),
             rank: None,
         },
-        keyed("decl", &[">body"]),
-        keyed("member", &[">body"]),
-        keyed("interface_member", &[">body"]),
-        keyed("class_decl", &["body"]),
-        keyed("module_decl", &["body"]),
-        keyed("interface_decl", &["body"]),
-        KindRule { kind: "const_decl", key: KeyRule::With(key), children: None, rank: None },
-        KindRule { kind: "type_alias_decl", key: KeyRule::With(key), children: None, rank: None },
+        keyed("decl", group("members", &[">body"])),
+        keyed("member", group("members", &[">body"])),
+        keyed("interface_member", group("members", &[">body"])),
+        keyed("class_decl", Some(DECLARATION_MEMBERS)),
+        keyed("module_decl", Some(DECLARATION_MEMBERS)),
+        keyed("interface_decl", Some(DECLARATION_MEMBERS)),
+        keyed("const_decl", None),
+        keyed("type_alias_decl", None),
     ],
 };
 

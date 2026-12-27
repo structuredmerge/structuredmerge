@@ -161,6 +161,22 @@ fn rbs_merges_are_source_plans_of_input_bytes() {
 }
 
 #[test]
+fn rbs_template_can_fill_the_empty_body_of_a_class() {
+    let template = "class A[T] < B[T]\n  def first: () -> T\nend\n";
+    let destination = "# current class\nclass A[T] < B[T]\nend # current terminator\n";
+    let (result, _) = run(request("merge2", &[template, destination]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(
+        result.output.as_deref(),
+        Some(
+            "# current class\nclass A[T] < B[T]\n  def first: () -> T\nend # current terminator\n"
+        )
+    );
+    assert_eq!(result.verification.directional_roles_preserved, Some(true));
+    assert_eq!(result.verification.output_reparsed, Some(true));
+}
+
+#[test]
 fn rbs_declares_merges_only() {
     for (operation, texts) in
         [("analyze", vec!["class A\nend\n"]), ("diff2", vec!["class A\nend\n", "class B\nend\n"])]

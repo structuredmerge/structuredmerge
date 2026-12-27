@@ -120,3 +120,16 @@ fn an_rbs_template_adds_what_the_destination_lacks() {
         Ok("class A\n  def a: () -> Integer\n  def b: () -> void\nend\n\nclass B\nend\n")
     );
 }
+
+#[test]
+fn both_sides_can_add_the_first_member_of_a_declaration() {
+    for header in ["class A", "class A[T] < B[T]", "module M[T] : _I[T]", "interface _I[T]"] {
+        let base = format!("{header}\nend\n");
+        let ours = format!("{header}\n  def a: () -> void\nend\n");
+        let theirs = format!("{header}\n  def b: () -> void\nend\n");
+        let expected = format!("{header}\n  def a: () -> void\n  def b: () -> void\nend\n");
+        let merged = merge_text(&tree, &base, &ours, &theirs);
+        assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{header}: {:?}", merged.conflicts);
+        assert_eq!(merged.output.as_deref(), Some(expected.as_str()), "{header}");
+    }
+}
