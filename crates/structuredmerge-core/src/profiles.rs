@@ -152,7 +152,7 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             RUBY_STATEMENTS,
             "kernel.ruby",
             "ruby",
-            vec!["ruby"],
+            vec!["ruby", "gemfile"],
             "merges by the recursive walk over a Prism or tree-sitter tree: classes, modules and singleton classes by name with their members at every depth; methods by name and receiver; assignments by what they assign; calls by method and first argument, or by receiver when they assign, descending into a block",
             "merge2 and merge3 only; a file's and a block's statements are ordered, so different statements added at one place conflict; a method body is merged as lines; a method whose parameters change is the same method; no Ruby semantic equivalence claim",
         ),
@@ -222,6 +222,7 @@ pub(crate) fn native_language<'a>(family: &'a str, dialect: Option<&str>) -> Opt
     match (family, dialect) {
         ("typescript", None | Some("typescript")) => Some("typescript"),
         ("typescript", Some("tsx")) => Some("tsx"),
+        ("ruby", Some("gemfile")) => Some("ruby"),
         (_, None) => Some(family),
         ("bash" | "go" | "markdown" | "rbs" | "ruby" | "rust" | "toml", Some(dialect))
             if dialect == family =>

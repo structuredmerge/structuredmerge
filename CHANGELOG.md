@@ -20,6 +20,8 @@
 
 ### Added
 
+- Ruby's typed walk accepts the `gemfile` dialect. It pairs unqualified, non-block `source` and `gemspec` declarations by name, while source blocks still pair by their arguments.
+
 - Typed Ruby two-way merges accept `preference: "template"` to replace differing matched leaves. Set `add_template_only_nodes: false` to suppress template-only additions. The default retains every destination byte, and both modes verify the exact source of the output and reparse it. Template preference requires a structural merge result.
 
 - Expose `register_prism_parser` so bindings can explicitly select the bundled Prism parser for Ruby operations. Registration is idempotent and rejects an occupied `prism` ID when it belongs to another provider.

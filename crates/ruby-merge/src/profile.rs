@@ -51,7 +51,17 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
     }),
     names: None,
     pair_fields: None,
-    rules: &[
+    rules: &rules(KeyRule::With(key), KeyRule::Content),
+};
+
+/// Bundler's Gemfile DSL adds singleton declarations to the Ruby profile.
+pub const GEMFILE_PROFILE: MergeProfile = MergeProfile {
+    rules: &rules(KeyRule::With(gemfile_key), KeyRule::With(gemfile_key)),
+    ..RUBY_PROFILE
+};
+
+const fn rules(call: KeyRule, identifier: KeyRule) -> [KindRule; 24] {
+    [
         // Prism.
         KindRule {
             kind: "ProgramNode",
@@ -63,7 +73,7 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
         keyed("ModuleNode", MEMBERS),
         keyed("SingletonClassNode", MEMBERS),
         keyed("DefNode", None),
-        keyed("CallNode", BLOCK),
+        KindRule { kind: "CallNode", key: call, children: BLOCK, rank: None },
         keyed("ConstantWriteNode", None),
         keyed("ConstantOrWriteNode", None),
         keyed("ConstantPathWriteNode", None),
@@ -79,11 +89,28 @@ pub const RUBY_PROFILE: MergeProfile = MergeProfile {
         keyed("singleton_class", MEMBERS),
         keyed("method", None),
         keyed("singleton_method", None),
-        keyed("call", BLOCK),
+        KindRule { kind: "call", key: call, children: BLOCK, rank: None },
         keyed("assignment", None),
         keyed("operator_assignment", None),
-    ],
-};
+        KindRule { kind: "identifier", key: identifier, children: None, rank: None },
+    ]
+}
+
+fn gemfile_key(node: &ProfileNode<'_>) -> Option<String> {
+    let name = match node.node.kind.as_str() {
+        "CallNode" => node.fact("name")?,
+        "call" => node.field("method")?.text(),
+        "identifier" if node.text() == "gemspec" => "gemspec",
+        _ => return None,
+    };
+    if matches!(name, "source" | "gemspec")
+        && node.field("receiver").is_none()
+        && node.field("block").is_none()
+    {
+        return Some(format!("gemfile:{name}"));
+    }
+    key(node)
+}
 
 /// The identity of a statement, the same for either parser's tree.
 fn key(node: &ProfileNode<'_>) -> Option<String> {
