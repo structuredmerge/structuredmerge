@@ -6,10 +6,11 @@
 //! the wrapper is identified by, and shaped as, what it wraps. A method is
 //! identified by its name and whether it is a singleton method, an attribute
 //! by its kind and name. A member with no name of its own (`include`,
-//! `private`) is identified by its text.
+//! `private`) is identified by its text. A visibility switch constrains
+//! where new members can be inserted.
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
-use ast_merge::recursive_merge::ChildOrder::Unordered;
+use ast_merge::recursive_merge::{ChildOrder::Unordered, MergeNode};
 
 const fn group(level: &'static str, via: &'static [&'static str]) -> Option<ChildGroupRule> {
     Some(ChildGroupRule { level, order: Unordered, separator: None, opening: &[], via })
@@ -40,7 +41,7 @@ const DECLARATION_MEMBERS: ChildGroupRule = ChildGroupRule {
 pub const RBS_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
-    member_layout: None,
+    member_layout: Some(visibility_layout),
     pair_fields: None,
     rules: &[
         KindRule {
@@ -74,6 +75,14 @@ fn key(node: &ProfileNode<'_>) -> Option<String> {
         inner.child_of_kind(kind).map(|name| format!("{label}:{}", name.text()))
     };
     let field = || inner.field("name").map(|name| name.text());
+    let visibility = |key: String| {
+        let explicit = inner.child_of_kind("visibility").map(|visibility| visibility.text());
+        let fixed = explicit.or_else(|| inner.child_of_kind("self").map(|_| "public"));
+        match fixed {
+            Some(visibility) => format!("fixed:{visibility}:{key}"),
+            None => key,
+        }
+    };
     match inner.node.kind.as_str() {
         "class_decl" => Some(format!("class:{}", field()?)),
         "module_decl" => Some(format!("module:{}", field()?)),
@@ -89,14 +98,48 @@ fn key(node: &ProfileNode<'_>) -> Option<String> {
                 .filter(|child| child.node.field_name.as_deref() == Some("name"))
                 .map(|part| part.text())
                 .collect();
-            (!name.is_empty()).then(|| format!("def:{name}"))
+            (!name.is_empty()).then(|| visibility(format!("def:{name}")))
         }
         "attribute_member" => {
-            let kind = inner.children().find(|child| child.node.named)?;
-            Some(format!("{}:{}", kind.text().trim(), field()?))
+            let kind = inner
+                .children()
+                .find(|child| child.node.named && child.node.kind != "visibility")?;
+            let name = inner.child_of_kind("method_name")?.text();
+            let receiver = if inner.child_of_kind("self").is_some() { "self." } else { "" };
+            Some(visibility(format!("{}:{receiver}{name}", kind.text().trim())))
+        }
+        "visibility_member" => {
+            Some(format!("visibility:{}", inner.child_of_kind("visibility")?.text()))
         }
         "ivar_member" => Some(format!("ivar:{}", field()?)),
         "alias_member" => Some(format!("alias:{}", field()?)),
         _ => None,
+    }
+}
+
+/// An unqualified member uses the visibility of the section containing it.
+fn visibility_layout(level: &str, children: &mut [MergeNode]) {
+    if level != "members" {
+        return;
+    }
+    let mut visibility = "public";
+    for child in children {
+        let key = child.key.as_deref().unwrap_or_default();
+        if let Some(switch) = key.strip_prefix("visibility:") {
+            visibility = if switch == "private" { "private" } else { "public" };
+        }
+        child.rank = Some(u8::from(visibility == "private"));
+        let (effective, member) =
+            match key.strip_prefix("fixed:").and_then(|key| key.split_once(':')) {
+                Some((explicit, member)) => (explicit, member),
+                None if key.starts_with("def:") || key.starts_with("attr_") => (visibility, key),
+                _ => continue,
+            };
+        child.names.push(member.to_owned());
+        child.key = Some(if effective == "private" {
+            format!("private:{member}")
+        } else {
+            member.to_owned()
+        });
     }
 }
