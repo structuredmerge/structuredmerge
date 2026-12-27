@@ -42,6 +42,7 @@ pub const RBS_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
     names: None,
     member_layout: Some(visibility_layout),
+    group_filter: None,
     pair_fields: None,
     rules: &[
         KindRule {

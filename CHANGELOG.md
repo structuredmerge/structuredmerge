@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The Ruby walk descends into bracketed arrays in assignments, preserving member order and supplying a comma when combined additions need one. This works with Prism and tree-sitter.
+
 - The RBS merge entry point descends into matching classes, modules, and interfaces. It adds missing members while keeping destination signatures and preserving public and private sections.
 
 - The Ruby walk respects bare visibility switches in class and module bodies. Adding a private method no longer makes existing public methods private, and a method already declared in another visibility section is kept once.

@@ -180,6 +180,7 @@ impl PrismProvider {
 /// Prism reports closing delimiters as locations rather than child nodes.
 fn closing_delimiter<'pr>(node: &ruby_prism::Node<'pr>) -> Option<ruby_prism::Location<'pr>> {
     match node {
+        ruby_prism::Node::ArrayNode { .. } => node.as_array_node()?.closing_loc(),
         ruby_prism::Node::BlockNode { .. } => Some(node.as_block_node()?.closing_loc()),
         ruby_prism::Node::ClassNode { .. } => Some(node.as_class_node()?.end_keyword_loc()),
         ruby_prism::Node::ModuleNode { .. } => Some(node.as_module_node()?.end_keyword_loc()),
