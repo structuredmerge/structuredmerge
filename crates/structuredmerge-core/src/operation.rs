@@ -74,6 +74,13 @@ pub struct DirectionalMergePolicy {
     pub render_policy: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_policy: Option<String>,
+    /// Which side supplies a differing matched leaf in a Ruby merge.
+    /// The default, `destination`, retains every current byte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preference: Option<String>,
+    /// Whether to add nodes found only in the template. Defaults to true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_template_only_nodes: Option<bool>,
     #[serde(flatten)]
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
@@ -120,6 +127,18 @@ impl OperationPolicy {
             Self::Diff2(_) => OperationKind::Diff2,
             Self::Merge2(_) => OperationKind::Merge2,
             Self::Merge3(_) => OperationKind::Merge3,
+        }
+    }
+
+    pub(crate) fn prefers_template(&self) -> bool {
+        matches!(self, Self::Merge2(policy) if policy.preference.as_deref() == Some("template"))
+    }
+
+    pub(crate) fn directional_strategy(&self) -> &'static str {
+        if self.prefers_template() {
+            "directional-template-preferred"
+        } else {
+            "directional-source-plan"
         }
     }
 

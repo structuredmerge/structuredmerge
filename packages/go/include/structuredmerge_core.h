@@ -3177,6 +3177,35 @@ char *smc_directional_merge_policy_render_policy(SmcHandle handle);
 char *smc_directional_merge_policy_fallback_policy(SmcHandle handle);
 
 /**
+ * Get the `preference` field from a `DirectionalMergePolicy`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_directional_merge_policy_preference(SmcHandle handle);
+
+/**
+ * Get the `add_template_only_nodes` field from a `DirectionalMergePolicy`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+int32_t smc_directional_merge_policy_add_template_only_nodes(SmcHandle handle);
+
+/**
+ * Report whether the `add_template_only_nodes` field on a `DirectionalMergePolicy` is `Some`.
+ *
+ * `smc_directional_merge_policy_add_template_only_nodes` cannot distinguish a `None` field from a
+ * legitimate zero-valued `Some` at the C ABI boundary -- there is no null representation for a
+ * numeric return, so both collapse to the same sentinel. Call this function first: `1` means
+ * the field getter's return value is meaningful, `0` means the field is absent and the getter's
+ * sentinel must be ignored, `-1` reports an invalid handle (see `smc_last_error_code`).
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+int32_t smc_directional_merge_policy_has_add_template_only_nodes(SmcHandle handle);
+
+/**
  * Get the `extra` field from a `DirectionalMergePolicy`.
  * A non-null returned pointer is owned by the caller.
  * It must be freed with `smc_free_string`.

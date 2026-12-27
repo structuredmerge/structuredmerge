@@ -20,6 +20,8 @@
 
 ### Added
 
+- Typed Ruby two-way merges accept `preference: "template"` to replace differing matched leaves. Set `add_template_only_nodes: false` to suppress template-only additions. The default retains every destination byte, and both modes verify the exact source of the output and reparse it. Template preference requires a structural merge result.
+
 - Expose `register_prism_parser` so bindings can explicitly select the bundled Prism parser for Ruby operations. Registration is idempotent and rejects an occupied `prism` ID when it belongs to another provider.
 
 - **A merge writes a separator where it has none to copy.** A member that gains a sibling gains the separator its group's profile declares (`,` in JSON objects and arrays, TOML arrays and inline tables), as a node added to a tree would. `{"x":{"add":2}}` merged into `{"x":{"keep":1}}` is now `{"x":{"add":2,"keep":1}}`, and both sides adding the first member of `{}` merge. A separator is still copied when the group, or the file, has one, so its spacing is the file's.
