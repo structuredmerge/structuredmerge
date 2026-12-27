@@ -9,6 +9,8 @@
 //! A pair written below a table header belongs to that table, so the pairs
 //! of a document come before its tables, and a header before its pairs.
 
+use std::fmt::Write;
+
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 
@@ -72,11 +74,76 @@ pub const TOML_PROFILE: MergeProfile = MergeProfile {
     ],
 };
 
-/// `label:` and the key a pair or a table header is written with, without
-/// the space TOML allows around the dots of a dotted key.
+/// Encode a key by its components so a quoted dot never becomes a path separator.
 fn header_key(node: &ProfileNode<'_>, label: &str) -> Option<String> {
-    let key =
-        node.children().find(|child| child.node.named && child.node.kind.ends_with("_key"))?;
-    let text: String = key.children().map(|part| part.text()).collect();
-    Some(format!("{label}:{}", if text.is_empty() { key.text() } else { text.as_str() }))
+    let key = node.children().find(|child| KEYS.contains(&child.node.kind.as_str()))?;
+    let mut output = format!("{label}:");
+    append_key(&key, &mut output)?;
+    Some(output)
+}
+
+fn append_key(key: &ProfileNode<'_>, output: &mut String) -> Option<()> {
+    match key.node.kind.as_str() {
+        "bare_key" => output.push_str(key.text()),
+        "dotted_key" => {
+            for (index, child) in key.children().filter(|child| child.node.named).enumerate() {
+                if index > 0 {
+                    output.push('.');
+                }
+                append_key(&child, output)?;
+            }
+        }
+        "quoted_key" => {
+            let text = key.text();
+            let value = if let Some(literal) = text.strip_prefix('\'') {
+                literal.strip_suffix('\'')?.to_owned()
+            } else {
+                decode_basic_key(text.strip_prefix('"')?.strip_suffix('"')?)?
+            };
+            if !value.is_empty()
+                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+            {
+                output.push_str(&value);
+            } else {
+                write!(output, "{value:?}").ok()?;
+            }
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+fn decode_basic_key(text: &str) -> Option<String> {
+    let mut chars = text.chars();
+    let mut decoded = String::new();
+    while let Some(character) = chars.next() {
+        decoded.push(if character != '\\' {
+            character
+        } else {
+            match chars.next()? {
+                '"' => '"',
+                '\\' => '\\',
+                'b' => '\u{08}',
+                'e' => '\u{1b}',
+                'f' => '\u{0c}',
+                'n' => '\n',
+                'r' => '\r',
+                't' => '\t',
+                escape @ ('x' | 'u' | 'U') => {
+                    let width = match escape {
+                        'x' => 2,
+                        'u' => 4,
+                        _ => 8,
+                    };
+                    let mut value = 0;
+                    for _ in 0..width {
+                        value = value * 16 + chars.next()?.to_digit(16)?;
+                    }
+                    char::from_u32(value)?
+                }
+                _ => return None,
+            }
+        });
+    }
+    Some(decoded)
 }

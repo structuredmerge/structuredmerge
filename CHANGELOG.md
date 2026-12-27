@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The TOML walk matches bare, literal-quoted, and basic-quoted spellings of the same key. A dot inside a quoted key stays part of that key.
+
 - An empty RBS class, module, or interface can receive its first members from both sides of a three-way merge. The walk aligns the declaration header and closing keyword around the added members.
 
 - The Ruby walk matches calls whose first argument is the same plain Ruby string in single or double quotes. A Gemfile merge keeps one declaration when the two inputs quote the same gem name differently.
@@ -39,7 +41,7 @@
 
 - Add a TOML profile for the recursive walk (`toml_merge::profile::TOML_PROFILE`, `toml_merge::recursive::merge`). A document is an unordered group of its pairs and tables; a table is an unordered group of pairs; an inline table and an array are comma-separated groups, on one line or many; the elements of an array of tables pair by occurrence. Pairs of the document are ranked above its tables, so an added pair never lands inside a table. Both sides can add a pair to one table, or a table at the end, where Git conflicts.
   - `ChildGroupRule::opening` names kinds of children that are part of the line a node opens with, not members: the key in a table header, for a grammar that gives a table no body node.
-  - **Known gaps:** `[a]` with `b = 1` and `a.b = 1` are different keys. A key written quoted and bare is two keys. `toml_merge::merge_toml` is still the older engine.
+  - **Known gaps:** `[a]` with `b = 1` and `a.b = 1` are different keys. `toml_merge::merge_toml` is still the older engine.
 
 - Add the operation profile `kernel.toml.document.v1` (provider `kernel.toml`, family `toml`): TOML `merge2` and `merge3` through `execute_operation`, by the recursive walk. It declares merges only: TOML has no owner model, so `analyze` and `diff2` are refused with `operation.unsupported_requirements`. Input the parser rejects is merged as text with a `parse.rejected_merged_as_text` warning in `merge3`. The operation catalog now lists nine profiles.
 
