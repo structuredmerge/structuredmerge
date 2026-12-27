@@ -6,11 +6,12 @@ use std::collections::HashMap;
 
 use ast_merge::{
     CommentAttachment, CommentRegion, Diagnostic, DiagnosticCategory, DiagnosticSeverity,
-    LayoutGap, MergeResult, ParseResult, SourceEdit, apply_source_edits,
-    augment_normalized_comments_with_owners, match_owner_paths, normalized_layout_owners_for_kinds,
+    LayoutGap, MergeResult, ParseResult, augment_normalized_comments_with_owners,
+    match_owner_paths, normalized_layout_owners_for_kinds,
 };
 use tree_haver::{
-    AnalysisHandle, NormalizedTreeNode, ParserRequest, parse_normalized_with_language_pack,
+    AnalysisHandle, NormalizedParseResult, NormalizedTreeNode, ParserRequest,
+    parse_normalized_with_language_pack,
 };
 
 pub const PACKAGE_NAME: &str = "rbs-merge";
@@ -137,23 +138,14 @@ fn collect_owners(nodes: &[NormalizedTreeNode]) -> Vec<RbsOwner> {
         .collect()
 }
 
-pub fn parse_rbs(source: &str, dialect: RbsDialect) -> ParseResult<RbsAnalysis> {
+fn parse_document(source: &str) -> Result<NormalizedParseResult, Vec<String>> {
     let parsed = parse_normalized_with_language_pack(&ParserRequest {
         source: source.to_string(),
         language: "rbs".to_string(),
         dialect: Some("rbs".to_string()),
     });
     if !parsed.ok {
-        return ParseResult {
-            ok: false,
-            diagnostics: parsed
-                .diagnostics
-                .into_iter()
-                .map(|message| diagnostic(DiagnosticCategory::ParseError, message))
-                .collect(),
-            analysis: None,
-            policies: vec![],
-        };
+        return Err(parsed.diagnostics);
     }
 
     let nodes_by_id =
@@ -165,19 +157,29 @@ pub fn parse_rbs(source: &str, dialect: RbsDialect) -> ParseResult<RbsAnalysis> 
         })
     });
     if let Some(node) = unsupported_top_level {
-        return ParseResult {
-            ok: false,
-            diagnostics: vec![diagnostic(
-                DiagnosticCategory::ParseError,
-                format!(
-                    "RBS merge requires document syntax; unsupported top-level {} node",
-                    node.kind
-                ),
-            )],
-            analysis: None,
-            policies: vec![],
-        };
+        return Err(vec![format!(
+            "RBS merge requires document syntax; unsupported top-level {} node",
+            node.kind
+        )]);
     }
+    Ok(parsed)
+}
+
+pub fn parse_rbs(source: &str, dialect: RbsDialect) -> ParseResult<RbsAnalysis> {
+    let parsed = match parse_document(source) {
+        Ok(parsed) => parsed,
+        Err(messages) => {
+            return ParseResult {
+                ok: false,
+                diagnostics: messages
+                    .into_iter()
+                    .map(|message| diagnostic(DiagnosticCategory::ParseError, message))
+                    .collect(),
+                analysis: None,
+                policies: vec![],
+            };
+        }
+    };
 
     let layout_owners =
         match normalized_layout_owners_for_kinds(source, &parsed.root_id, &parsed.nodes, &["decl"])
@@ -257,85 +259,13 @@ pub fn match_rbs_owners(template: &RbsAnalysis, destination: &RbsAnalysis) -> Rb
 pub fn merge_rbs(
     template_source: &str,
     destination_source: &str,
-    dialect: RbsDialect,
+    _dialect: RbsDialect,
 ) -> MergeResult<String> {
-    let template = parse_rbs(template_source, dialect);
-    if !template.ok {
-        return MergeResult {
-            ok: false,
-            diagnostics: template.diagnostics,
-            output: None,
-            policies: vec![],
-        };
-    }
-    let destination = parse_rbs(destination_source, dialect);
-    if !destination.ok {
-        return MergeResult {
-            ok: false,
-            diagnostics: destination
-                .diagnostics
-                .into_iter()
-                .map(|entry| Diagnostic {
-                    category: if entry.category == DiagnosticCategory::ParseError {
-                        DiagnosticCategory::DestinationParseError
-                    } else {
-                        entry.category
-                    },
-                    ..entry
-                })
-                .collect(),
-            output: None,
-            policies: vec![],
-        };
-    }
+    use ast_merge::merge_profile::{build_merge_tree, merge_profile_two_way};
 
-    let template = template.analysis.expect("template analysis");
-    let destination = destination.analysis.expect("destination analysis");
-    let matches = match_owner_paths(
-        &template.owners,
-        &destination.owners,
-        |owner| owner.path.as_str(),
-        |owner| owner.path.as_str(),
-    );
-    let additions = matches
-        .unmatched_template
-        .iter()
-        .map(|index| template.owners[*index].source_fragment.trim().to_string())
-        .filter(|source| !source.is_empty())
-        .collect::<Vec<_>>();
-    if additions.is_empty() {
-        return MergeResult {
-            ok: true,
-            diagnostics: vec![],
-            output: Some(destination_source.to_string()),
-            policies: vec![],
-        };
-    }
-
-    let mut insertion = String::new();
-    if !destination_source.is_empty() && !destination_source.ends_with('\n') {
-        insertion.push('\n');
-    }
-    if !destination_source.is_empty() && !destination_source.ends_with("\n\n") {
-        insertion.push('\n');
-    }
-    insertion.push_str(&additions.join("\n\n"));
-    insertion.push('\n');
-    match apply_source_edits(
-        destination_source,
-        &[SourceEdit::insert(destination_source.len(), insertion)],
-    ) {
-        Ok(output) => {
-            MergeResult { ok: true, diagnostics: vec![], output: Some(output), policies: vec![] }
-        }
-        Err(error) => MergeResult {
-            ok: false,
-            diagnostics: vec![diagnostic(
-                DiagnosticCategory::ConfigurationError,
-                error.to_string(),
-            )],
-            output: None,
-            policies: vec![],
-        },
-    }
+    let tree = |source: &str| {
+        let parsed = parse_document(source).map_err(|messages| messages.join("; "))?;
+        build_merge_tree(source, &parsed.nodes, &parsed.root_id, &profile::RBS_PROFILE)
+    };
+    merge_profile_two_way(&tree, template_source, destination_source)
 }

@@ -278,8 +278,6 @@ pub fn merge_language_pack_two_way(
     template: &str,
     destination: &str,
 ) -> crate::MergeResult<String> {
-    use crate::{DiagnosticCategory, MergeResult, diagnostics::error_diagnostic};
-
     let tree = |source: &str| {
         let parsed = tree_haver::parse_normalized_with_language_pack(&tree_haver::ParserRequest {
             source: source.to_owned(),
@@ -291,13 +289,25 @@ pub fn merge_language_pack_two_way(
         }
         build_merge_tree(source, &parsed.nodes, &parsed.root_id, profile)
     };
+    merge_profile_two_way(&tree, template, destination)
+}
+
+/// Run a profile's destination-preferred two-way merge and report which
+/// input could not be parsed.
+pub fn merge_profile_two_way(
+    tree: &dyn Fn(&str) -> Result<MergeNode, String>,
+    template: &str,
+    destination: &str,
+) -> crate::MergeResult<String> {
+    use crate::{DiagnosticCategory, MergeResult, diagnostics::error_diagnostic};
+
     let result = (|| {
         let theirs = tree(template)
             .map_err(|message| error_diagnostic(DiagnosticCategory::ParseError, message))?;
         let ours = tree(destination).map_err(|message| {
             error_diagnostic(DiagnosticCategory::DestinationParseError, message)
         })?;
-        merge_two_way_from_trees(&tree, template, destination, &ours, &theirs)
+        merge_two_way_from_trees(tree, template, destination, &ours, &theirs)
             .map_err(|message| error_diagnostic(DiagnosticCategory::MergeConflict, message))
     })();
     match result {
