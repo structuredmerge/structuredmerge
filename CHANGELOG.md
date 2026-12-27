@@ -61,6 +61,8 @@
 
 ### Changed
 
+- Built-in directory template sessions now use the recursive walk for Markdown, TOML, and Ruby, including the Gemfile profile for Bundler files.
+
 - A JSON `merge3` no longer fails on what its dialect refuses though the parser accepted it (a comment in strict JSON, JSON5 syntax in JSONC). The files are merged as text, and a non-blocking `parse_error` warning (`json.strict_comment_rejected`, `json.dialect_rejected`) names the source. `merge2` still stops, as it does for input a parser rejects. A text merge is valid evidence when an input parse failed or such a warning names a source.
 
 - **JSON and Git-JSON common merges are the recursive walk** (`kernel.json.nested.v1` `merge3` and `merge2`, `kernel.git.json.v1` `merge3`). The kernel's own JSON merge path, its edit-replay evidence and the Git conflict renderer behind it are removed.

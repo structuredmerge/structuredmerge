@@ -3523,3 +3523,30 @@ fn ruby_adapter(entry: &TemplateExecutionPlanEntry) -> ast_merge::MergeResult<St
     let destination = entry.destination_content.clone().unwrap_or_default();
     merge_ruby(&template, &destination, RubyDialect::Ruby)
 }
+
+#[test]
+fn the_default_template_registry_walks_into_empty_ruby_blocks() {
+    let root =
+        std::env::temp_dir().join(format!("structuredmerge-template-walk-{}", std::process::id()));
+    let template = root.join("template");
+    let destination = root.join("destination");
+    fs::create_dir_all(&template).unwrap();
+    fs::create_dir_all(&destination).unwrap();
+    fs::write(template.join("Gemfile"), "group :test do\n  gem 'rspec'\nend\n").unwrap();
+    fs::write(destination.join("Gemfile"), "group :test do\nend # current\n").unwrap();
+
+    apply_template_directory_session_with_default_registry_to_directory(
+        &template,
+        &destination,
+        &TemplateDestinationContext::default(),
+        TemplateStrategy::Merge,
+        &[],
+        &HashMap::new(),
+        None,
+        &default_template_token_config(),
+    )
+    .unwrap();
+    let actual = fs::read_to_string(destination.join("Gemfile")).unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert_eq!(actual, "group :test do\n  gem 'rspec'\nend # current\n");
+}
