@@ -285,13 +285,9 @@ fn conforms_to_mini_template_tree_multi_family_merge_callback_fixture() {
         multi_family_merge_callback,
         &default_template_token_config(),
     );
-    let mut expected = serde_json::from_value::<TemplateTreeRunResult>(fixture["expected"].clone())
+    let expected = serde_json::from_value::<TemplateTreeRunResult>(fixture["expected"].clone())
         .expect("expected should deserialize");
 
-    expected.apply_result.result_files.insert(
-        "lib/greeter.rb".to_owned(),
-        fixture["recursive_ruby_output"].as_str().unwrap().to_owned(),
-    );
     assert_eq!(actual, expected);
 }
 
@@ -345,14 +341,10 @@ fn conforms_to_mini_template_tree_directory_apply_convergence_fixture() {
 
     let actual_files =
         read_relative_file_tree(&destination_root).expect("applied destination should be readable");
-    let mut expected_files = serde_json::from_value::<HashMap<String, String>>(
+    let expected_files = serde_json::from_value::<HashMap<String, String>>(
         fixture["expected_destination_files"].clone(),
     )
     .expect("expected_destination_files should deserialize");
-    expected_files.insert(
-        "lib/greeter.rb".to_owned(),
-        fixture["recursive_ruby_output"].as_str().unwrap().to_owned(),
-    );
     assert_eq!(actual_files, expected_files);
 
     let second_run = apply_template_tree_execution_to_directory(

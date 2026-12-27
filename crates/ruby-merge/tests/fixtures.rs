@@ -46,13 +46,7 @@ fn assert_merge_fixture(parts: &[&str]) {
         RubyDialect::Ruby,
     );
     assert!(result.ok, "{:?}", result.diagnostics);
-    assert_eq!(
-        result.output.as_deref(),
-        fixture["expected"]["recursive_output"]
-            .as_str()
-            .or_else(|| fixture["expected"]["output"].as_str()),
-        "{parts:?}"
-    );
+    assert_eq!(result.output.as_deref(), fixture["expected"]["output"].as_str(), "{parts:?}");
 }
 
 #[test]
@@ -193,10 +187,7 @@ fn conforms_to_ruby_fixtures() {
         RubyDialect::Ruby,
     );
     assert!(merge_result.ok);
-    assert_eq!(
-        merge_result.output.as_deref(),
-        merge_fixture["expected"]["recursive_output"].as_str()
-    );
+    assert_eq!(merge_result.output.as_deref(), merge_fixture["expected"]["output"].as_str());
 
     let invalid_template_fixture =
         read_fixture(&["ruby", "slice-287-merge", "invalid-template.json"]);
