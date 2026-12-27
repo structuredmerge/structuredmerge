@@ -9,7 +9,10 @@
 //! A pair written below a table header belongs to that table, so the pairs
 //! of a document come before its tables, and a header before its pairs.
 
-use std::{collections::HashMap, fmt::Write};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+};
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::{
@@ -87,6 +90,7 @@ fn validate_definitions(node: &MergeNode) -> Result<(), String> {
     let MergeShape::Group { children, .. } = &node.shape else { return Ok(()) };
     let mut seen = HashMap::new();
     let mut arrays = HashMap::<&str, usize>::new();
+    let mut earlier_ancestors = HashSet::new();
     for (index, child) in children.iter().enumerate() {
         if let Some((kind @ ("key" | "table" | "tables"), path)) =
             child.key.as_deref().and_then(|key| key.split_once(':'))
@@ -102,9 +106,16 @@ fn validate_definitions(node: &MergeNode) -> Result<(), String> {
                 return Err(format!("Duplicate or conflicting TOML definition {path}."));
             }
             if kind == "tables" {
+                if earlier_ancestors.contains(&(parent, path)) {
+                    return Err(format!(
+                        "TOML array of tables {path} must precede definitions in its elements."
+                    ));
+                }
                 arrays.retain(|array, _| !is_descendant(array, path));
                 arrays.insert(path, index);
             }
+            earlier_ancestors
+                .extend(path.match_indices('.').map(|(dot, _)| (parent, &path[..dot])));
         }
         validate_definitions(child)?;
     }
