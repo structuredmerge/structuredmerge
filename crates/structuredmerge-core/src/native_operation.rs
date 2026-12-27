@@ -843,6 +843,9 @@ pub(crate) fn execute_native_operation_with_service(
         "markdown" => Some(markdown_merge::recursive::merge),
         "python" => Some(python_merge::recursive::merge),
         "rbs" => Some(rbs_merge::recursive::merge),
+        "ruby" if input.provider_selection.dialect.as_deref() == Some("gemfile") => {
+            Some(ruby_merge::recursive::merge_gemfile)
+        }
         "ruby" => Some(ruby_merge::recursive::merge),
         "rust" => Some(rust_merge::recursive::merge),
         "toml" => Some(toml_merge::recursive::merge),

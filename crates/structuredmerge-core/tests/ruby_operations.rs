@@ -267,3 +267,21 @@ fn ruby_two_way_merge_only_replaces_matching_members_when_template_is_preferred(
         assert!(unsupported.output.is_none(), "{backend}");
     }
 }
+
+#[test]
+fn the_gemfile_dialect_merges_the_global_source_and_gemspec_once() {
+    let texts = [
+        "source 'https://gem.coop'\ngemspec\nsource 'https://example.org' do\n  gem 'a'\nend\n",
+        "source 'https://rubygems.org'\ngemspec path: 'old'\ngem 'local'\n",
+    ];
+    let expected = "source 'https://gem.coop'\ngemspec\nsource 'https://example.org' do\n  gem 'a'\nend\ngem 'local'\n";
+    for backend in BACKENDS {
+        let mut input = serde_json::to_value(request("merge2", &texts)).unwrap();
+        input["provider_selection"]["dialect"] = json!("gemfile");
+        input["parser_selection"]["backend"] = json!(backend);
+        input["policy"]["preference"] = json!("template");
+        let (result, _) = run(serde_json::from_value(input).unwrap());
+        assert!(result.ok, "{backend}: {:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some(expected), "{backend}");
+    }
+}
