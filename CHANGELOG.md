@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The Ruby walk matches calls whose first argument is the same plain Ruby string in single or double quotes. A Gemfile merge keeps one declaration when the two inputs quote the same gem name differently.
+
 - Three-way TOML merges keep distinct pairs added to the same empty inline table, even when both sides add spaces inside the braces. The walk writes the comma between the pairs if no input has one to copy.
 
 - A member a two-way merge adds from the template brings the blank line that followed it there, when the current member that now follows it has none above it. The template wrote that line to keep the addition apart from what follows, so it is the addition's. It was lost when the current file's first member had a comment above it (`gem "a"`, a blank line, `gem "b"` merged into `# mine` / `gem "b"` gave `gem "a"` directly above `# mine`), and when the member that follows is one only the current file has. A current member that has its own blank line keeps it, and none is added.

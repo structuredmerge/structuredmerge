@@ -207,3 +207,26 @@ fn a_ruby_template_addition_brings_the_blank_line_below_it() {
         }
     }
 }
+
+#[test]
+fn changing_the_quotes_of_a_plain_call_argument_does_not_add_a_second_call() {
+    let template = "gem 'rake', '~> 13'\ngem 'rspec'\n";
+    let destination = "gem \"rake\", \"~> 12\"\n";
+    for (parser, tree) in PARSERS {
+        assert_eq!(
+            merge_text_two_way(&tree, template, destination).as_deref(),
+            Ok("gem \"rake\", \"~> 12\"\ngem 'rspec'\n"),
+            "{parser}"
+        );
+    }
+}
+
+#[test]
+fn a_literal_argument_and_an_interpolated_argument_are_distinct() {
+    let template = "gem '#{name}'\n";
+    let destination = "gem \"#{name}\"\n";
+    for (parser, tree) in PARSERS {
+        let output = merge_text_two_way(&tree, template, destination).unwrap();
+        assert!(output.contains(template) && output.contains(destination), "{parser}: {output}");
+    }
+}
