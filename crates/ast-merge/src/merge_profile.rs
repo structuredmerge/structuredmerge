@@ -261,12 +261,77 @@ pub fn merge_text_two_way(
     destination: &str,
 ) -> Result<String, String> {
     let (ours, theirs) = (tree(destination)?, tree(template)?);
+    merge_two_way_from_trees(tree, template, destination, &ours, &theirs)
+}
+
+/// Merge a template with a declared language-pack profile. Reparse output
+/// with the same grammar and distinguish template and destination failures.
+pub fn merge_language_pack_two_way(
+    language: &str,
+    profile: &MergeProfile,
+    template: &str,
+    destination: &str,
+) -> crate::MergeResult<String> {
+    use crate::{DiagnosticCategory, MergeResult, diagnostics::error_diagnostic};
+
+    let tree = |source: &str| {
+        let parsed = tree_haver::parse_normalized_with_language_pack(&tree_haver::ParserRequest {
+            source: source.to_owned(),
+            language: language.to_owned(),
+            dialect: None,
+        });
+        if !parsed.ok {
+            return Err(parsed.diagnostics.join("; "));
+        }
+        build_merge_tree(source, &parsed.nodes, &parsed.root_id, profile)
+    };
+    let result = (|| {
+        let theirs = tree(template)
+            .map_err(|message| error_diagnostic(DiagnosticCategory::ParseError, message))?;
+        let ours = tree(destination).map_err(|message| {
+            error_diagnostic(DiagnosticCategory::DestinationParseError, message)
+        })?;
+        merge_two_way_from_trees(&tree, template, destination, &ours, &theirs)
+            .map_err(|message| error_diagnostic(DiagnosticCategory::MergeConflict, message))
+    })();
+    match result {
+        Ok(output) => {
+            MergeResult { ok: true, output: Some(output), diagnostics: vec![], policies: vec![] }
+        }
+        Err(diagnostic) => {
+            MergeResult { ok: false, output: None, diagnostics: vec![diagnostic], policies: vec![] }
+        }
+    }
+}
+
+fn merge_two_way_from_trees(
+    tree: &dyn Fn(&str) -> Result<MergeNode, String>,
+    template: &str,
+    destination: &str,
+    ours: &MergeNode,
+    theirs: &MergeNode,
+) -> Result<String, String> {
     let sources = MergeSources { base: "", ours: destination, theirs: template };
     let accepted =
-        |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &ours, &theirs));
+        |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, ours, theirs));
     let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
-    let merged = merge_with_floor(sources, Some((None, &ours, &theirs)), mode, &accepted);
-    merged.outcome.is_clean().then_some(merged.output).ok_or("two-way merge left a conflict".into())
+    let merged = merge_with_floor(sources, Some((None, ours, theirs)), mode, &accepted);
+    if !merged.outcome.is_clean() {
+        return Err("two-way merge left a conflict".into());
+    }
+    let mut retained = 0;
+    for piece in &merged.outcome.pieces {
+        if piece.revision == crate::SourceRevision::Ours
+            && piece.written.is_none()
+            && piece.range.start == retained
+        {
+            retained = piece.range.end;
+        }
+    }
+    if retained != destination.len() {
+        return Err("two-way merge did not retain every destination byte in order".into());
+    }
+    Ok(merged.output)
 }
 
 struct Builder<'a> {

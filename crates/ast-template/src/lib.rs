@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 #![allow(clippy::too_many_arguments, clippy::iter_cloned_collect)]
 
+use ast_merge::merge_profile::{MergeProfile, merge_language_pack_two_way};
 use ast_merge::{
     TemplateDestinationContext, TemplateExecutionPlanEntry, TemplateStrategy,
     TemplateStrategyOverride, TemplateTokenConfig, TemplateTreeRunResult,
@@ -8,8 +9,8 @@ use ast_merge::{
     plan_template_tree_execution_from_directories, report_template_directory_runner,
     resolve_template_tokens,
 };
-use markdown_merge::{MarkdownDialect, merge_markdown};
-use ruby_merge::{RubyDialect, merge_ruby};
+use markdown_merge::profile::MARKDOWN_PROFILE;
+use ruby_merge::profile::{GEMFILE_PROFILE, RUBY_PROFILE};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
@@ -17,7 +18,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
-use toml_merge::{TomlDialect, merge_toml};
+use toml_merge::profile::TOML_PROFILE;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1488,21 +1489,30 @@ pub fn apply_template_directory_session_with_default_registry_to_directory(
 }
 
 fn markdown_family_adapter(entry: &TemplateExecutionPlanEntry) -> ast_merge::MergeResult<String> {
-    let template = entry.prepared_template_content.clone().unwrap_or_default();
-    let destination = entry.destination_content.clone().unwrap_or_default();
-    merge_markdown(&template, &destination, MarkdownDialect::Markdown)
+    merge_entry_with_profile(entry, "markdown", &MARKDOWN_PROFILE)
 }
 
 fn toml_family_adapter(entry: &TemplateExecutionPlanEntry) -> ast_merge::MergeResult<String> {
-    let template = entry.prepared_template_content.clone().unwrap_or_default();
-    let destination = entry.destination_content.clone().unwrap_or_default();
-    merge_toml(&template, &destination, TomlDialect::Toml, None)
+    merge_entry_with_profile(entry, "toml", &TOML_PROFILE)
 }
 
 fn ruby_family_adapter(entry: &TemplateExecutionPlanEntry) -> ast_merge::MergeResult<String> {
-    let template = entry.prepared_template_content.clone().unwrap_or_default();
-    let destination = entry.destination_content.clone().unwrap_or_default();
-    merge_ruby(&template, &destination, RubyDialect::Ruby)
+    let profile =
+        if entry.classification.file_type == "gemfile" { &GEMFILE_PROFILE } else { &RUBY_PROFILE };
+    merge_entry_with_profile(entry, "ruby", profile)
+}
+
+fn merge_entry_with_profile(
+    entry: &TemplateExecutionPlanEntry,
+    language: &str,
+    profile: &MergeProfile,
+) -> ast_merge::MergeResult<String> {
+    merge_language_pack_two_way(
+        language,
+        profile,
+        entry.prepared_template_content.as_deref().unwrap_or_default(),
+        entry.destination_content.as_deref().unwrap_or_default(),
+    )
 }
 
 pub fn required_families(entries: &[TemplateExecutionPlanEntry]) -> Vec<String> {
