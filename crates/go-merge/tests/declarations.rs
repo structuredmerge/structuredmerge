@@ -90,3 +90,23 @@ fn both_sides_adding_one_declaration_add_it_once() {
     let other = "package p\n\nconst (\n\tA = 2\n)\n\nfunc f() {}\n";
     assert!(!merge_text(&tree, base, ours, other).conflicts.is_empty());
 }
+
+#[test]
+fn three_way_go_import_lands_above_added_function() {
+    let base = "package p\n\nfunc A() {}\n";
+    let ours = "package p\n\nfunc B() {}\n\nfunc A() {}\n";
+    let theirs = "package p\n\nimport \"fmt\"\n\nfunc A() {}\n";
+    let merged = merge_text(&tree, base, ours, theirs);
+    assert!(merged.conflicts.is_empty(), "{:?}", merged.conflicts);
+    let output = merged.output.unwrap();
+    assert!(output.find("import \"fmt\"").unwrap() < output.find("func B()").unwrap(), "{output}");
+}
+
+#[test]
+fn const_block_without_iota_prunes_known_constants_and_keeps_new_ones() {
+    let merged =
+        two_way("package p\n\nconst (\n\ta = 1\n\td = 1\n)\n", "package p\n\nconst a = 2\n");
+    assert!(merged.contains("d = 1"), "{merged}");
+    assert!(merged.contains("const a = 2"), "{merged}");
+    assert_eq!(merged.matches("a =").count(), 1, "{merged}");
+}

@@ -1760,27 +1760,58 @@ impl<'a> Walk<'a> {
                 start = end;
             }
         }
-        let mut sequence: Vec<(Option<String>, bool)> =
-            order.into_iter().map(|id| (id, true)).collect();
+        let mut sequence: Vec<(Option<String>, bool, Option<u8>)> = order
+            .into_iter()
+            .map(|id| {
+                let rank = find(ours, &id)
+                    .and_then(|i| ours[i].node.rank)
+                    .or_else(|| find(theirs, &id).and_then(|i| theirs[i].node.rank));
+                (id, true, rank)
+            })
+            .collect();
         for (side, mine) in [(ours, true), (theirs, false)] {
             let mut above: Option<&Option<String>> = None;
             for item in side {
-                if sequence.iter().any(|(id, _)| id == &item.id) {
+                if sequence.iter().any(|(id, _, _)| id == &item.id) {
                     above = Some(&item.id);
                     continue;
                 }
                 let mut at = above
-                    .and_then(|above| sequence.iter().position(|(id, _)| id == above))
+                    .and_then(|above| sequence.iter().position(|(id, _, _)| id == above))
                     .map_or(0, |at| at + 1);
-                // Ours comes first where both sides put something.
-                while !mine && sequence.get(at).is_some_and(|(_, shared)| !shared) {
+                // Ours comes first where both sides put something of compatible rank.
+                while !mine
+                    && sequence.get(at).is_some_and(|(_, shared, other_rank)| {
+                        !shared
+                            && item
+                                .node
+                                .rank
+                                .is_none_or(|rank| other_rank.is_none_or(|other| other <= rank))
+                    })
+                {
                     at += 1;
                 }
-                sequence.insert(at, (item.id.clone(), false));
+                if let Some(rank) = item.node.rank {
+                    let after = sequence
+                        .iter()
+                        .rposition(|(_, _, other)| other.is_some_and(|other| other < rank))
+                        .map_or(0, |last| last + 1);
+                    let before = sequence
+                        .iter()
+                        .position(|(_, _, other)| other.is_some_and(|other| other > rank))
+                        .unwrap_or(sequence.len());
+                    let ordered = !sequence[before..]
+                        .iter()
+                        .any(|(_, _, other)| other.is_some_and(|other| other <= rank));
+                    if after <= before && ordered {
+                        at = at.clamp(after, before);
+                    }
+                }
+                sequence.insert(at, (item.id.clone(), false, item.node.rank));
                 above = Some(&item.id);
             }
         }
-        for (id, _) in &sequence {
+        for (id, _, _) in &sequence {
             let base = find(base, id).map(|index| &base[index]);
             let ours = find(ours, id).map(|index| &ours[index]);
             let theirs = find(theirs, id).map(|index| &theirs[index]);
@@ -2133,10 +2164,15 @@ impl<'a> Walk<'a> {
         let mut waiting = 0;
         let mut next_group = 0;
         // Template-only children with no sibling above them go below the
-        // text the destination opens with: a comment that belongs to no
-        // child heads the group, and stays its head.
+        // text the destination opens with: a comment or inner-doc (such as a
+        // shebang) that belongs to no child heads the group, and stays its head.
+        let is_opening = |index: usize| {
+            pair[index].is_none()
+                && (ours[index].id.is_none()
+                    || ours[index].node.key.as_deref() == Some("inner-docs"))
+        };
         let opening = (0..ours.len())
-            .take_while(|index| ours[*index].id.is_none() && pair[*index].is_none())
+            .take_while(|index| is_opening(*index))
             .filter(|index| !dropped_ours[*index])
             .count();
         let mut leading = match groups.first() {
@@ -2146,24 +2182,53 @@ impl<'a> Walk<'a> {
             }
             _ => None,
         };
-        for (count, index) in (0..ours.len()).filter(|index| !dropped_ours[*index]).enumerate() {
+        let kept_ours: Vec<usize> = (0..ours.len()).filter(|index| !dropped_ours[*index]).collect();
+        let mut active_array_scope: Option<&str> = None;
+        for (count, &index) in kept_ours.iter().enumerate() {
             if count == opening
                 && let Some(group) = leading.take()
             {
                 order.extend(group.iter().map(|at| (true, *at)));
             }
             order.push((false, index));
-            let Some(at) = pair[index] else { continue };
-            consumed[at] = true;
-            // The first paired template child the destination has not reached.
-            while waiting < theirs.len() && (!paired[waiting] || consumed[waiting]) {
-                waiting += 1;
+            if let Some(at) = pair[index] {
+                consumed[at] = true;
+                while waiting < theirs.len() && (!paired[waiting] || consumed[waiting]) {
+                    waiting += 1;
+                }
             }
-            while let Some((Some(under), group)) = groups.get(next_group)
-                && *under < waiting
+            // Track when a destination item opens an array scope (e.g. TOML `[[a]]`)
+            // so following unpaired subtables (`[a.c]`) stay attached to it before
+            // template-only siblings are inserted after it.
+            if let Some(opened) =
+                ours[index].node.claims.iter().find(|claim| claim.kind == ClaimKind::Opens("array"))
             {
-                order.extend(group.iter().map(|at| (true, *at)));
-                next_group += 1;
+                active_array_scope = Some(opened.name.as_str());
+            } else if active_array_scope.is_some_and(|scope| {
+                !ours[index]
+                    .node
+                    .claims
+                    .iter()
+                    .any(|claim| claim.kind == ClaimKind::Through && claim.name == scope)
+            }) {
+                active_array_scope = None;
+            }
+            let next_attached =
+                active_array_scope.is_some_and(|scope| {
+                    kept_ours.get(count + 1).is_some_and(|&next| {
+                        pair[next].is_none()
+                            && ours[next].node.claims.iter().any(|claim| {
+                                claim.kind == ClaimKind::Through && claim.name == scope
+                            })
+                    })
+                });
+            if !next_attached {
+                while let Some((Some(under), group)) = groups.get(next_group)
+                    && *under < waiting
+                {
+                    order.extend(group.iter().map(|at| (true, *at)));
+                    next_group += 1;
+                }
             }
         }
         if let Some(group) = leading {
@@ -2213,7 +2278,10 @@ impl<'a> Walk<'a> {
         let first = ours
             .iter()
             .enumerate()
-            .take_while(|(index, item)| item.id.is_none() && pair[*index].is_none())
+            .take_while(|(index, item)| {
+                pair[*index].is_none()
+                    && (item.id.is_none() || item.node.key.as_deref() == Some("inner-docs"))
+            })
             .count();
         let heading_gap = ours
             .get(first)

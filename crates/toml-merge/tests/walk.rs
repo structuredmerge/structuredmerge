@@ -286,3 +286,11 @@ fn a_path_defined_twice_across_tables_is_rejected() {
         assert!(tree(source).is_ok(), "{source}: {:?}", tree(source));
     }
 }
+
+#[test]
+fn subtables_stay_with_their_array_of_tables_element() {
+    let template = "[[a]]\nn = 1\n\n[[a]]\nn = 2\n";
+    let destination = "[[a]]\nn = 1\n\n[a.c]\nx = 1\n";
+    let merged = merge_text_two_way(&tree, template, destination).unwrap();
+    assert_eq!(merged, "[[a]]\nn = 1\n\n[a.c]\nx = 1\n\n[[a]]\nn = 2\n");
+}
