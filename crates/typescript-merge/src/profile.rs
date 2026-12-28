@@ -170,10 +170,10 @@ fn method_key(node: &ProfileNode<'_>) -> Option<String> {
     Some(format!("{markers}method:{}", node.field("name")?.text()))
 }
 
-/// The local names an import binds: its default, its namespace and each
-/// named import under its alias.
+/// The local names an import or declaration binds in module scope, plus
+/// `export:default` for default exports.
 fn bound_names(node: &ProfileNode<'_>) -> Vec<String> {
-    fn collect(node: &ProfileNode<'_>, names: &mut Vec<String>) {
+    fn collect_imports(node: &ProfileNode<'_>, names: &mut Vec<String>) {
         for child in node.children() {
             match child.node.kind.as_str() {
                 "identifier" => names.push(child.text().to_string()),
@@ -185,14 +185,49 @@ fn bound_names(node: &ProfileNode<'_>) -> Vec<String> {
                 "import_clause"
                 | "named_imports"
                 | "namespace_import"
-                | "import_require_clause" => collect(&child, names),
+                | "import_require_clause" => collect_imports(&child, names),
                 _ => {}
             }
         }
     }
-    let mut names = Vec::new();
-    if node.node.kind == "import_statement" {
-        collect(node, &mut names);
+    fn collect_decl(node: &ProfileNode<'_>, names: &mut Vec<String>) {
+        match node.node.kind.as_str() {
+            "import_statement" => collect_imports(node, names),
+            "export_statement" | "ambient_declaration" => {
+                if node.node.kind == "export_statement"
+                    && node.text().trim_start().starts_with("export default")
+                {
+                    names.push("export:default".to_string());
+                }
+                if let Some(inner) = node.field("declaration").or_else(|| {
+                    node.children()
+                        .find(|child| child.node.named && child.node.kind.ends_with("_declaration"))
+                }) {
+                    collect_decl(&inner, names);
+                }
+            }
+            "function_declaration"
+            | "generator_function_declaration"
+            | "class_declaration"
+            | "abstract_class_declaration" => {
+                if let Some(name) = node.field("name") {
+                    names.push(name.text().to_string());
+                }
+            }
+            "lexical_declaration" | "variable_declaration" => {
+                for child in node.children() {
+                    if child.node.kind == "variable_declarator"
+                        && let Some(name) = child.field("name")
+                        && name.node.kind == "identifier"
+                    {
+                        names.push(name.text().to_string());
+                    }
+                }
+            }
+            _ => {}
+        }
     }
+    let mut names = Vec::new();
+    collect_decl(node, &mut names);
     names
 }

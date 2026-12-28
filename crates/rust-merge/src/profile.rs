@@ -40,7 +40,7 @@ const fn holding(kind: &'static str, label: &'static str, children: ChildGroupRu
 // Inner attributes (`#![...]`) open a file or module; every item follows.
 pub const RUST_PROFILE: MergeProfile = MergeProfile {
     inner_comment: Some(|line| line.starts_with("//!") || line.starts_with("/*!")),
-    names: None,
+    names: Some(rust_names),
     member_layout: None,
     group_filter: None,
     trailing_member: None,
@@ -154,4 +154,75 @@ fn impl_key(node: &ProfileNode<'_>) -> Option<String> {
 fn macro_key(node: &ProfileNode<'_>) -> Option<String> {
     let name = node.field("macro").or_else(|| node.field("name"))?.text();
     Some(format!("macro_invocation:{name}"))
+}
+
+/// The names a Rust item binds in its module scope: imported symbols from
+/// `use` declarations, and type-namespace items (`struct`, `enum`, `union`,
+/// `type`, `trait`, `trait_alias`).
+fn rust_names(node: &ProfileNode<'_>) -> Vec<String> {
+    match node.node.kind.as_str() {
+        "use_declaration" => {
+            let Some(arg) = node.field("argument").or_else(|| node.field("name")) else {
+                return Vec::new();
+            };
+            let text =
+                arg.text().trim().trim_start_matches("use").trim().trim_end_matches(';').trim();
+            let mut names = Vec::new();
+            collect_use_bindings(text, None, &mut names);
+            names
+        }
+        "struct_item" | "enum_item" | "union_item" | "type_item" | "trait_item"
+        | "trait_alias_item" => {
+            node.field("name").map(|name| format!("type:{}", name.text())).into_iter().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Parse a Rust `use` tree string into `use:<local_name>` bindings.
+fn collect_use_bindings(tree: &str, prefix: Option<&str>, out: &mut Vec<String>) {
+    let tree = tree.trim();
+    if tree.is_empty() || tree == "*" {
+        return;
+    }
+    if let Some(brace) = tree.find('{')
+        && let Some(end) = tree.rfind('}')
+        && end > brace
+    {
+        let head = tree[..brace].trim().trim_end_matches("::");
+        let parent = head.rsplit("::").next().filter(|s| !s.is_empty()).or(prefix);
+        for part in split_top_level_commas(&tree[brace + 1..end]) {
+            collect_use_bindings(part, parent, out);
+        }
+        return;
+    }
+    let binding = if let Some((_, alias)) = tree.rsplit_once(" as ") {
+        alias.trim()
+    } else if tree == "self" {
+        prefix.unwrap_or("")
+    } else {
+        tree.rsplit("::").next().unwrap_or("").trim()
+    };
+    if !binding.is_empty() && binding != "_" && binding != "*" {
+        out.push(format!("use:{binding}"));
+    }
+}
+
+fn split_top_level_commas(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0;
+    for (idx, ch) in text.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(&text[start..idx]);
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&text[start..]);
+    parts
 }
