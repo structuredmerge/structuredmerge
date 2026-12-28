@@ -111,7 +111,7 @@ pub(crate) fn execute(
     let input = request.request();
     let git = input.provider_selection.profile_id.as_deref() == Some(crate::profiles::GIT_JSON);
     let provider = if git { "kernel.git.json" } else { "kernel.json" };
-    let git_options = if git { crate::git_operation::options(&input.operation).ok() } else { None };
+    let markers = crate::git_operation::options(&input.operation).ok();
     let finish = |result| finalize(result, request, &evidence, context);
     let dialect = match input.provider_selection.dialect.as_deref().unwrap_or("json") {
         "json" => json_merge::JsonDialect::Json,
@@ -147,8 +147,7 @@ pub(crate) fn execute(
         }
         OperationPolicy::Merge3(policy)
             if policy.render_policy == "source-preserving"
-                && ((!git && policy.labels.is_none() && policy.conflict_marker_size.is_none())
-                    || (git && git_options.is_some()))
+                && markers.is_some()
                 && policy.concurrent_additions_known()
                 && policy.extra.is_empty()
                 && policy.fallback_policy.as_deref().is_none_or(|p| p == "none") =>
@@ -225,8 +224,7 @@ pub(crate) fn execute(
         let refuse = |parsed: &tree_haver::service::ParsedResult| {
             json_merge::recursive::refused(parsed, dialect)
         };
-        let policy =
-            crate::recursive_operation::WalkPolicy { refuse: Some(&refuse), markers: git_options };
+        let policy = crate::recursive_operation::WalkPolicy { refuse: Some(&refuse), markers };
         return crate::recursive_operation::execute(
             result,
             request,

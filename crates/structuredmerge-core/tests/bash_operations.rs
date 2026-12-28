@@ -140,7 +140,7 @@ fn bash_conflicts_and_failures_do_not_invent_outputs_or_capabilities() {
     }
     let mut input = request("merge3", &["x=1\n"; 3]);
     let OperationPolicy::Merge3(policy) = &mut input.operation else { panic!() };
-    policy.conflict_marker_size = Some(9);
+    policy.conflict_marker_size = Some(0);
     assert!(!run(input).0.ok);
     let mut input = request("analyze", &["x=1\n"]);
     input.provider_selection.dialect = Some("zsh".into());

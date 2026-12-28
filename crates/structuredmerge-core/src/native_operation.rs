@@ -526,6 +526,7 @@ pub(crate) fn execute_native_operation_with_service(
     let language =
         crate::profiles::native_language(family, input.provider_selection.dialect.as_deref())
             .expect("selection checked above");
+    let markers = crate::git_operation::options(&input.operation).ok();
     let supported = crate::profiles::profile_operations(
         input.provider_selection.profile_id.as_deref().unwrap_or(""),
     )
@@ -548,21 +549,7 @@ pub(crate) fn execute_native_operation_with_service(
             }
             OperationPolicy::Analyze(policy) => crate::native_analysis_projection::supports(policy),
             OperationPolicy::Merge3(policy) => {
-                policy.render_policy == "source-preserving"
-                    && (!matches!(
-                        family,
-                        "bash"
-                            | "go"
-                            | "markdown"
-                            | "rbs"
-                            | "ruby"
-                            | "rust"
-                            | "toml"
-                            | "typescript"
-                    ) || (policy.labels.is_none() && policy.conflict_marker_size.is_none()))
-                    && policy.concurrent_additions_known()
-                    && policy.extra.is_empty()
-                    && policy.fallback_policy.as_deref().is_none_or(|policy| policy == "none")
+                markers.is_some() && policy.concurrent_additions_known()
             }
             OperationPolicy::Diff2(policy) => {
                 policy.extra.is_empty()
@@ -859,7 +846,7 @@ pub(crate) fn execute_native_operation_with_service(
                 ("toml.conflicting_definition", "TOML has a duplicate or conflicting definition")
             })
         };
-        let mut policy = crate::recursive_operation::WalkPolicy::default();
+        let mut policy = crate::recursive_operation::WalkPolicy { refuse: None, markers };
         if family == "toml" {
             policy.refuse = Some(&toml_refuse);
         }
