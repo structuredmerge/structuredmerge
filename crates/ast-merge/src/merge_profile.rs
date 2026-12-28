@@ -103,8 +103,9 @@ pub struct KindRule {
 /// Decide whether the rule applies to this spelling of a container.
 pub type GroupFilter = fn(&str, &ProfileNode<'_>) -> bool;
 
-/// Check language-specific constraints the parser does not enforce.
-pub type TreeValidation = fn(&MergeNode) -> Result<(), String>;
+/// Check constraints the parser does not enforce and record what each node
+/// defines for the whole document ([`crate::recursive_merge::Claim`]).
+pub type TreeResolution = fn(&str, &mut MergeNode) -> Result<(), String>;
 
 /// The stable key and starting byte of a container's final opaque member.
 pub type TrailingMember = fn(&ProfileNode<'_>) -> Option<(&'static str, usize)>;
@@ -130,8 +131,9 @@ pub struct MergeProfile {
     pub trailing_member: Option<TrailingMember>,
     /// Kinds emitted as siblings by a parser that continue the preceding member.
     pub continuations: &'static [&'static str],
-    /// Reject a tree that parses but breaks a condition of the profile.
-    pub validate: Option<TreeValidation>,
+    /// Resolve what the finished tree defines, or reject a tree that parses
+    /// but breaks a condition of the profile.
+    pub resolve: Option<TreeResolution>,
     /// The field names of a key and its value, for a parser that lists a
     /// mapping's keys and values as alternating children (Psych). The two
     /// are one member: keyed by the key's text, shaped by the value.
@@ -171,9 +173,9 @@ pub fn build_merge_tree(
     starts.sort_unstable();
     ends.sort_unstable();
     let builder = Builder { source, nodes: &by_id, comments, starts, ends, profile };
-    let tree = builder.node(root, 0..source.len());
-    if let Some(validate) = profile.validate {
-        validate(&tree)?;
+    let mut tree = builder.node(root, 0..source.len());
+    if let Some(resolve) = profile.resolve {
+        resolve(source, &mut tree)?;
     }
     Ok(tree)
 }
@@ -412,6 +414,7 @@ impl<'a> Builder<'a> {
             rank: rule.and_then(|rule| rule.rank),
             lead: None,
             names,
+            claims: Vec::new(),
             tail: None,
             shape,
         }
@@ -829,6 +832,7 @@ impl<'a> Builder<'a> {
                 .filter(|line| line.end <= docs_end)
                 .map(|range| MergeNode {
                     names: Vec::new(),
+                    claims: Vec::new(),
                     range,
                     key: None,
                     rank: None,
@@ -839,6 +843,7 @@ impl<'a> Builder<'a> {
                 .collect();
             nodes.push(MergeNode {
                 names: Vec::new(),
+                claims: Vec::new(),
                 range: range.start..docs_end,
                 key: Some("inner-docs".to_string()),
                 rank: Some(0),

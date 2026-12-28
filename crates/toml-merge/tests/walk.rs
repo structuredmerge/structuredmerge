@@ -226,3 +226,63 @@ fn a_toml_array_can_add_members_around_leading_commas() {
         Ok("values = [\n  10\n  , 2\n  , 3\n]\n")
     );
 }
+
+#[test]
+fn a_path_is_defined_once_wherever_it_is_written() {
+    // `[a] b = {...}`, `[a] b.c = ...` and `[a.b]` all define `a.b`.
+    for (template, destination, expected) in [
+        (
+            "[dependencies]\nrand = \"0.9\"\nserde = { version = \"1\" }\n",
+            "[dependencies.serde]\nversion = \"1.0.2\"\n",
+            "[dependencies]\nrand = \"0.9\"\n[dependencies.serde]\nversion = \"1.0.2\"\n",
+        ),
+        (
+            "[dependencies]\nserde = { version = \"1\" }\n",
+            "[dependencies.serde]\nversion = \"1.0.2\"\n",
+            "[dependencies.serde]\nversion = \"1.0.2\"\n",
+        ),
+        (
+            "[dependencies]\nrand = \"0.9\"\n\n[dependencies.serde]\nversion = \"1\"\n",
+            "[dependencies]\nserde = \"1\"\n",
+            "[dependencies]\nrand = \"0.9\"\nserde = \"1\"\n",
+        ),
+        (
+            "[fruit]\napple.color = \"red\"\n",
+            "[fruit.apple]\nsize = 1\n",
+            "[fruit.apple]\nsize = 1\n",
+        ),
+        ("[a]\nb = 1\n", "a.c = 2\n", "a.c = 2\n"),
+    ] {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+    }
+}
+
+#[test]
+fn two_sides_that_define_one_path_differently_conflict() {
+    let base = "[dependencies]\nrand = \"0.8\"\n";
+    let ours = "[dependencies]\nrand = \"0.8\"\nserde = \"1\"\n";
+    let theirs = "[dependencies]\nrand = \"0.8\"\n\n[dependencies.serde]\nversion = \"1\"\n";
+    let merged = merge_text(&tree, base, ours, theirs);
+    assert_ne!(merged.outcome, ThreeWayMergeOutcome::Clean);
+}
+
+#[test]
+fn a_path_defined_twice_across_tables_is_rejected() {
+    for source in [
+        "[t]\na = 1\n\n[t.a]\nb = 1\n",
+        "[t]\na = {}\n\n[t.a]\nb = 1\n",
+        "[t]\na.b = 1\n\n[t.a]\nc = 1\n",
+        "[[t]]\na = 1\n[t.a]\nb = 1\n",
+        "a = [{ b = 1, b = 2 }]\n",
+    ] {
+        assert!(tree(source).is_err(), "{source}");
+    }
+    for source in [
+        "a.b = 1\n[a.c]\nx = 1\n",
+        "[[t]]\n[t.a]\nb = 1\n[[t]]\n[t.a]\nb = 1\n",
+        "[t.a]\nb = 1\n[t]\nc = 1\n",
+        "\"a.b\" = 1\n[a]\nb = 1\n",
+    ] {
+        assert!(tree(source).is_ok(), "{source}: {:?}", tree(source));
+    }
+}

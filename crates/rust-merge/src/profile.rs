@@ -45,7 +45,7 @@ pub const RUST_PROFILE: MergeProfile = MergeProfile {
     group_filter: None,
     trailing_member: None,
     continuations: &[],
-    validate: None,
+    resolve: None,
     pair_fields: None,
     rules: &[
         KindRule { kind: "source_file", key: KeyRule::Content, children: Some(ITEMS), rank: None },
