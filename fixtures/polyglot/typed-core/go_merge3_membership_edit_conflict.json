@@ -2,7 +2,7 @@
   "id": "go_merge3_membership_edit_conflict",
   "category": "go_common_merge3",
   "call": "go_common_merge3",
-  "description": "A Go owner deletion alongside an independent edit. The native Ruby provider requires a full-file conflict review because source ownership is unproven. The Rust host proves ownership by whole-line selection (shared recovery) and merges cleanly, deleting the owner and keeping the independent edit.",
+  "description": "A Go function is deleted on one side while the other side edits a different function. The native Ruby provider requires a full-file conflict review because source ownership is unproven. The Rust host's recursive merge resolves each declaration on its own: the deletion and the edit both apply.",
   "input": {
     "base": "package main\n\nfunc retiring() {}\n\nfunc stable() { println(1) }\n",
     "ours": "package main\n\nfunc retiring() {}\n\nfunc stable() { println(2) }\n",

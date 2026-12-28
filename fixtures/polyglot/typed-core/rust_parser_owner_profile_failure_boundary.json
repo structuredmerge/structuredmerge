@@ -23,8 +23,8 @@
         "rust_treesitter_merge_category": "unsupported_feature",
         "native_rust_merge_ok": true,
         "native_rust_merge_output": "unsafe extern \"C\" { fn native_symbol(); fn second_symbol(); }\nfn stable() {}\n",
-        "tree_sitter_rust_merge_ok": false,
-        "tree_sitter_rust_merge_category": "parse_error"
+        "tree_sitter_rust_merge_ok": true,
+        "tree_sitter_rust_merge_output": "unsafe extern \"C\" { fn native_symbol(); fn second_symbol(); }\nfn stable() {}\n"
       },
       "merge3": {
         "base": "unsafe extern \"C\" { fn native_symbol(); }\nfn stable() {}\n",
