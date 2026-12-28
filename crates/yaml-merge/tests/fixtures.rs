@@ -72,7 +72,7 @@ fn conforms_to_slice_95_yaml_feature_profile_fixture() {
         profile.supported_policies,
         vec![ast_merge::PolicyReference {
             surface: ast_merge::PolicySurface::Array,
-            name: "destination_wins_array".to_string()
+            name: "destination_preferred_array".to_string()
         }]
     );
 }

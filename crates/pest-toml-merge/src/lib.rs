@@ -65,7 +65,7 @@ pub fn toml_backend_feature_profile() -> std::collections::BTreeMap<String, serd
         "supported_policies".to_string(),
         serde_json::Value::Array(vec![serde_json::json!({
             "surface": "array",
-            "name": "destination_wins_array",
+            "name": "destination_preferred_array",
         })]),
     );
     profile.insert("backend".to_string(), serde_json::Value::String(BACKEND_ID.to_string()));
@@ -87,7 +87,7 @@ pub fn toml_plan_context() -> ConformanceFamilyPlanContext {
             supported_dialects: vec!["toml".to_string()],
             supported_policies: vec![PolicyReference {
                 surface: PolicySurface::Array,
-                name: "destination_wins_array".to_string(),
+                name: "destination_preferred_array".to_string(),
             }],
         },
         feature_profile: Some(ConformanceFeatureProfileView {
@@ -95,7 +95,7 @@ pub fn toml_plan_context() -> ConformanceFamilyPlanContext {
             supports_dialects: false,
             supported_policies: vec![PolicyReference {
                 surface: PolicySurface::Array,
-                name: "destination_wins_array".to_string(),
+                name: "destination_preferred_array".to_string(),
             }],
         }),
         merge_engine: None,

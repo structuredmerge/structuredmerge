@@ -93,8 +93,11 @@ pub struct GoBackendFeatureProfile {
     pub supported_policies: Vec<PolicyReference>,
 }
 
-fn destination_wins_array_policy() -> PolicyReference {
-    PolicyReference { surface: PolicySurface::Array, name: "destination_wins_array".to_string() }
+fn destination_preferred_array_policy() -> PolicyReference {
+    PolicyReference {
+        surface: PolicySurface::Array,
+        name: "destination_preferred_array".to_string(),
+    }
 }
 
 pub(crate) fn parse_request(source: &str) -> ParserRequest {
@@ -118,7 +121,7 @@ pub fn go_feature_profile() -> GoFeatureProfile {
     let shared = FamilyFeatureProfile {
         family: "go".to_string(),
         supported_dialects: vec!["go".to_string()],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     };
 
     GoFeatureProfile {
@@ -133,7 +136,7 @@ pub fn go_backend_feature_profile(_backend: GoBackend) -> GoBackendFeatureProfil
         backend: language_pack_adapter_info().backend,
         backend_ref: Some(kreuzberg_language_pack_backend()),
         supports_dialects: true,
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     }
 }
 

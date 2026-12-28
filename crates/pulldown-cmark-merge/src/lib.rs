@@ -11,7 +11,6 @@ use markdown_merge::{
     AppliedChildOutput, MarkdownAnalysis, MarkdownDialect, MarkdownHeadingStyle, MarkdownOwner,
     include_trailing_line_ending, markdown_feature_profile,
     match_markdown_owners as match_markdown_owners_with_substrate,
-    merge_markdown_source_preserving_with_parser as merge_markdown_source_preserving_with_substrate,
     merge_markdown_with_parser as merge_markdown_with_substrate,
     merge_markdown_with_reviewed_nested_outputs_from_replay_bundle_envelope_with_parser as merge_markdown_with_reviewed_nested_outputs_from_replay_bundle_envelope_with_substrate,
     merge_markdown_with_reviewed_nested_outputs_from_replay_bundle_with_parser as merge_markdown_with_reviewed_nested_outputs_from_replay_bundle_with_substrate,
@@ -333,33 +332,6 @@ pub fn merge_markdown(
     merge_markdown_with_substrate(
         template_source,
         destination_source,
-        dialect,
-        parse_markdown_for_merge,
-    )
-}
-
-pub fn merge_markdown_source_preserving(
-    current_source: &str,
-    incoming_source: &str,
-    dialect: MarkdownDialect,
-    backend: Option<&str>,
-) -> MergeResult<String> {
-    ensure_backend_registered();
-    let requested = backend.unwrap_or(BACKEND_ID);
-    if requested != BACKEND_ID {
-        return MergeResult {
-            ok: false,
-            diagnostics: vec![unsupported_feature(&format!(
-                "Unsupported Markdown backend {requested}."
-            ))],
-            output: None,
-            policies: vec![],
-        };
-    }
-
-    merge_markdown_source_preserving_with_substrate(
-        current_source,
-        incoming_source,
         dialect,
         parse_markdown_for_merge,
     )

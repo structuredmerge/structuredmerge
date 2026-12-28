@@ -296,30 +296,29 @@ pub fn is_similar(left_source: &str, right_source: &str, threshold: f64) -> Text
     TextSimilarity { score, threshold, matched: score >= threshold }
 }
 
+/// Merge `template` into `destination` as text: the recursive walk with the
+/// file as one text node, whose children are its lines. The destination is
+/// preferred and lines only the template has are added.
 pub fn merge_text(template_source: &str, destination_source: &str) -> MergeResult<String> {
-    let template = analyze_text(template_source);
-    let destination = analyze_text(destination_source);
-    let matches = match_text_blocks(template_source, destination_source);
-    let matched_template: std::collections::BTreeSet<usize> =
-        matches.matched.iter().map(|entry| entry.template_index).collect();
-    let mut merged_blocks = Vec::new();
+    ast_merge::merge_profile::merge_profile_two_way(
+        &ast_merge::merge_profile::plain_text_tree,
+        template_source,
+        destination_source,
+    )
+}
 
-    for destination_block in &destination.blocks {
-        merged_blocks.push(destination_block.normalized.clone());
-    }
-
-    for (index, template_block) in template.blocks.iter().enumerate() {
-        if !matched_template.contains(&index) {
-            merged_blocks.push(template_block.normalized.clone());
-        }
-    }
-
-    MergeResult {
-        ok: true,
-        diagnostics: vec![],
-        output: Some(merged_blocks.join("\n\n")),
-        policies: vec![],
-    }
+/// Three-way merge of texts, by the same walk.
+pub fn merge_text_three_way(
+    base_source: &str,
+    ours_source: &str,
+    theirs_source: &str,
+) -> ast_merge::ThreeWayMergeResult<String> {
+    ast_merge::merge_profile::merge_text(
+        &ast_merge::merge_profile::plain_text_tree,
+        base_source,
+        ours_source,
+        theirs_source,
+    )
 }
 
 pub fn match_text_blocks(template_source: &str, destination_source: &str) -> TextBlockMatchResult {
@@ -458,10 +457,7 @@ mod tests {
         assert!(result.ok);
         assert_eq!(
             result.output,
-            Some(
-                "Beta\n\nAlpha revised\n\nAlpha\n\nDestination only\n\nAlpha\n\nTemplate only"
-                    .to_string()
-            )
+            Some("Beta\n\nAlpha revised\n\nAlpha\n\nDestination only".to_string())
         );
     }
 

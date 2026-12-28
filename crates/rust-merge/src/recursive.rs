@@ -9,7 +9,7 @@ use crate::RustBackend;
 use crate::profile::RUST_PROFILE;
 
 /// The merge tree of a Rust source text, parsed by `backend`.
-fn text_tree(backend: RustBackend, source: &str) -> Result<MergeNode, String> {
+pub fn text_tree(backend: RustBackend, source: &str) -> Result<MergeNode, String> {
     if backend == RustBackend::Native {
         let parsed = crate::parse_rust_with_syn_provider(source)?;
         if !parsed.document.output().ok {

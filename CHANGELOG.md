@@ -98,6 +98,12 @@
 
 ### Changed
 
+- **Breaking:** every merge in core is the recursive walk. The JSON, TOML, YAML, Markdown, plain-text and generic crates, the pest and pulldown-cmark backends, `ast-merge-git` and the `smorg` Git driver no longer have merge engines of their own. A template-only section, paragraph or entry goes after its template sibling instead of at the end.
+- **Breaking:** the Git merge driver merges every supported family three-way. Go was merged two-way, without the base.
+- **Breaking:** a merge reports the array policy `destination_preferred_array`, not `destination_wins_array`. It keeps every destination element and adds the ones only the template has.
+- **Breaking:** `merge_markdown_three_way` and its backend variants return a `ThreeWayMergeResult`, with the conflicts of the walk.
+- `ast-merge-git` honors `fallback_policy` for an input the parser rejects: `none` and `full-file` refuse it, any other policy merges it as text with a warning.
+
 - The Rust `ruby_merge::merge_ruby` entry point and its delegated merge callers use the recursive Ruby profile. Template-only statements follow the walk’s placement rules, including top-level requires, while destination bytes stay in their original order.
 
 - Built-in directory template sessions now use the recursive walk for Markdown, TOML, and Ruby, including the Gemfile profile for Bundler files.
@@ -232,6 +238,8 @@
 ### Deprecated
 
 ### Removed
+
+- **Breaking:** remove `merge3_json`, `merge_json_source_preserving`, the `*_source_preserving` Markdown functions and `structuredmerge_core::native_conflict_projection`. Use `merge3`, `merge_json` and `merge_markdown`.
 
 - **Breaking: `merge_python_declarations` and `merge_yaml_mapping` are removed**, with `merge_python_declarations_controlled`, `merge_yaml_mapping_controlled` and the `NativeMergeResult` and `RetainedSourceSegment` types, from core and from the Ruby, Python, Node, Go and C bindings. They ran the old owner model beside the recursive walk. `execute_operation` (`merge3`) is the one merge entry point and covers the same merges.
   - To migrate: build an operation request for `merge3` with the three sources and call `execute_operation` or `execute_operation_controlled`. `output`, `conflicts` and `diagnostics` are on its result; the bytes each revision contributed are the render report's `source_segments`.

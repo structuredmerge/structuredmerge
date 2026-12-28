@@ -1,5 +1,6 @@
 use std::{cell::Cell, fs, path::PathBuf};
 
+use ast_merge::ThreeWayMergeOutcome;
 use ast_merge::{
     ConformanceManifest, ProjectedChildReviewCase, ProjectedChildReviewGroup,
     ProjectedChildReviewGroupProgress, conformance_family_feature_profile_path,
@@ -14,9 +15,8 @@ use markdown_merge::{
     available_markdown_backends, markdown_backend_feature_profile,
     markdown_delegated_child_operations, markdown_discovered_surfaces, markdown_embedded_families,
     markdown_feature_profile, markdown_plan_context_with_backend, match_markdown_owners,
-    merge_markdown, merge_markdown_source_preserving, merge_markdown_three_way,
-    merge_markdown_with_nested_outputs, merge_markdown_with_parser,
-    merge_markdown_with_reviewed_nested_outputs,
+    merge_markdown, merge_markdown_three_way, merge_markdown_with_nested_outputs,
+    merge_markdown_with_parser, merge_markdown_with_reviewed_nested_outputs,
     merge_markdown_with_reviewed_nested_outputs_from_replay_bundle,
     merge_markdown_with_reviewed_nested_outputs_from_replay_bundle_envelope,
     merge_markdown_with_reviewed_nested_outputs_from_review_state,
@@ -251,73 +251,60 @@ fn conforms_to_slice_286_markdown_merge() {
 }
 
 #[test]
-fn source_preserving_merge_keeps_current_sections_and_inserts_incoming_sections_in_order() {
+fn a_merge_keeps_current_sections_and_inserts_incoming_sections_in_order() {
     let current = "# Title\r\n\r\ncurrent body\r\n\r\n# Last\r\n\r\ncurrent ending";
     let incoming =
         "# Title\n\ntemplate body\n\n# Added\n\nnew section\n\n# Last\n\ntemplate ending\n";
     let expected =
-        "# Title\r\n\r\ncurrent body\r\n\r\n# Added\n\nnew section\n\n# Last\r\n\r\ncurrent ending";
+        "# Title\r\n\r\ncurrent body\r\n\n# Added\n\nnew section\n\r\n# Last\r\n\r\ncurrent ending";
 
-    let result = merge_markdown_source_preserving(current, incoming, MarkdownDialect::Markdown);
+    let result = merge_markdown(incoming, current, MarkdownDialect::Markdown);
 
     assert!(result.ok, "{:?}", result.diagnostics);
     assert_eq!(result.output.as_deref(), Some(expected));
 }
 
 #[test]
-fn source_preserving_merge_fails_closed_for_unsafe_heading_ownership() {
-    for source in [
-        "preamble\n\n# Title\n\nbody\n",
-        "# Title\n\nbody\n\n## Nested\n\nbody\n",
-        "# Title\n\nbody\n\n# Title\n\nagain\n",
-        "Title\n=====\n\nbody\n",
+fn a_merge_places_added_text_in_the_section_it_belongs_to() {
+    for (template, destination, expected) in [
+        (
+            "# Title\n\nmine\n\n## New\n\nnew\n",
+            "preamble\n\n# Title\n\nmine\n",
+            "preamble\n\n# Title\n\nmine\n\n## New\n\nnew\n",
+        ),
+        // The destination keeps its order.
+        ("# A\n\none\n\n# B\n\ntwo\n", "# B\n\ntwo\n\n# A\n\none\n", "# B\n\ntwo\n\n# A\n\none\n"),
     ] {
-        let result = merge_markdown_source_preserving(
-            source,
-            "# Title\n\ntemplate\n",
-            MarkdownDialect::Markdown,
-        );
-        assert!(!result.ok, "source unexpectedly merged: {source:?}");
-        assert!(result.output.is_none());
+        let result = merge_markdown(template, destination, MarkdownDialect::Markdown);
+        assert!(result.ok, "{:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some(expected));
     }
 }
 
 #[test]
-fn source_preserving_merge_fails_closed_for_incompatible_order() {
-    let result = merge_markdown_source_preserving(
-        "# First\n\none\n\n# Last\n\nlast\n",
-        "# Last\n\nlast\n\n# First\n\none\n",
-        MarkdownDialect::Markdown,
-    );
-
-    assert!(!result.ok);
-    assert_eq!(result.diagnostics[0].category, ast_merge::DiagnosticCategory::MergeConflict);
-}
-
-#[test]
-fn three_way_source_preserving_merge_keeps_independent_section_edits() {
+fn a_three_way_merge_keeps_independent_section_edits() {
     let base = "# First\n\nbase first\n\n# Last\n\nbase last\n";
     let ours = "# First\n\nours first\n\n# Last\n\nbase last\n";
     let theirs = "# First\n\nbase first\n\n# Last\n\ntheirs last\n";
 
     let result = merge_markdown_three_way(base, ours, theirs, MarkdownDialect::Markdown);
 
-    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.outcome, ThreeWayMergeOutcome::Clean, "{:?}", result.diagnostics);
     assert_eq!(result.output.as_deref(), Some("# First\n\nours first\n\n# Last\n\ntheirs last\n"));
 }
 
 #[test]
-fn three_way_source_preserving_merge_returns_an_exact_changed_revision() {
+fn a_three_way_merge_returns_an_exact_changed_revision() {
     let base = "# Title\n\nbase\n";
     let result =
         merge_markdown_three_way(base, base, "# Title\n\ntheirs\n", MarkdownDialect::Markdown);
 
-    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.outcome, ThreeWayMergeOutcome::Clean, "{:?}", result.diagnostics);
     assert_eq!(result.output.as_deref(), Some("# Title\n\ntheirs\n"));
 }
 
 #[test]
-fn three_way_source_preserving_merge_fails_closed_for_same_section_edits() {
+fn a_three_way_merge_conflicts_where_both_sides_changed_one_section() {
     let result = merge_markdown_three_way(
         "# Title\n\nbase\n",
         "# Title\n\nours\n",
@@ -325,27 +312,25 @@ fn three_way_source_preserving_merge_fails_closed_for_same_section_edits() {
         MarkdownDialect::Markdown,
     );
 
-    assert!(!result.ok);
+    assert_eq!(result.outcome, ThreeWayMergeOutcome::Conflict);
     assert_eq!(result.output, None);
-    assert_eq!(result.diagnostics[0].category, ast_merge::DiagnosticCategory::MergeConflict);
-    assert_eq!(result.diagnostics[0].path.as_deref(), Some("[1,\"Title\"]"));
+    assert_eq!(result.conflicts.len(), 1);
 }
 
 #[test]
-fn three_way_source_preserving_merge_fails_closed_on_section_deletion_boundary_change() {
+fn a_three_way_merge_keeps_an_edit_beside_a_removed_section() {
     let base = "# Keep\n\nbase keep\n\n# Remove\n\nbase remove\n";
     let ours = "# Keep\n\nbase keep\n";
-    let theirs = "# Keep\n\nours keep\n\n# Remove\n\nbase remove\n";
+    let theirs = "# Keep\n\ntheirs keep\n\n# Remove\n\nbase remove\n";
 
     let result = merge_markdown_three_way(base, ours, theirs, MarkdownDialect::Markdown);
 
-    assert!(!result.ok, "unexpectedly merged: {:?}", result.output);
-    assert_eq!(result.output, None);
-    assert_eq!(result.diagnostics[0].category, ast_merge::DiagnosticCategory::MergeConflict);
+    assert_eq!(result.outcome, ThreeWayMergeOutcome::Clean, "{:?}", result.conflicts);
+    assert_eq!(result.output.as_deref(), Some("# Keep\n\ntheirs keep\n"));
 }
 
 #[test]
-fn merge_uses_the_supplied_parser_for_both_inputs() {
+fn merge_uses_the_supplied_parser_for_both_inputs_and_the_output() {
     let calls = Cell::new(0);
     let parser = |source: &str, dialect: MarkdownDialect| {
         calls.set(calls.get() + 1);
@@ -360,8 +345,11 @@ fn merge_uses_the_supplied_parser_for_both_inputs() {
     );
 
     assert!(result.ok);
-    assert_eq!(calls.get(), 2);
-    assert_eq!(result.output.as_deref(), Some("# Destination\n\nretained\n"));
+    assert_eq!(calls.get(), 3);
+    assert_eq!(
+        result.output.as_deref(),
+        Some("# Template\n\nrequired\n# Destination\n\nretained\n")
+    );
 }
 
 #[test]

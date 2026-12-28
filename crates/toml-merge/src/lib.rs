@@ -13,7 +13,6 @@ mod source_preserving;
 pub use source_preserving::{TomlProjectionEntry, TomlProjectionScope, TomlProjectionScopeKind};
 use source_preserving::{
     TomlSyntaxDocument, analyze_toml_document, analyze_toml_projection_document,
-    merge_toml_documents,
 };
 
 pub const PACKAGE_NAME: &str = "structuredmerge-toml-merge";
@@ -94,8 +93,11 @@ pub struct TomlBackendFeatureProfile {
     pub supported_policies: Vec<PolicyReference>,
 }
 
-fn destination_wins_array_policy() -> PolicyReference {
-    PolicyReference { surface: PolicySurface::Array, name: "destination_wins_array".to_string() }
+fn destination_preferred_array_policy() -> PolicyReference {
+    PolicyReference {
+        surface: PolicySurface::Array,
+        name: "destination_preferred_array".to_string(),
+    }
 }
 
 fn parse_error(message: &str) -> Diagnostic {
@@ -122,7 +124,7 @@ pub fn toml_feature_profile() -> TomlFeatureProfile {
     let shared = FamilyFeatureProfile {
         family: "toml".to_string(),
         supported_dialects: vec!["toml".to_string()],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     };
 
     TomlFeatureProfile {
@@ -145,7 +147,7 @@ pub fn toml_backend_feature_profile(backend: Option<TomlBackend>) -> TomlBackend
         backend: backend_ref.id.clone(),
         backend_ref,
         supported_dialects: vec![TomlDialect::Toml],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     }
 }
 
@@ -333,47 +335,36 @@ pub fn merge_toml_with_parser(
         };
     }
 
-    let template = template.analysis.expect("successful TOML parse should include analysis");
-    let destination = destination.analysis.expect("successful TOML parse should include analysis");
-    match merge_toml_documents(&template.document, &destination.document) {
-        Ok(output) => {
-            let verification = parser(&output, dialect);
-            match verification.analysis {
-                Some(analysis)
-                    if verification.ok
-                        && analysis.document.semantic
-                            == template.document.expected_merge_semantic(&destination.document) =>
-                {
-                    MergeResult {
-                        ok: true,
-                        diagnostics: vec![],
-                        output: Some(output),
-                        policies: vec![destination_wins_array_policy()],
-                    }
-                }
-                Some(_) => MergeResult {
-                    ok: false,
-                    diagnostics: vec![unsupported_feature(
-                        "Source-preserving TOML render changed the planned structure.",
-                    )],
-                    output: None,
-                    policies: vec![],
-                },
-                None => MergeResult {
-                    ok: false,
-                    diagnostics: verification.diagnostics,
-                    output: None,
-                    policies: vec![],
-                },
-            }
+    // The parser decides what is a document of the family; the recursive walk
+    // merges it, with the destination preferred.
+    let tree = |source: &str| {
+        let parsed = parser(source, dialect);
+        if !parsed.ok {
+            let messages = parsed.diagnostics.into_iter().map(|diagnostic| diagnostic.message);
+            return Err(messages.collect::<Vec<_>>().join("; "));
         }
-        Err(message) => MergeResult {
-            ok: false,
-            diagnostics: vec![unsupported_feature(&message)],
-            output: None,
-            policies: vec![],
-        },
+        recursive::text_tree(source)
+    };
+    let mut result =
+        ast_merge::merge_profile::merge_profile_two_way(&tree, template_source, destination_source);
+    if result.ok {
+        result.policies.push(destination_preferred_array_policy());
     }
+    result
+}
+
+/// Three-way merge of TOML source texts by the recursive walk.
+pub fn merge_toml_three_way(
+    base_source: &str,
+    ours_source: &str,
+    theirs_source: &str,
+) -> ast_merge::ThreeWayMergeResult<String> {
+    ast_merge::merge_profile::merge_text(
+        &recursive::text_tree,
+        base_source,
+        ours_source,
+        theirs_source,
+    )
 }
 
 pub fn merge_toml(

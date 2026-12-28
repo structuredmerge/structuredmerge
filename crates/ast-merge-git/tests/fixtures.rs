@@ -97,8 +97,8 @@ fn renders_structural_conflicts_from_tree_haver_owned_regions() {
 
     assert!(!result.ok);
     assert_eq!(result.conflicts.len(), 1);
-    assert_eq!(result.conflicts[0].category, "modify_modify");
-    assert_eq!(result.conflicts[0].path, "/enabled");
+    assert_eq!(result.conflicts[0].category, "edit_edit");
+    assert_eq!(result.conflicts[0].path, "/");
     let conflicted = result.conflicted_source.expect("localized conflict source");
     assert!(conflicted.contains("<<<<<<< ours"));
     assert!(conflicted.contains("\"enabled\":false"));
@@ -109,22 +109,57 @@ fn renders_structural_conflicts_from_tree_haver_owned_regions() {
     assert!(conflicted.contains(">>>>>>> theirs"));
     assert_eq!(result.render_report.strategy, "owned_region_conflict_markers");
     assert_eq!(result.owned_regions.len(), 1);
-    assert_eq!(result.owned_regions[0].owner_path, "/enabled");
-    assert_eq!(result.owned_regions[0].region_kind, "node");
+    assert_eq!(result.owned_regions[0].owner_path, "/");
+    assert_eq!(result.owned_regions[0].region_kind, "root");
     assert_eq!(result.owned_regions[0].line_range.start, 1);
     assert_eq!(result.owned_regions[0].line_range.end, 1);
     assert!(result.owned_regions[0].byte_range.start < result.owned_regions[0].byte_range.end);
 }
 
 #[test]
-fn fails_closed_on_tree_haver_parse_errors() {
-    let result =
-        merge3(&json_request("{\"ok\":true}\n", "{\"ok\": tru\n", "{\"ok\":false}\n", "json"));
+fn an_input_the_parser_rejects_is_merged_as_text() {
+    let mut request = json_request(
+        "{\n\"a\": 1,\n\"b\": 1\n}\n",
+        "{\n\"a\": ,\n\"b\": 1\n}\n",
+        "{\n\"a\": 1,\n\"b\": 2\n}\n",
+        "json",
+    );
+    let refused = merge3(&request);
+    assert!(!refused.ok);
+    assert!(refused.conflicts.is_empty());
+    assert_eq!(refused.diagnostics[0].category, DiagnosticCategory::ParseError);
+    assert!(refused.diagnostics[0].message.starts_with("ours parse error:"));
 
-    assert!(!result.ok);
-    assert!(result.conflicts.is_empty());
+    request.fallback_policy = Some("line".to_string());
+    let result = merge3(&request);
+
+    assert!(result.ok);
+    assert_eq!(result.merged_source.as_deref(), Some("{\n\"a\": ,\n\"b\": 2\n}\n"));
+    assert_eq!(result.reparse_after_render, None);
     assert_eq!(result.diagnostics[0].category, DiagnosticCategory::ParseError);
-    assert!(result.diagnostics[0].message.starts_with("ours parse error:"));
+    assert!(result.diagnostics[0].message.starts_with("ours parse error, merged as text:"));
+}
+
+#[test]
+fn every_family_merges_through_the_walk() {
+    for (language, base, ours, theirs, expected) in [
+        (
+            "go",
+            "package p\n\nvar a = 1\n",
+            "package p\n\nvar a = 2\n",
+            "package p\n\nvar a = 1\n\nvar b = 1\n",
+            "package p\n\nvar a = 2\n\nvar b = 1\n",
+        ),
+        ("ruby", "a = 1\n", "a = 2\n", "a = 1\nb = 1\n", "a = 2\nb = 1\n"),
+        ("toml", "a = 1\n", "a = 2\n", "a = 1\nb = 1\n", "a = 2\nb = 1\n"),
+        ("yaml", "a: 1\n", "a: 2\n", "a: 1\nb: 1\n", "a: 2\nb: 1\n"),
+        ("python", "a = 1\n", "a = 2\n", "a = 1\nb = 1\n", "a = 2\nb = 1\n"),
+        ("text", "one\ntwo\n", "ONE\ntwo\n", "one\nTWO\n", "ONE\nTWO\n"),
+    ] {
+        let result = merge3(&json_request(base, ours, theirs, language));
+        assert!(result.ok, "{language}: {:?}", result.conflicts);
+        assert_eq!(result.merged_source.as_deref(), Some(expected), "{language}");
+    }
 }
 
 #[test]

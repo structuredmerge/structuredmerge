@@ -11,8 +11,7 @@ line. Objects are matched by key and arrays by position, so two edits to
 different keys of one object never conflict.
 
 - `merge_json` is a two-way template merge: the destination's values win, and
-  keys that exist only in the template are added.
-- `merge_json_source_preserving` does the same while keeping the destination's
+  keys that exist only in the template are added. The destination keeps its
   formatting and comments.
 - `merge_json_three_way` is a Git-style merge of `base`, `ours` and `theirs`.
   Real conflicts are returned as data, never as markers in broken JSON.
@@ -80,7 +79,7 @@ let result = merge_json(template, destination, JsonDialect::Json);
 assert!(result.ok);
 assert_eq!(
     result.output.as_deref(),
-    Some(r#"{"name":"mine","private":true,"version":"1","scripts":{"test":"x"}}"#)
+    Some(r#"{"name":"mine","version":"1","scripts":{"test":"x"},"private":true}"#)
 );
 ```
 
@@ -100,10 +99,14 @@ let clean = merge_json_three_way(
 assert_eq!(clean.outcome, ThreeWayMergeOutcome::Clean);
 assert_eq!(clean.output.as_deref(), Some("{\"a\":10,\"b\":20}\n"));
 
-let conflict =
-    merge_json_three_way("{\"a\":1}\n", "{\"a\":2}\n", "{\"a\":3}\n", JsonDialect::Json);
+let conflict = merge_json_three_way(
+    "{\n  \"a\": 1\n}\n",
+    "{\n  \"a\": 2\n}\n",
+    "{\n  \"a\": 3\n}\n",
+    JsonDialect::Json,
+);
 assert_eq!(conflict.outcome, ThreeWayMergeOutcome::Conflict);
-assert_eq!(conflict.conflicts[0].path, "/a");
+assert_eq!(conflict.conflicts[0].path, "/key:a");
 assert!(conflict.output.is_none());
 ```
 

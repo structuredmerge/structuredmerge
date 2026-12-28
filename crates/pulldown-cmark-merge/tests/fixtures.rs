@@ -8,7 +8,7 @@ use ast_merge::{
 use markdown_merge::MarkdownDialect;
 use pulldown_cmark_merge::{
     available_markdown_backends, markdown_backend_feature_profile, markdown_embedded_families,
-    markdown_plan_context, match_markdown_owners, merge_markdown, merge_markdown_source_preserving,
+    markdown_plan_context, match_markdown_owners, merge_markdown,
     merge_markdown_with_reviewed_nested_outputs,
     merge_markdown_with_reviewed_nested_outputs_from_replay_bundle,
     merge_markdown_with_reviewed_nested_outputs_from_replay_bundle_envelope,
@@ -210,36 +210,26 @@ fn native_projection_preserves_exact_destination_bytes_and_ignores_nested_headin
 }
 
 #[test]
-fn native_source_preserving_merge_uses_shared_heading_section_semantics() {
+fn a_native_merge_uses_shared_heading_section_semantics() {
     let current = "# Title\r\n\r\ncurrent body\r\n\r\n# Last\r\n\r\ncurrent ending";
     let incoming =
         "# Title\n\ntemplate body\n\n# Added\n\nnew section\n\n# Last\n\ntemplate ending\n";
     let expected =
-        "# Title\r\n\r\ncurrent body\r\n\r\n# Added\n\nnew section\n\n# Last\r\n\r\ncurrent ending";
+        "# Title\r\n\r\ncurrent body\r\n\n# Added\n\nnew section\n\r\n# Last\r\n\r\ncurrent ending";
 
-    let result =
-        merge_markdown_source_preserving(current, incoming, MarkdownDialect::Markdown, None);
+    let result = merge_markdown(incoming, current, MarkdownDialect::Markdown, None);
 
     assert!(result.ok, "{:?}", result.diagnostics);
     assert_eq!(result.output.as_deref(), Some(expected));
-
-    let setext = merge_markdown_source_preserving(
-        "Title\n=====\n\nbody\n",
-        incoming,
-        MarkdownDialect::Markdown,
-        None,
-    );
-    assert!(!setext.ok);
 }
 
 #[test]
-fn native_source_preserving_merge_matches_the_reviewed_markdown_sentinel() {
+fn a_native_merge_matches_the_reviewed_markdown_sentinel() {
     let incoming = "# Title\n\ntemplate body\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n# Last\n\ntemplate ending\n";
     let current = "# Title\n\ncurrent body\n\n\n# Last\n\ncurrent ending";
-    let expected = "# Title\n\ncurrent body\n\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n# Last\n\ncurrent ending";
+    let expected = "# Title\n\ncurrent body\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n\n# Last\n\ncurrent ending";
 
-    let result =
-        merge_markdown_source_preserving(current, incoming, MarkdownDialect::Markdown, None);
+    let result = merge_markdown(incoming, current, MarkdownDialect::Markdown, None);
 
     assert!(result.ok, "{:?}", result.diagnostics);
     assert_eq!(result.output.as_deref(), Some(expected));

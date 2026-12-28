@@ -1,11 +1,13 @@
 #![doc = include_str!("../README.md")]
-use std::collections::HashMap;
-
+use ast_merge::merge_profile::{
+    MergeProfile, language_pack_tree, merge_text_floored, plain_text_tree,
+};
+use ast_merge::recursive_merge::{MergeNode, MergeSources, ReviewMarkers};
 use ast_merge::{
     ConflictAlternativeState, Diagnostic, DiagnosticCategory, DiagnosticSeverity, MergeConflict,
-    SourceRevision, ThreeWayMergeOutcome, localized_conflict_render_plan, render_source_plan,
+    SourceRevision,
 };
-use json_merge::{JsonDialect, merge_json_three_way};
+use json_merge::JsonDialect;
 use serde::{Deserialize, Serialize};
 
 pub mod conflict_review;
@@ -145,35 +147,90 @@ pub struct HardGate {
     pub weighted: bool,
 }
 
+/// Reads one revision as a merge tree, or says why it is not a document.
+type Tree = Box<dyn Fn(&str) -> Result<MergeNode, String>>;
+
+fn language_tree(language: &str, dialect: JsonDialect) -> Option<Tree> {
+    fn grammar(language: &'static str, profile: &'static MergeProfile) -> Tree {
+        Box::new(move |source| language_pack_tree(language, profile, source))
+    }
+    Some(match language {
+        "json" | "jsonc" | "json5" => {
+            Box::new(move |source| json_merge::recursive::text_tree(source, dialect))
+        }
+        "go" => grammar("go", &go_merge::profile::GO_PROFILE),
+        "ruby" => grammar("ruby", &ruby_merge::profile::RUBY_PROFILE),
+        "gemfile" => grammar("ruby", &ruby_merge::profile::GEMFILE_PROFILE),
+        "rbs" => grammar("rbs", &rbs_merge::profile::RBS_PROFILE),
+        "rust" => grammar("rust", &rust_merge::profile::RUST_PROFILE),
+        "typescript" => grammar("typescript", &typescript_merge::profile::TYPESCRIPT_PROFILE),
+        "tsx" => grammar("tsx", &typescript_merge::profile::TYPESCRIPT_PROFILE),
+        "python" => grammar("python", &python_merge::profile::PYTHON_PROFILE),
+        "bash" => grammar("bash", &bash_merge::profile::BASH_PROFILE),
+        "toml" => grammar("toml", &toml_merge::profile::TOML_PROFILE),
+        "yaml" => grammar("yaml", &yaml_merge::profile::YAML_PROFILE),
+        "markdown" => grammar("markdown", &markdown_merge::profile::MARKDOWN_PROFILE),
+        "text" => Box::new(plain_text_tree),
+        _ => return None,
+    })
+}
+
+/// Whether [`merge3`] has a profile for the language, or merges it as text.
+pub fn supports_language(language: &str) -> bool {
+    language_tree(language, JsonDialect::Json).is_some()
+}
+
+/// Merge three revisions of a file with the recursive walk. An input its
+/// parser rejects is merged as text, unless `fallback_policy` is `none` or
+/// `full-file`.
 pub fn merge3(request: &Merge3Request) -> Merge3Response {
-    match normalize_language(request).as_str() {
-        "json" | "jsonc" | "json5" => merge3_json(request),
-        _ => response(
+    let refused = |category, message: &str| {
+        let diagnostics = vec![diagnostic(category, message)];
+        response(
             request,
             false,
             None,
             None,
             vec![],
             vec![],
-            vec![diagnostic(
-                DiagnosticCategory::UnsupportedFeature,
-                "ast-merge-git currently supports only json merge3.",
-            )],
+            diagnostics,
             vec![],
             None,
             None,
-            None,
-        ),
+            Some("not_rendered".to_string()),
+        )
+    };
+    let Some(tree) = language_tree(&normalize_language(request), json_dialect(request)) else {
+        return refused(
+            DiagnosticCategory::UnsupportedFeature,
+            "ast-merge-git has no merge profile for the language.",
+        );
+    };
+    let markers =
+        ReviewMarkers { size: request.conflict_marker_size.unwrap_or(7), ..Default::default() };
+    if let Err(message) = markers.validate() {
+        return refused(DiagnosticCategory::ConfigurationError, &message);
     }
-}
-
-pub fn merge3_json(request: &Merge3Request) -> Merge3Response {
-    let mut result = merge_json_three_way(
-        &request.base_source,
-        &request.ours_source,
-        &request.theirs_source,
-        json_dialect(request),
-    );
+    let sources = MergeSources {
+        base: &request.base_source,
+        ours: &request.ours_source,
+        theirs: &request.theirs_source,
+    };
+    let (merged, rejected) = merge_text_floored(&tree, sources.base, sources.ours, sources.theirs);
+    if let Some(rejected) = &rejected
+        && matches!(request.fallback_policy.as_deref(), Some("none" | "full-file"))
+    {
+        // The caller asked for no text merge of such an input.
+        let message = rejected.message.replace(", merged as text:", ":");
+        return refused(DiagnosticCategory::ParseError, &message);
+    }
+    // An input that is not a document leaves the output without a claim to
+    // be one.
+    let reparsed = rejected.is_none().then_some(true);
+    let review = (!merged.outcome.is_clean())
+        .then(|| merged.outcome.render_review_with(&sources, &markers).0);
+    let mut result = merged.three_way_result(&sources);
+    result.diagnostics.splice(0..0, rejected);
     let conflicts = result
         .conflicts
         .iter()
@@ -184,102 +241,38 @@ pub fn merge3_json(request: &Merge3Request) -> Merge3Response {
             message: conflict.message.clone(),
         })
         .collect::<Vec<_>>();
-    match result.outcome {
-        ThreeWayMergeOutcome::Clean => response(
-            request,
-            true,
-            result.output,
-            None,
-            conflicts,
-            vec![],
-            result.diagnostics,
-            vec![],
-            Some(FormattingPreservation { line_diff_score: 1.0, character_diff_score: 1.0 }),
-            Some(true),
-            Some("source_preserving_edits".to_string()),
-        ),
-        ThreeWayMergeOutcome::Conflict => {
-            let owned_regions = json_owned_region_reports(&result.conflicts);
-            let rendered = render_json_conflicts(request, &result.conflicts);
-            if let Err(message) = &rendered {
-                result.diagnostics.push(Diagnostic {
-                    severity: DiagnosticSeverity::Warning,
-                    category: DiagnosticCategory::UnsupportedFeature,
-                    message: format!("localized conflict render unavailable: {message}"),
-                    path: None,
-                    review: None,
-                });
-            }
-            let (conflicted_source, strategy, reparse) = match rendered {
-                Ok(source) => {
-                    let appended = result.conflicts.iter().any(|conflict| {
-                        conflict.alternatives.iter().any(|alternative| {
-                            alternative.revision == SourceRevision::Ours
-                                && alternative.state == ConflictAlternativeState::Absent
-                        })
-                    });
-                    (
-                        Some(source),
-                        if appended {
-                            "absent_owner_review_markers"
-                        } else {
-                            "owned_region_conflict_markers"
-                        }
-                        .to_string(),
-                        Some(false),
-                    )
-                }
-                Err(_) => (None, "unrendered_structural_conflict".to_string(), None),
-            };
-            response(
-                request,
-                false,
-                None,
-                conflicted_source,
-                conflicts,
-                vec![],
-                result.diagnostics,
-                owned_regions,
-                None,
-                reparse,
-                Some(strategy),
-            )
-        }
-        ThreeWayMergeOutcome::Error => response(
+    if let Some(review) = review {
+        let owned_regions = owned_region_reports(&result.conflicts);
+        return response(
             request,
             false,
             None,
-            None,
+            Some(review),
             conflicts,
             vec![],
             result.diagnostics,
-            vec![],
+            owned_regions,
             None,
-            None,
-            Some("not_rendered".to_string()),
-        ),
+            Some(false),
+            Some("owned_region_conflict_markers".to_string()),
+        );
     }
-}
-
-fn render_json_conflicts(
-    request: &Merge3Request,
-    conflicts: &[MergeConflict],
-) -> Result<String, String> {
-    let sources = HashMap::from([
-        (SourceRevision::Base, request.base_source.clone()),
-        (SourceRevision::Ours, request.ours_source.clone()),
-        (SourceRevision::Theirs, request.theirs_source.clone()),
-    ]);
-    let plan = localized_conflict_render_plan(
-        sources,
+    response(
+        request,
+        true,
+        result.output,
+        None,
         conflicts,
-        request.conflict_marker_size.unwrap_or(7),
+        vec![],
+        result.diagnostics,
+        vec![],
+        Some(FormattingPreservation { line_diff_score: 1.0, character_diff_score: 1.0 }),
+        reparsed,
+        Some("source_preserving_edits".to_string()),
     )
-    .map_err(|error| error.to_string())?;
-    render_source_plan(&plan).map(|result| result.content).map_err(|error| error.to_string())
 }
 
-fn json_owned_region_reports(conflicts: &[MergeConflict]) -> Vec<OwnedRegionReport> {
+fn owned_region_reports(conflicts: &[MergeConflict]) -> Vec<OwnedRegionReport> {
     conflicts
         .iter()
         .filter_map(|conflict| {
@@ -472,11 +465,11 @@ fn render_report(request: &Merge3Request, render_strategy: Option<String>) -> Me
     let strategy = render_strategy
         .or_else(|| request.render_policy.clone())
         .unwrap_or_else(|| "canonical".to_string());
-    let (backend_id, parser_identity) = match normalize_language(request).as_str() {
-        "json" | "jsonc" | "json5" => {
-            ("tree-sitter-language-pack".to_string(), "tree-haver".to_string())
-        }
-        _ => (String::new(), String::new()),
+    let language = normalize_language(request);
+    let (backend_id, parser_identity) = if language != "text" && supports_language(&language) {
+        ("tree-sitter-language-pack".to_string(), "tree-haver".to_string())
+    } else {
+        (String::new(), String::new())
     };
     Merge3RenderReport { strategy, backend_id, parser_identity }
 }
@@ -502,7 +495,7 @@ fn comment_conflict(category: &str, path: &str, message: &str) -> Merge3Conflict
 
 fn normalize_language(request: &Merge3Request) -> String {
     let language = request.language.as_deref().unwrap_or_default().trim().to_ascii_lowercase();
-    if matches!(language.as_str(), "json" | "jsonc" | "json5") {
+    if supports_language(&language) {
         return language;
     }
     let path = request.path_name.as_deref().unwrap_or_default().to_ascii_lowercase();

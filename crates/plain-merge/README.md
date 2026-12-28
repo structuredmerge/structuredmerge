@@ -6,13 +6,13 @@
 
 ## 🌻 Synopsis
 
-`plain-merge` is the fallback for text with no grammar. It splits text into
-paragraph blocks, matches blocks between template and destination (exactly
-first, then by similarity), and merges on that basis.
+`plain-merge` is the fallback for text with no grammar. The recursive walk
+merges the file as one text: its lines, then the words of a line.
 
-- `merge_text` is the two-way merge: matched blocks keep the destination's
-  wording, and template-only blocks are added.
-- `analyze_text` and `match_text_blocks` expose the block analysis.
+- `merge_text` is the two-way merge: the destination's wording is kept, and
+  lines only the template has are added.
+- `merge_text_three_way` is the Git-style merge of `base`, `ours`, `theirs`.
+- `analyze_text` and `match_text_blocks` expose the paragraph analysis.
 - `similarity_score` and `is_similar` are the token-overlap measure used for
   fuzzy block matching.
 
@@ -53,13 +53,13 @@ threshold as an argument if you need a different one.
 ```rust
 use plain_merge::{is_similar, merge_text, similarity_score};
 
-let template = "alpha\n\nbeta\n\ngamma\n";
-let destination = "alpha\n\nmine\n";
+let template = "alpha\nbeta\ngamma\n";
+let destination = "alpha\ngamma\nmine\n";
 
 let result = merge_text(template, destination);
 
 assert!(result.ok);
-assert_eq!(result.output.as_deref(), Some("alpha\n\nmine\n\nbeta\n\ngamma"));
+assert_eq!(result.output.as_deref(), Some("alpha\nbeta\ngamma\nmine\n"));
 
 let score = similarity_score("the quick brown fox", "the quick red fox");
 assert_eq!(score, 0.6);

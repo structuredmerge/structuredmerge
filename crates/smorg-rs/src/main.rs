@@ -12,7 +12,6 @@ use ast_merge::{
     evaluate_profile_selection_requirement, initial_profile_promotion_policy,
 };
 use ast_merge_git::{Merge3Request, merge3};
-use go_merge::{GoDialect, merge_go};
 use plain_merge::merge_text;
 use serde_json::json;
 
@@ -1601,22 +1600,22 @@ fn merge_by_path(
     current_source: &str,
     other_source: &str,
 ) -> MergeDriverResult {
-    match normalize_language(language, path_name).as_str() {
-        "go" => merge_driver_result(merge_go(other_source, current_source, GoDialect::Go)),
-        "json" | "jsonc" | "json5" => merge3_result(merge3(&Merge3Request {
-            base_source: ancestor_source.to_string(),
-            ours_source: current_source.to_string(),
-            theirs_source: other_source.to_string(),
-            path_name: Some(path_name.to_string()),
-            language: Some(normalize_language(language, path_name)),
-            dialect: Some(normalize_language(language, path_name)),
-            profile_id: Some("json.keyed-object".to_string()),
-            fallback_policy: Some(fallback_policy.to_string()),
-            conflict_marker_size: Some(conflict_marker_size),
-            render_policy: Some("source_preserving_edits".to_string()),
-        })),
-        language => unsupported_language_result(language, path_name),
+    let language = normalize_language(language, path_name);
+    if !has_structured_provider(&language) {
+        return unsupported_language_result(&language, path_name);
     }
+    merge3_result(merge3(&Merge3Request {
+        base_source: ancestor_source.to_string(),
+        ours_source: current_source.to_string(),
+        theirs_source: other_source.to_string(),
+        path_name: Some(path_name.to_string()),
+        profile_id: language.starts_with("json").then(|| "json.keyed-object".to_string()),
+        dialect: Some(language.clone()),
+        language: Some(language),
+        fallback_policy: Some(fallback_policy.to_string()),
+        conflict_marker_size: Some(conflict_marker_size),
+        render_policy: Some("source_preserving_edits".to_string()),
+    }))
 }
 
 /// Mirrors smorg-rb: languages without a structured provider are reported as
@@ -1639,7 +1638,7 @@ fn unsupported_language_result(language: &str, path_name: &str) -> MergeDriverRe
 }
 
 fn has_structured_provider(language: &str) -> bool {
-    matches!(language, "go" | "json" | "jsonc" | "json5")
+    language != "text" && ast_merge_git::supports_language(language)
 }
 
 fn merge_driver_fallback_eligible(
@@ -1836,22 +1835,36 @@ fn merge3_result(result: ast_merge_git::Merge3Response) -> MergeDriverResult {
 }
 
 fn normalize_language(language: Option<&str>, path_name: &str) -> String {
-    match language.unwrap_or_default().trim().to_ascii_lowercase().as_str() {
-        "go" | "golang" => return "go".to_string(),
-        "json" => return "json".to_string(),
-        "jsonc" | "json with comments" => return "jsonc".to_string(),
-        "json5" => return "json5".to_string(),
-        "plain" | "text" | "plaintext" | "text/plain" => return "text".to_string(),
-        _ => {}
+    let named = language.unwrap_or_default().trim().to_ascii_lowercase();
+    let named = match named.as_str() {
+        "golang" => "go",
+        "json with comments" => "jsonc",
+        "plain" | "plaintext" | "text/plain" => "text",
+        "sh" | "shell" => "bash",
+        "yml" => "yaml",
+        "md" => "markdown",
+        name => name,
+    };
+    if ast_merge_git::supports_language(named) {
+        return named.to_string();
     }
 
-    match Path::new(path_name).extension().and_then(|extension| extension.to_str()) {
-        Some("go") => "go".to_string(),
-        Some("json") => "json".to_string(),
-        Some("jsonc") => "jsonc".to_string(),
-        Some("json5") => "json5".to_string(),
-        _ => "text".to_string(),
+    let path = Path::new(path_name);
+    if path.file_name().is_some_and(|name| name == "Gemfile") {
+        return "gemfile".to_string();
     }
+    match path.extension().and_then(|extension| extension.to_str()).unwrap_or_default() {
+        name @ ("go" | "json" | "jsonc" | "json5" | "rbs" | "toml" | "tsx" | "yaml") => name,
+        "rb" | "gemspec" | "rake" => "ruby",
+        "rs" => "rust",
+        "ts" | "mts" | "cts" => "typescript",
+        "py" | "pyi" => "python",
+        "sh" | "bash" => "bash",
+        "yml" => "yaml",
+        "md" | "markdown" => "markdown",
+        _ => "text",
+    }
+    .to_string()
 }
 
 fn load_path_settings(path_name: &str) -> PathSettings {
@@ -2061,7 +2074,7 @@ mod tests {
         let other = dir.write("other.tmp", theirs);
         let report = dir.write("report.json", "");
         let mut args: Vec<String> =
-            ["merge-driver", "--path-name", "tests/run.sh", "--report"].map(String::from).into();
+            ["merge-driver", "--path-name", "tests/run.txt", "--report"].map(String::from).into();
         args.push(report.clone());
         args.extend(extra.iter().map(|arg| arg.to_string()));
         args.extend([ancestor, current.clone(), other]);
@@ -2434,8 +2447,8 @@ mod tests {
         assert_eq!(report["render_report"]["parser_identity"], "tree-haver");
         assert_eq!(report["change_classifications"], serde_json::json!([]));
         assert_eq!(report["owned_regions"].as_array().map(Vec::len), Some(1));
-        assert_eq!(report["owned_regions"][0]["owner_path"], "/enabled");
-        assert_eq!(report["owned_regions"][0]["region_kind"], "node");
+        assert_eq!(report["owned_regions"][0]["owner_path"], "/");
+        assert_eq!(report["owned_regions"][0]["region_kind"], "root");
         assert_eq!(report["profile"]["profile_id"], "json.keyed-object");
         assert_eq!(report["profile"]["language"], "json");
         assert!(report["formatting_preservation"]["line_diff_score"].is_number());

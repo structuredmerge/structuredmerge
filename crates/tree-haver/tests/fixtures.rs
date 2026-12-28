@@ -133,7 +133,7 @@ fn conforms_to_slice_19_adapter_policy_support_fixture() {
         supported_policies: vec![
             PolicyReference {
                 surface: PolicySurface::Array,
-                name: "destination_wins_array".to_string(),
+                name: "destination_preferred_array".to_string(),
             },
             PolicyReference {
                 surface: PolicySurface::Fallback,
@@ -176,7 +176,7 @@ fn conforms_to_slice_20_adapter_feature_profile_fixture() {
         supported_policies: vec![
             PolicyReference {
                 surface: PolicySurface::Array,
-                name: "destination_wins_array".to_string(),
+                name: "destination_preferred_array".to_string(),
             },
             PolicyReference {
                 surface: PolicySurface::Fallback,

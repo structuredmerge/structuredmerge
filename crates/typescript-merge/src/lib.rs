@@ -110,8 +110,11 @@ pub struct TypeScriptBackendFeatureProfile {
     pub supported_policies: Vec<PolicyReference>,
 }
 
-fn destination_wins_array_policy() -> PolicyReference {
-    PolicyReference { surface: PolicySurface::Array, name: "destination_wins_array".to_string() }
+fn destination_preferred_array_policy() -> PolicyReference {
+    PolicyReference {
+        surface: PolicySurface::Array,
+        name: "destination_preferred_array".to_string(),
+    }
 }
 
 fn parse_request(source: &str, dialect: TypeScriptDialect) -> ParserRequest {
@@ -139,7 +142,7 @@ pub fn typescript_feature_profile() -> TypeScriptFeatureProfile {
     let shared = FamilyFeatureProfile {
         family: "typescript".to_string(),
         supported_dialects: vec!["typescript".to_string(), "tsx".to_string()],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     };
 
     TypeScriptFeatureProfile {
@@ -156,7 +159,7 @@ pub fn typescript_backend_feature_profile(
         backend: language_pack_adapter_info().backend,
         backend_ref: Some(kreuzberg_language_pack_backend()),
         supports_dialects: true,
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     }
 }
 

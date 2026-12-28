@@ -96,8 +96,11 @@ struct CommentEntry {
     raw: String,
 }
 
-fn destination_wins_array_policy() -> PolicyReference {
-    PolicyReference { surface: PolicySurface::Array, name: "destination_wins_array".to_string() }
+fn destination_preferred_array_policy() -> PolicyReference {
+    PolicyReference {
+        surface: PolicySurface::Array,
+        name: "destination_preferred_array".to_string(),
+    }
 }
 
 fn configuration_error(message: &str) -> ast_merge::Diagnostic {
@@ -379,7 +382,7 @@ pub fn ruby_feature_profile() -> RubyFeatureProfile {
     let shared = FamilyFeatureProfile {
         family: "ruby".to_string(),
         supported_dialects: vec!["ruby".to_string()],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     };
     RubyFeatureProfile {
         family: "ruby",
@@ -396,7 +399,7 @@ pub fn ruby_backend_feature_profile() -> RubyBackendFeatureProfile {
     RubyBackendFeatureProfile {
         family: "ruby",
         supported_dialects: vec![RubyDialect::Ruby],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
         backend: "kreuzberg-language-pack".to_string(),
         supports_dialects: true,
     }
@@ -408,7 +411,7 @@ pub fn ruby_plan_context() -> ConformanceFamilyPlanContext {
         family_profile: FamilyFeatureProfile {
             family: "ruby".to_string(),
             supported_dialects: vec!["ruby".to_string()],
-            supported_policies: vec![destination_wins_array_policy()],
+            supported_policies: vec![destination_preferred_array_policy()],
         },
         feature_profile: Some(ConformanceFeatureProfileView {
             backend: backend_profile.backend,
@@ -557,7 +560,7 @@ pub fn apply_ruby_delegated_child_outputs(
                 ok: false,
                 diagnostics: vec![configuration_error("invalid delegated child span.")],
                 output: None,
-                policies: vec![destination_wins_array_policy()],
+                policies: vec![destination_preferred_array_policy()],
             };
         }
         let prefix = ruby_example_line_prefix(&lines[start]);
@@ -577,7 +580,7 @@ pub fn apply_ruby_delegated_child_outputs(
         ok: true,
         diagnostics: vec![],
         output: Some(format!("{}\n", lines.join("\n").trim_end_matches('\n'))),
-        policies: vec![destination_wins_array_policy()],
+        policies: vec![destination_preferred_array_policy()],
     }
 }
 
