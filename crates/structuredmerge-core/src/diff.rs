@@ -82,7 +82,7 @@ pub fn diff_native_owners_controlled(
             input_failure: None,
             analysis_rejections: vec![],
         }),
-        Err(ast_merge::typed_merge::NativeMergeError::InvalidInputs) => Err(CoreError {
+        Err(ast_merge::native_analysis::NativeMergeError::InvalidInputs) => Err(CoreError {
             code: "invalid_diff_inputs".into(),
             message: "diff requires compatible before/after parse inputs".into(),
         }),
@@ -90,7 +90,7 @@ pub fn diff_native_owners_controlled(
             // Reuse failure projection only; no merge operation is executed.
             // This preserves existing service/control categorization across
             // boundaries while the complete portable result is being built.
-            let failure = crate::merge::project_result(&request.profile_id, Err(error))?;
+            let failure = crate::merge::project_failure(&request.profile_id, error)?;
             Ok(NativeDiffResult {
                 request_id: request.request_id,
                 profile_id: request.profile_id,

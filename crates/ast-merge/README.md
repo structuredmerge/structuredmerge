@@ -16,9 +16,10 @@ What lives here:
 - **Result contracts.** `ParseResult<T>`, `MergeResult<T>`,
   `ThreeWayMergeResult<T>`, `Diagnostic`, `MergeConflict` and
   `ThreeWayMergeOutcome` (`Clean`, `Conflict`, `Error`).
-- **Shared merge engines.** `sequence_merge`, `owner_merge2`, `typed_merge`,
-  `declaration_merge`, `owner_diff` and `typed_diff` do matching, conflict
-  classification and source-preserving rendering for the language crates.
+- **The merge engine.** `recursive_merge` is the one walk every family merges
+  with, two-way and three-way. A family only describes its tree, with a
+  `merge_profile::MergeProfile`.
+- **Diffs.** `owner_diff` and `typed_diff` compare the owners a family finds.
 - **Layout and comments.** `layout`, `comment`, `line_selection` and
   `source_render` keep bytes outside the changed owners untouched.
 - **Providers.** `provider_registry` and `provider_selection` describe merge

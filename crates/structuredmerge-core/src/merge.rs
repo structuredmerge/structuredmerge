@@ -1,19 +1,8 @@
 //! Concrete binding projection of native-parser family operations.
 //! This is not yet the complete portable provider-result envelope.
 use crate::{CoreError, CoreParseResult, ParseLimits};
-use ast_merge::typed_merge::{NativeMergeError as MappingMergeError, NativeMergeExecution};
+use ast_merge::native_analysis::NativeMergeError as MappingMergeError;
 use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub(crate) struct RetainedSourceSegment {
-    pub id: String,
-    pub source_id: String,
-    pub source_role: crate::SourceRole,
-    pub source_range: crate::ByteRange,
-    pub output_range: crate::ByteRange,
-    pub sha256: String,
-    pub owner_id: Option<String>,
-}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct NativeAnalysisRejection {
@@ -47,65 +36,16 @@ pub(crate) struct NativeMergeResult {
     pub analysis_rejections: Vec<NativeAnalysisRejection>,
     pub sources: Vec<crate::SourceDescriptor>,
     pub output_source: Option<crate::SourceDescriptor>,
-    pub source_segments: Vec<RetainedSourceSegment>,
 }
 
 /// Projects the failure of an owner-model execution. `diff_native_owners` is
 /// its only caller; merges run through `execute_operation`.
-pub(crate) fn project_result(
+pub(crate) fn project_failure(
     profile_id: &str,
-    result: Result<NativeMergeExecution, MappingMergeError>,
+    error: MappingMergeError,
 ) -> Result<NativeMergeResult, CoreError> {
-    match result {
-        Ok(execution) => {
-            let mut segments = Vec::new();
-            for segment in execution.rendered.source_segments {
-                let role = match segment.revision {
-                    ast_merge::SourceRevision::Base => crate::SourceRole::Base,
-                    ast_merge::SourceRevision::Ours => crate::SourceRole::Ours,
-                    ast_merge::SourceRevision::Theirs => crate::SourceRole::Theirs,
-                };
-                let source =
-                    execution.sources.iter().find(|source| source.role == role).ok_or_else(
-                        || CoreError {
-                            code: "invalid_byte_evidence".into(),
-                            message: "missing source descriptor".into(),
-                        },
-                    )?;
-                segments.push(RetainedSourceSegment {
-                    id: segment.id,
-                    source_id: source.source_id.clone(),
-                    source_role: role,
-                    source_range: segment.source_range,
-                    output_range: segment.output_range,
-                    sha256: segment.sha256,
-                    owner_id: segment.owner_id,
-                });
-            }
-            let result = execution.rendered.result;
-            Ok(NativeMergeResult {
-                profile_id: profile_id.into(),
-                outcome: result.outcome,
-                diagnostics: result.diagnostics,
-                conflicts: result.conflicts,
-                output: result.output,
-                policies: result.policies,
-                rejected_parse: None,
-                analysis_rejections: vec![],
-                input_failure: None,
-                output_parse: execution.output_parse.map(CoreParseResult::from),
-                verification_failure: execution.verification_error.map(crate::ParserFailure::from),
-                input_parses: execution
-                    .input_parses
-                    .into_iter()
-                    .map(CoreParseResult::from)
-                    .collect(),
-                sources: execution.sources,
-                output_source: execution.output_source,
-                source_segments: segments,
-            })
-        }
-        Err(MappingMergeError::NativeParseRejected { parses, sources }) => {
+    match error {
+        MappingMergeError::NativeParseRejected { parses, sources } => {
             let input_parses: Vec<_> = parses.into_iter().map(CoreParseResult::from).collect();
             let rejected_parse = input_parses.iter().find(|result| !result.parsed.ok).cloned();
             let diagnostics = input_parses
@@ -126,7 +66,6 @@ pub(crate) fn project_result(
                 policies: vec![],
                 sources,
                 output_source: None,
-                source_segments: vec![],
                 rejected_parse,
                 analysis_rejections: vec![],
                 input_failure: None,
@@ -135,7 +74,7 @@ pub(crate) fn project_result(
                 input_parses,
             })
         }
-        Err(MappingMergeError::AnalysisRejected { failures, parses, sources }) => {
+        MappingMergeError::AnalysisRejected { failures, parses, sources } => {
             let diagnostics = failures
                 .iter()
                 .map(|failure| {
@@ -159,7 +98,6 @@ pub(crate) fn project_result(
                 output_parse: None,
                 verification_failure: None,
                 output_source: None,
-                source_segments: vec![],
                 sources,
                 input_failure: None,
                 input_parses: parses.into_iter().map(CoreParseResult::from).collect(),
@@ -174,7 +112,7 @@ pub(crate) fn project_result(
                     .collect(),
             })
         }
-        Err(MappingMergeError::InputParseFailed { error, sources }) => {
+        MappingMergeError::InputParseFailed { error, sources } => {
             use tree_haver::service::ServiceError;
             match &error {
                 ServiceError::Selection(_)
@@ -206,15 +144,14 @@ pub(crate) fn project_result(
                         analysis_rejections: vec![],
                         sources,
                         output_source: None,
-                        source_segments: vec![],
                         input_failure: Some(failure),
                     })
                 }
                 _ => Err(CoreError::from(error)),
             }
         }
-        Err(MappingMergeError::Parse(error)) => Err(CoreError::from(error)),
-        Err(error) => Err(CoreError {
+        MappingMergeError::Parse(error) => Err(CoreError::from(error)),
+        error => Err(CoreError {
             code: match &error {
                 MappingMergeError::InvalidInputs => "invalid_merge_inputs",
                 MappingMergeError::Unsupported(_) => "unsupported_native_profile",
@@ -305,7 +242,7 @@ mod tests {
                 MappingMergeError::Parse(error.clone()),
                 MappingMergeError::InputParseFailed { error, sources: vec![] },
             ] {
-                assert_eq!(project_result("test", Err(failure)).unwrap_err().code, code);
+                assert_eq!(project_failure("test", failure).unwrap_err().code, code);
             }
         }
         for (error, code) in [
@@ -318,9 +255,9 @@ mod tests {
                 "parser.invalid_result",
             ),
         ] {
-            let result = project_result(
+            let result = project_failure(
                 "test",
-                Err(MappingMergeError::InputParseFailed { error, sources: vec![] }),
+                MappingMergeError::InputParseFailed { error, sources: vec![] },
             )
             .unwrap();
             assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Error);
@@ -338,18 +275,18 @@ mod tests {
 
     #[test]
     fn unsupported_analysis_has_error_diagnostics_and_retains_each_origin() {
-        let result = project_result(
+        let result = project_failure(
             "test",
-            Err(MappingMergeError::AnalysisRejected {
-                failures: vec![ast_merge::typed_merge::NativeAnalysisFailure {
-                    kind: ast_merge::typed_merge::NativeAnalysisFailureKind::UnsupportedFeature,
+            MappingMergeError::AnalysisRejected {
+                failures: vec![ast_merge::native_analysis::NativeAnalysisFailure {
+                    kind: ast_merge::native_analysis::NativeAnalysisFailureKind::UnsupportedFeature,
                     source_id: "ours".into(),
                     source_role: crate::SourceRole::Ours,
                     message: "unsupported owner".into(),
                 }],
                 parses: vec![],
                 sources: vec![],
-            }),
+            },
         )
         .unwrap();
         assert_eq!(result.diagnostics.len(), 1);

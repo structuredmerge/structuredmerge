@@ -24,7 +24,7 @@ pub fn analysis(parsed: &ParsedResult) -> Result<NativeOwnerAnalysis, String> {
 
 pub fn analysis_with_diagnostics(
     parsed: &ParsedResult,
-) -> Result<NativeOwnerAnalysis, ast_merge::typed_merge::NativeAnalysisError> {
+) -> Result<NativeOwnerAnalysis, ast_merge::native_analysis::NativeAnalysisError> {
     if !parsed.backend.languages.iter().any(|language| language == "rust") {
         return Err("Rust analysis requires a Rust parser".into());
     }
@@ -62,10 +62,10 @@ pub fn analysis_with_diagnostics(
     )
     .map_err(|error| match error {
         ast_merge::NamedOwnerProjectionError::Unsupported(message) => {
-            ast_merge::typed_merge::NativeAnalysisError::unsupported(message)
+            ast_merge::native_analysis::NativeAnalysisError::unsupported(message)
         }
         ast_merge::NamedOwnerProjectionError::AmbiguousOwner(message) => {
-            ast_merge::typed_merge::NativeAnalysisError::ambiguous_owner(message)
+            ast_merge::native_analysis::NativeAnalysisError::ambiguous_owner(message)
         }
     })?;
     // A native `syn` provider already supplies authoritative Rust item spans.

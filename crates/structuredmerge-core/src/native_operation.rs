@@ -10,7 +10,7 @@ use crate::{
     portable_conflict::ConflictEvidence,
     portable_diagnostic::*,
 };
-use ast_merge::{SourcePreservingOwnerDocument, typed_merge::NativeMergeError};
+use ast_merge::{SourcePreservingOwnerDocument, native_analysis::NativeMergeError};
 use tree_haver::service::{
     ExecutionContext, PARSE_REQUEST_SCHEMA, ParseService, ParsedResult, ParserRegistrySnapshot,
     ServiceError, TreeHaverParseService,
@@ -195,11 +195,11 @@ pub(crate) fn retain_parses(result: &mut OperationResult, parses: &[ParsedResult
 
 fn analysis_failure_diagnostic(
     result: &mut OperationResult,
-    error: ast_merge::typed_merge::NativeAnalysisError,
+    error: ast_merge::native_analysis::NativeAnalysisError,
     source_ref: DiagnosticSourceRef,
 ) {
     match error.kind {
-        ast_merge::typed_merge::NativeAnalysisFailureKind::UnsupportedFeature => diagnostic(
+        ast_merge::native_analysis::NativeAnalysisFailureKind::UnsupportedFeature => diagnostic(
             result,
             PortableCategory::UnsupportedFeature,
             "analysis.unsupported",
@@ -207,7 +207,7 @@ fn analysis_failure_diagnostic(
             DiagnosticLayer::Analysis,
             vec![source_ref],
         ),
-        ast_merge::typed_merge::NativeAnalysisFailureKind::AmbiguousOwner => diagnostic(
+        ast_merge::native_analysis::NativeAnalysisFailureKind::AmbiguousOwner => diagnostic(
             result,
             PortableCategory::Ambiguity,
             "analysis.ambiguous_owner",
@@ -215,7 +215,7 @@ fn analysis_failure_diagnostic(
             DiagnosticLayer::Analysis,
             vec![source_ref],
         ),
-        ast_merge::typed_merge::NativeAnalysisFailureKind::UnsafeSourceRange => diagnostic(
+        ast_merge::native_analysis::NativeAnalysisFailureKind::UnsafeSourceRange => diagnostic(
             result,
             PortableCategory::UnsafeSourceRange,
             "source.unsafe_range",
@@ -277,7 +277,7 @@ pub(crate) fn execution_failure(result: &mut OperationResult, error: NativeMerge
             for failure in failures {
                 analysis_failure_diagnostic(
                     result,
-                    ast_merge::typed_merge::NativeAnalysisError {
+                    ast_merge::native_analysis::NativeAnalysisError {
                         kind: failure.kind,
                         message: failure.message,
                     },
@@ -570,19 +570,19 @@ pub(crate) fn execute_native_operation_with_service(
         }
         let analysis = match family {
             "yaml" => yaml_merge::typed::mapping_analysis(&parsed[0])
-                .map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported),
+                .map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported),
             "python" => python_merge::declaration_analysis(&parsed[0])
-                .map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported),
+                .map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported),
             "bash" => bash_merge::typed::analysis_with_diagnostics(&parsed[0]),
             "go" => go_merge::typed::analysis_with_diagnostics(&parsed[0]),
             "rust" => rust_merge::typed::analysis_with_diagnostics(&parsed[0]),
             "typescript" => typescript_merge::typed::analysis(&parsed[0])
-                .map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported),
+                .map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported),
             _ => unreachable!("profile already selected"),
         }
         .and_then(|analysis| {
             crate::native_analysis_projection::project(&parsed[0], &analysis, family)
-                .map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported)
+                .map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported)
         });
         match analysis {
             Ok(analysis) => {

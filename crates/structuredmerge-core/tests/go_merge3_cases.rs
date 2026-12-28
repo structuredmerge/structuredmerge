@@ -66,7 +66,7 @@ fn merge3_output(base: &str, ours: &str, theirs: &str) -> (bool, Option<String>)
 }
 
 #[test]
-fn membership_changes_and_edits_inside_one_declaration_merge() {
+fn membership_changes_and_edits_inside_one_source_owners() {
     // (name, base, ours, theirs, expected output; None = must stay fail-closed)
     let cases: Vec<(&str, &str, &str, &str, Option<&str>)> = vec![
         (

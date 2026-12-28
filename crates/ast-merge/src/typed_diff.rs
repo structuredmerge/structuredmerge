@@ -2,8 +2,8 @@
 //! supply ownership, and the shared Rust diff primitive classifies changes.
 use crate::{
     SourcePreservingOwnerDocument,
+    native_analysis::{NativeAnalysisFailure, NativeMergeError},
     owner_diff::{OwnerDiff, diff_owner_documents},
-    typed_merge::{NativeAnalysisFailure, NativeMergeError},
 };
 use std::collections::BTreeSet;
 use tree_haver::{
@@ -40,7 +40,7 @@ pub fn diff_native_sources_with_engine(
     snapshot: &ParserRegistrySnapshot,
     context: &ExecutionContext,
     analyze: fn(&ParsedResult) -> Result<SourcePreservingOwnerDocument, String>,
-    analyze_with_diagnostics: Option<crate::typed_merge::NativeAnalyzeWithDiagnosticsFn>,
+    analyze_with_diagnostics: Option<crate::native_analysis::NativeAnalyzeWithDiagnosticsFn>,
 ) -> Result<NativeDiffExecution, NativeMergeError> {
     let roles: BTreeSet<_> =
         requests.iter().map(|request| request.source.descriptor.role).collect();
@@ -90,18 +90,18 @@ pub fn diff_native_sources_with_engine(
             analyzer(result).map_err(|error| (error.kind, error.message))
         } else {
             analyze(result).map_err(|message| {
-                (crate::typed_merge::NativeAnalysisFailureKind::UnsupportedFeature, message)
+                (crate::native_analysis::NativeAnalysisFailureKind::UnsupportedFeature, message)
             })
         }
         .and_then(|document| {
             if document.source.as_bytes() != result.source.bytes() {
                 return Err((
-                    crate::typed_merge::NativeAnalysisFailureKind::UnsupportedFeature,
+                    crate::native_analysis::NativeAnalysisFailureKind::UnsupportedFeature,
                     "analysis source differs from validated source".into(),
                 ));
             }
             document.validate("diff input").map_err(|message| {
-                (crate::typed_merge::NativeAnalysisFailureKind::UnsupportedFeature, message)
+                (crate::native_analysis::NativeAnalysisFailureKind::UnsupportedFeature, message)
             })?;
             Ok(document)
         });

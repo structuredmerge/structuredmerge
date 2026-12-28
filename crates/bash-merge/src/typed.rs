@@ -2,7 +2,7 @@
 //! Parsing and output verification are supplied by the shared service caller.
 use ast_merge::{
     LayoutAugmentation, LayoutOwner, NormalizedCommentEvidence, SourceLineDisposition,
-    SourcePreservingMergeEvidence, SourcePreservingOwnerDocument, augment_layout,
+    SourcePreservingOwnerDocument, augment_layout,
     augment_normalized_comments_with_evidence_filter, source_line_dispositions_from_augmentations,
 };
 use std::collections::{HashMap, HashSet};
@@ -20,7 +20,7 @@ pub fn analysis(
 
 pub fn analysis_document_with_diagnostics(
     parsed: &ParsedResult,
-) -> Result<SourcePreservingOwnerDocument, ast_merge::typed_merge::NativeAnalysisError> {
+) -> Result<SourcePreservingOwnerDocument, ast_merge::native_analysis::NativeAnalysisError> {
     analysis_with_diagnostics(parsed).map(|analysis| analysis.document)
 }
 
@@ -28,7 +28,7 @@ pub fn analysis_with_diagnostics(
     parsed: &ParsedResult,
 ) -> Result<
     ast_merge::native_analysis::NativeOwnerAnalysis,
-    ast_merge::typed_merge::NativeAnalysisError,
+    ast_merge::native_analysis::NativeAnalysisError,
 > {
     analysis_with_mode(parsed, true)
 }
@@ -38,28 +38,28 @@ fn analysis_with_mode(
     reject_unsafe_source_ranges: bool,
 ) -> Result<
     ast_merge::native_analysis::NativeOwnerAnalysis,
-    ast_merge::typed_merge::NativeAnalysisError,
+    ast_merge::native_analysis::NativeAnalysisError,
 > {
     if !parsed.backend.languages.iter().any(|language| language == "bash") {
-        return Err(ast_merge::typed_merge::NativeAnalysisError::unsupported(
+        return Err(ast_merge::native_analysis::NativeAnalysisError::unsupported(
             "Bash analysis requires a Bash parser",
         ));
     }
     let nodes = parsed
         .normalized_nodes()
-        .map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported)?;
+        .map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported)?;
     let root = parsed.document.output().root_id.as_deref().ok_or_else(|| {
-        ast_merge::typed_merge::NativeAnalysisError::unsupported("Bash parse omitted its root")
+        ast_merge::native_analysis::NativeAnalysisError::unsupported("Bash parse omitted its root")
     })?;
     let source = std::str::from_utf8(parsed.source.bytes()).map_err(|error| {
-        ast_merge::typed_merge::NativeAnalysisError::unsupported(error.to_string())
+        ast_merge::native_analysis::NativeAnalysisError::unsupported(error.to_string())
     })?;
     // Empty/comment-only documents are valid directional endpoints. Derive this
     // from the native root's children, never from textual source classification.
     let index = tree_haver::NormalizedTreeIndex::new(&nodes)
-        .map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported)?;
+        .map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported)?;
     let root_node =
-        index.root(root).map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported)?;
+        index.root(root).map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported)?;
     let analysis = if index
         .children(root_node)
         .iter()
@@ -74,18 +74,20 @@ fn analysis_with_mode(
         super::project_bash_analysis(source, root, &nodes, reject_unsafe_source_ranges).map_err(
             |error| match error {
                 super::BashAnalysisError::Unsupported(message) => {
-                    ast_merge::typed_merge::NativeAnalysisError::unsupported(message)
+                    ast_merge::native_analysis::NativeAnalysisError::unsupported(message)
                 }
                 super::BashAnalysisError::UnsafeSourceRange(message) => {
-                    ast_merge::typed_merge::NativeAnalysisError {
-                        kind: ast_merge::typed_merge::NativeAnalysisFailureKind::UnsafeSourceRange,
+                    ast_merge::native_analysis::NativeAnalysisError {
+                        kind: ast_merge::native_analysis::NativeAnalysisFailureKind::UnsafeSourceRange,
                         message,
                     }
                 }
             },
         )?
     };
-    analysis.validate(parsed).map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported)?;
+    analysis
+        .validate(parsed)
+        .map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported)?;
     Ok(analysis)
 }
 
@@ -246,15 +248,4 @@ fn semantic_owner_id<'a>(
         .get(tree_id)
         .map(String::as_str)
         .ok_or_else(|| format!("layout fact refers to unknown native Bash owner {tree_id}"))
-}
-
-#[derive(Clone, Debug)]
-pub struct BashMergeExecution {
-    pub evidence: SourcePreservingMergeEvidence,
-    /// True only when the shared ordered physical-line plan produced the
-    /// verified owner-merge output.
-    pub ordered_line_render_applied: bool,
-    /// Present only for a clean, freshly verified result. No input parse is
-    /// relabeled as an output parse, including whole-source/no-op selections.
-    pub output_parse: Option<ParsedResult>,
 }

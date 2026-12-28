@@ -45,6 +45,13 @@ promotion.
   is not being brought to parity.
   `structuredmerge-core` does not depend on `ruby-prism` yet.
 
+- **`ruby-merge`, 2026-12-28: merges Ruby with the recursive walk over Prism's
+  tree.** This replaces the merging part of the 2026-12-24 decision. The port,
+  `prism_merge::merge`, was a second merge engine and is removed.
+  [`RECURSIVE_MERGE_CONTRACT.md`](https://github.com/structuredmerge/structuredmerge-spec/blob/main/RECURSIVE_MERGE_CONTRACT.md)
+  defines the output, not the `prism-merge-v1` corpus. Prism stays the promoted
+  Ruby provider.
+
 ## Promotion guard
 
 Until each remaining candidate has a recorded comparison report, raw benchmark result,

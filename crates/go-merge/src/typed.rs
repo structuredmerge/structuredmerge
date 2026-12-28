@@ -19,19 +19,19 @@ pub fn analysis(parsed: &ParsedResult) -> Result<NativeOwnerAnalysis, String> {
 
 pub fn analysis_with_diagnostics(
     parsed: &ParsedResult,
-) -> Result<NativeOwnerAnalysis, ast_merge::typed_merge::NativeAnalysisError> {
+) -> Result<NativeOwnerAnalysis, ast_merge::native_analysis::NativeAnalysisError> {
     let analysis = project(parsed).map_err(|message| {
         if message.starts_with("Go document has duplicate top-level owner identity ") {
-            ast_merge::typed_merge::NativeAnalysisError::ambiguous_owner(message)
+            ast_merge::native_analysis::NativeAnalysisError::ambiguous_owner(message)
         } else {
-            ast_merge::typed_merge::NativeAnalysisError::unsupported(message)
+            ast_merge::native_analysis::NativeAnalysisError::unsupported(message)
         }
     })?;
     let source = std::str::from_utf8(parsed.source.bytes()).map_err(|error| {
-        ast_merge::typed_merge::NativeAnalysisError::unsupported(error.to_string())
+        ast_merge::native_analysis::NativeAnalysisError::unsupported(error.to_string())
     })?;
     validate_native_source_ranges(source, &analysis.document)
-        .map_err(ast_merge::typed_merge::NativeAnalysisError::unsupported)?;
+        .map_err(ast_merge::native_analysis::NativeAnalysisError::unsupported)?;
     Ok(analysis)
 }
 
