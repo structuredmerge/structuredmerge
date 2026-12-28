@@ -22,11 +22,11 @@ use ast_merge::{
     directional_render::{
         DirectionalByteSegment, verify_directional_partition, verify_directional_segments,
     },
+    native_analysis::NativeMergeError,
     recursive_merge::{
         FlooredMerge, MergeConflictKind, MergeMode, MergeSources, RecursiveMergeOutcome,
         ReviewMarkers, ScopedConflict, merge_with_floor,
     },
-    typed_merge::NativeMergeError,
 };
 use std::cell::RefCell;
 use tree_haver::service::{ExecutionContext, ParseService, ParsedResult, ParserRegistrySnapshot};

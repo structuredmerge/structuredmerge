@@ -1187,7 +1187,10 @@ mod tests {
             .unwrap()
             .remove(0);
         let error = crate::typed::analysis_with_diagnostics(&parsed).unwrap_err();
-        assert_eq!(error.kind, ast_merge::typed_merge::NativeAnalysisFailureKind::AmbiguousOwner);
+        assert_eq!(
+            error.kind,
+            ast_merge::native_analysis::NativeAnalysisFailureKind::AmbiguousOwner
+        );
         assert!(error.message.contains("duplicate top-level owner identity"));
         assert!(
             error.message.contains(

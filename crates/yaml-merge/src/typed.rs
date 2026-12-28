@@ -12,7 +12,7 @@ use tree_haver::{
 
 pub const PSYCH_EXTENSION: &str = "structuredmerge.extension/ruby-psych/v1";
 
-pub use ast_merge::typed_merge::NativeMergeError as MappingMergeError;
+pub use ast_merge::native_analysis::NativeMergeError as MappingMergeError;
 
 /// Compare two explicit before/after revisions using the same native syntax
 /// ownership profile as merge3. TreeHaver selects/parses; Rust classifies diff.

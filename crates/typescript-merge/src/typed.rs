@@ -63,8 +63,6 @@ pub fn owners(parsed: &ParsedResult) -> Result<SourcePreservingOwnerDocument, St
     analysis(parsed).map(|analysis| analysis.document)
 }
 
-pub type TypeScriptMergeExecution = ast_merge::typed_merge::ParsedOwnerMergeExecution;
-
 /// Line-level ownership facts for one validated TypeScript/TSX parse.
 pub fn source_line_analysis(
     parsed: &ParsedResult,

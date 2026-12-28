@@ -46,10 +46,9 @@ golden-master parity claim.
 
 ### How it fits together
 
-TreeHaver selects and calls the native parser; `ast_merge::typed_merge` shares
-input and verification orchestration with YAML. The shared owner engine does
-matching, conflict classification, layout checks and rendering. Python supplies
-no merge decisions. Exact source, not LibCST code generation, supplies output
+TreeHaver selects and calls the native parser. `ast_merge::recursive_merge` does
+matching, conflict classification, layout and rendering, as it does for every
+family. Python supplies no merge decisions. Exact source, not LibCST code generation, supplies output
 bytes.
 
 The test-only provider in `packages/python/tests/libcst_facts.py` projects

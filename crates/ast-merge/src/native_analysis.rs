@@ -3,7 +3,10 @@
 //! comment attachment and layout-controller decisions require further analysis.
 use crate::SourcePreservingOwnerDocument;
 use std::collections::{BTreeMap, BTreeSet};
-use tree_haver::service::ParsedResult;
+use tree_haver::{
+    service::{ParsedResult, ServiceError},
+    source::{SourceDescriptor, SourceRole},
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NativeOwnerAnalysis {
@@ -107,3 +110,71 @@ impl NativeOwnerAnalysis {
         Ok(())
     }
 }
+
+#[derive(Debug)]
+pub enum NativeMergeError {
+    InvalidInputs,
+    Parse(ServiceError),
+    InputParseFailed {
+        error: ServiceError,
+        sources: Vec<SourceDescriptor>,
+    },
+    NativeParseRejected {
+        parses: Vec<ParsedResult>,
+        sources: Vec<SourceDescriptor>,
+    },
+    AnalysisRejected {
+        failures: Vec<NativeAnalysisFailure>,
+        parses: Vec<ParsedResult>,
+        sources: Vec<SourceDescriptor>,
+    },
+    Unsupported(String),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeAnalysisFailureKind {
+    UnsupportedFeature,
+    AmbiguousOwner,
+    UnsafeSourceRange,
+}
+
+#[derive(Debug)]
+pub struct NativeAnalysisError {
+    pub kind: NativeAnalysisFailureKind,
+    pub message: String,
+}
+
+impl NativeAnalysisError {
+    pub fn unsupported(message: impl Into<String>) -> Self {
+        Self { kind: NativeAnalysisFailureKind::UnsupportedFeature, message: message.into() }
+    }
+
+    pub fn ambiguous_owner(message: impl Into<String>) -> Self {
+        Self { kind: NativeAnalysisFailureKind::AmbiguousOwner, message: message.into() }
+    }
+}
+
+impl From<String> for NativeAnalysisError {
+    fn from(message: String) -> Self {
+        Self::unsupported(message)
+    }
+}
+
+impl From<&str> for NativeAnalysisError {
+    fn from(message: &str) -> Self {
+        Self::unsupported(message)
+    }
+}
+
+#[derive(Debug)]
+pub struct NativeAnalysisFailure {
+    pub source_id: String,
+    pub source_role: SourceRole,
+    pub kind: NativeAnalysisFailureKind,
+    pub message: String,
+}
+
+/// Optional typed-error analysis callback shared by the native engine and the
+/// registry diff entry point.
+pub type NativeAnalyzeWithDiagnosticsFn =
+    fn(&ParsedResult) -> Result<SourcePreservingOwnerDocument, NativeAnalysisError>;
