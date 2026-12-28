@@ -202,7 +202,7 @@ fn unsupported_policies_and_dialects_fail_closed() {
         }
         let mut input = request(dialect, "merge3", &[BASE; 3]);
         let OperationPolicy::Merge3(policy) = &mut input.operation else { panic!() };
-        policy.conflict_marker_size = Some(8);
+        policy.conflict_marker_size = Some(0);
         assert!(!run(input).0.ok);
     }
     let mut input = request("typescript", "analyze", &[BASE]);

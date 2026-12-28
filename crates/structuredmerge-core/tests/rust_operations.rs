@@ -474,7 +474,7 @@ fn unsupported_shapes_and_policies_fail_closed() {
     assert!(!run(input).0.ok);
     let mut input = request("merge3", &[BASE; 3]);
     let OperationPolicy::Merge3(policy) = &mut input.operation else { panic!() };
-    policy.conflict_marker_size = Some(8);
+    policy.conflict_marker_size = Some(0);
     assert!(!run(input).0.ok);
 }
 

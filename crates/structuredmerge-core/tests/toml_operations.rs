@@ -178,10 +178,24 @@ fn toml_declares_merges_only() {
         assert!(!result.ok);
         assert_eq!(code(&result), "operation.unsupported_requirements");
     }
+}
+
+#[test]
+fn a_conflict_review_uses_the_callers_markers() {
     let mut labelled = request("merge3", &["x = 1\n", "x = 2\n", "x = 3\n"]);
-    if let OperationPolicy::Merge3(policy) = &mut labelled.operation {
-        policy.conflict_marker_size = Some(9);
-    }
+    let OperationPolicy::Merge3(policy) = &mut labelled.operation else { panic!() };
+    policy.conflict_marker_size = Some(9);
+    policy.labels = Some([("ours".into(), "local".into())].into());
+    let (result, _) = run(labelled.clone());
+    assert_eq!(
+        result.conflicted_output.as_deref(),
+        Some(concat!(
+            "<<<<<<<<< local\nx = 2\n||||||||| base\nx = 1\n=========\nx = 3\n",
+            ">>>>>>>>> theirs\n"
+        ))
+    );
+    let OperationPolicy::Merge3(policy) = &mut labelled.operation else { panic!() };
+    policy.conflict_marker_size = Some(0);
     let (result, _) = run(labelled);
     assert_eq!(code(&result), "operation.unsupported_requirements");
 }

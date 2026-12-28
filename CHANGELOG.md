@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- A three-way merge honors the caller's `conflict_marker_size` and labels in every family. Only the Git JSON profile did; the others refused the request.
+
 - A Ruby method keeps its visibility in a block that declares methods (`included do`, `class_methods do`, `X.class_eval do`), and a bare `module_function` applies only to the methods it was written for. A template's `private` is no longer added when none of the methods below it are.
 - `preference: template` applies to a method whose visibility differs between the sides: the template's method replaces the destination's instead of being dropped without a word.
 
