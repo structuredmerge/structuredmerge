@@ -809,8 +809,11 @@ impl<'a> Walk<'a> {
             MergeShape::Group { children, .. } => children.as_slice(),
             _ => &[],
         };
-        let prunable = matches!(node.shape, MergeShape::Group { order: ChildOrder::Unordered, inline, .. } if !inline)
-            && members.iter().all(|child| child.tail.is_none());
+        let prunable = matches!(
+            &node.shape,
+            MergeShape::Group { order, inline: false, level, .. }
+                if *order == ChildOrder::Unordered || level == "blocks"
+        ) && members.iter().all(|child| child.tail.is_none());
         if !prunable {
             // Its members cannot be left out one by one. Leaving out all of it
             // is a preference; with a base it would lose an edit, unless every
