@@ -468,3 +468,54 @@ fn a_preferred_template_replaces_a_method_of_another_visibility() {
         }
     }
 }
+
+#[test]
+fn a_preferred_template_keeps_private_when_add_template_only_is_false() {
+    let mode = MergeMode::TwoWay { prefer_template: true, add_template_only: false };
+    let template = "class A\n  private\n\n  def moved = 2\n  def extra = 3\nend\n";
+    let destination = "class A\n  def kept = 1\n\n  def moved = 1\nend\n";
+    let expected = "class A\n  def kept = 1\n  private\n\n  def moved = 2\nend\n";
+    for (parser, tree) in PARSERS {
+        let sources = MergeSources { base: "", ours: destination, theirs: template };
+        let (ours, theirs) = (tree(destination).unwrap(), tree(template).unwrap());
+        let accepted =
+            |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &ours, &theirs));
+        let merged = merge_with_floor(sources, Some((None, &ours, &theirs)), mode, &accepted);
+        assert_eq!(merged.floor, None, "{parser}");
+        assert_eq!(merged.output, expected, "{parser}");
+    }
+}
+
+#[test]
+fn a_preferred_template_replaces_attr_reader_and_define_method_visibility() {
+    let mode = MergeMode::TwoWay { prefer_template: true, add_template_only: true };
+    let template = "class A\n  private\n\n  attr_reader :secret\nend\n";
+    let destination = "class A\n  def kept = 1\n\n  attr_reader :secret\nend\n";
+    let expected = "class A\n  def kept = 1\n  private\n\n  attr_reader :secret\nend\n";
+    for (parser, tree) in PARSERS {
+        let sources = MergeSources { base: "", ours: destination, theirs: template };
+        let (ours, theirs) = (tree(destination).unwrap(), tree(template).unwrap());
+        let accepted =
+            |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &ours, &theirs));
+        let merged = merge_with_floor(sources, Some((None, &ours, &theirs)), mode, &accepted);
+        assert_eq!(merged.floor, None, "{parser}");
+        assert_eq!(merged.output, expected, "{parser}");
+    }
+}
+
+#[test]
+fn struct_new_and_class_new_blocks_merge_methods() {
+    for open in ["Point = Struct.new(:x, :y) do", "Widget = Class.new do"] {
+        let template = format!("{open}\n  def from_template = 1\nend\n");
+        let destination = format!("{open}\n  def from_destination = 2\nend\n");
+        let expected =
+            format!("{open}\n  def from_template = 1\n  def from_destination = 2\nend\n");
+        for (parser, tree) in PARSERS {
+            assert_eq!(
+                merge_text_two_way(&tree, &template, &destination).as_deref(),
+                Ok(expected.as_str()),
+                "{parser}, {open}"
+            );
+        }
+    }
+}

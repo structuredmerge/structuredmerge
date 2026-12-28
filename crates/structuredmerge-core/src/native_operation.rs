@@ -775,9 +775,16 @@ pub(crate) fn execute_native_operation_with_service(
             ("toml.conflicting_definition", "TOML has a duplicate or conflicting definition")
         })
     };
+    let rbs_refuse = |parsed: &ParsedResult| {
+        rbs_merge::recursive::validate_input(parsed)
+            .err()
+            .map(|_| ("rbs.inline_mode_rejected", "RBS merge requires document syntax"))
+    };
     let mut policy = crate::recursive_operation::WalkPolicy { refuse: None, markers };
     if family == "toml" {
         policy.refuse = Some(&toml_refuse);
+    } else if family == "rbs" {
+        policy.refuse = Some(&rbs_refuse);
     }
     crate::recursive_operation::execute(
         result, request, parses, snapshot, context, service, provider, walk, &policy,

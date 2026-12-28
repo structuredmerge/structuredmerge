@@ -1478,7 +1478,9 @@ impl<'a> Walk<'a> {
                 self.emit(Ours, ours.range.clone());
             }
             (None, None, Some(theirs)) => {
-                if let MergeMode::TwoWay { add_template_only: false, .. } = self.mode {
+                if let MergeMode::TwoWay { add_template_only: false, .. } = self.mode
+                    && !theirs.heads_section
+                {
                     return;
                 }
                 let rule = if two_way { "template_only_added" } else { "added_in_theirs" };
@@ -2457,7 +2459,7 @@ impl<'a> Walk<'a> {
                 continue;
             }
             let item = &theirs[index];
-            if !replaces[index] && !add_template_only {
+            if !replaces[index] && !add_template_only && !item.node.heads_section {
                 continue;
             }
             // The destination already declares the name under another key:

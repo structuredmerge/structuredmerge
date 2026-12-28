@@ -100,14 +100,14 @@ const fn rules(call: KeyRule, identifier: KeyRule, guarded: KeyRule) -> [KindRul
         KindRule { kind: "UnlessNode", key: guarded, children: None, rank: None },
         KindRule { kind: "ArrayNode", key: KeyRule::Content, children: elements(&[]), rank: None },
         KindRule { kind: "CallNode", key: call, children: BLOCK, rank: None },
-        keyed("ConstantWriteNode", elements(&[">ArrayNode"])),
-        keyed("ConstantOrWriteNode", elements(&[">ArrayNode"])),
-        keyed("ConstantPathWriteNode", elements(&[">ArrayNode"])),
-        keyed("LocalVariableWriteNode", elements(&[">ArrayNode"])),
-        keyed("InstanceVariableWriteNode", elements(&[">ArrayNode"])),
-        keyed("InstanceVariableOrWriteNode", elements(&[">ArrayNode"])),
-        keyed("ClassVariableWriteNode", elements(&[">ArrayNode"])),
-        keyed("GlobalVariableWriteNode", elements(&[">ArrayNode"])),
+        keyed("ConstantWriteNode", elements(&["?>ArrayNode", ">CallNode"])),
+        keyed("ConstantOrWriteNode", elements(&["?>ArrayNode", ">CallNode"])),
+        keyed("ConstantPathWriteNode", elements(&["?>ArrayNode", ">CallNode"])),
+        keyed("LocalVariableWriteNode", elements(&["?>ArrayNode", ">CallNode"])),
+        keyed("InstanceVariableWriteNode", elements(&["?>ArrayNode", ">CallNode"])),
+        keyed("InstanceVariableOrWriteNode", elements(&["?>ArrayNode", ">CallNode"])),
+        keyed("ClassVariableWriteNode", elements(&["?>ArrayNode", ">CallNode"])),
+        keyed("GlobalVariableWriteNode", elements(&["?>ArrayNode", ">CallNode"])),
         // tree-sitter.
         KindRule { kind: "program", key: KeyRule::Content, children: statements(&[]), rank: None },
         keyed("class", MEMBERS),
@@ -119,8 +119,8 @@ const fn rules(call: KeyRule, identifier: KeyRule, guarded: KeyRule) -> [KindRul
         KindRule { kind: "array", key: KeyRule::Content, children: elements(&[]), rank: None },
         keyed("singleton_method", None),
         KindRule { kind: "call", key: call, children: BLOCK, rank: None },
-        keyed("assignment", elements(&[">array"])),
-        keyed("operator_assignment", elements(&[">array"])),
+        keyed("assignment", elements(&["?>array", ">call"])),
+        keyed("operator_assignment", elements(&["?>array", ">call"])),
         KindRule { kind: "identifier", key: identifier, children: None, rank: None },
     ]
 }
@@ -190,11 +190,15 @@ fn key(node: &ProfileNode<'_>) -> Option<String> {
         match arguments.next() {
             None => return Some(format!("visibility:{name}")),
             Some(method)
-                if matches!(method.node.kind.as_str(), "DefNode" | "method")
-                    && method.field("receiver").is_none()
-                    && arguments.next().is_none() =>
+                if arguments.next().is_none()
+                    && ((matches!(method.node.kind.as_str(), "DefNode" | "method")
+                        && method.field("receiver").is_none())
+                        || matches!(method.node.kind.as_str(), "CallNode" | "call")) =>
             {
-                return Some(format!("visibility-method:{name}:{}", key(&method)?));
+                let inner = key(&method)?;
+                if is_visibility_member_key(&inner) {
+                    return Some(format!("visibility-method:{name}:{inner}"));
+                }
             }
             _ => {}
         }
@@ -302,7 +306,7 @@ fn visibility_layout(container: &ProfileNode<'_>, level: &str, children: &mut [M
                     .strip_prefix("visibility-method:")
                     .and_then(|key| key.split_once(':'))
                     .unwrap_or((visibility, key));
-                if method.starts_with("def:") && !method.contains('.') {
+                if is_visibility_member_key(method) {
                     child.names.push(method.to_owned());
                     child.key = Some(if access == "public" {
                         method.to_owned()
@@ -315,6 +319,15 @@ fn visibility_layout(container: &ProfileNode<'_>, level: &str, children: &mut [M
         }
         child.rank = Some(rank);
     }
+}
+
+fn is_visibility_member_key(key: &str) -> bool {
+    (key.starts_with("def:") && !key.contains('.'))
+        || key.starts_with("call:attr_reader(")
+        || key.starts_with("call:attr_writer(")
+        || key.starts_with("call:attr_accessor(")
+        || key.starts_with("call:define_method(")
+        || key.starts_with("block:define_method(")
 }
 
 /// A call that assigns is known by its receiver, any other by its first
