@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- A Ruby method keeps its visibility in a block that declares methods (`included do`, `class_methods do`, `X.class_eval do`), and a bare `module_function` applies only to the methods it was written for. A template's `private` is no longer added when none of the methods below it are.
+- `preference: template` applies to a method whose visibility differs between the sides: the template's method replaces the destination's instead of being dropped without a word.
+
 - A Go declaration is one declaration, alone or in a parenthesised block. `import "os"` and `import ("os")`, and likewise `var`, `const` and `type`, no longer merge into a file that declares a name twice.
 
 - A TOML path is defined once wherever it is written. `serde = { … }` in `[dependencies]`, `serde.version = …` and `[dependencies.serde]` all define one path, and the walk no longer combines them into a file TOML readers reject. A two-way merge keeps the destination's definition and still adds the other entries of the template's table. A three-way merge reports a conflict.

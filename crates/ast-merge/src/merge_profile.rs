@@ -415,6 +415,7 @@ impl<'a> Builder<'a> {
             lead: None,
             names,
             claims: Vec::new(),
+            heads_section: false,
             tail: None,
             shape,
         }
@@ -833,6 +834,7 @@ impl<'a> Builder<'a> {
                 .map(|range| MergeNode {
                     names: Vec::new(),
                     claims: Vec::new(),
+                    heads_section: false,
                     range,
                     key: None,
                     rank: None,
@@ -844,6 +846,7 @@ impl<'a> Builder<'a> {
             nodes.push(MergeNode {
                 names: Vec::new(),
                 claims: Vec::new(),
+                heads_section: false,
                 range: range.start..docs_end,
                 key: Some("inner-docs".to_string()),
                 rank: Some(0),
