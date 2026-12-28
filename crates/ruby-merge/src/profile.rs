@@ -180,7 +180,7 @@ fn key(node: &ProfileNode<'_>) -> Option<String> {
         "call" => text("method"),
         _ => None,
     };
-    if let Some(name @ ("public" | "protected" | "private")) = visibility
+    if let Some(name @ ("public" | "protected" | "private" | "module_function")) = visibility
         && node.field("receiver").is_none()
         && node.field("block").is_none()
     {
@@ -282,16 +282,21 @@ fn visibility_layout(container: &ProfileNode<'_>, level: &str, children: &mut [M
         }
         return;
     }
-    if level != "members" {
+    // `included do` and `X.class_eval do` hold methods as a class body does.
+    let block = matches!(container.node.kind.as_str(), "CallNode" | "call");
+    if level != "members" && !(block && level == "statements") {
         return;
     }
     let mut rank = 0;
     let mut visibility = "public";
     for child in children {
+        let switch = child.key.as_deref().and_then(|key| key.strip_prefix("visibility:"));
+        child.heads_section = switch.is_some();
         match child.key.as_deref() {
             Some("visibility:public") => (rank, visibility) = (0, "public"),
             Some("visibility:protected") => (rank, visibility) = (1, "protected"),
             Some("visibility:private") => (rank, visibility) = (2, "private"),
+            Some("visibility:module_function") => (rank, visibility) = (3, "module_function"),
             Some(key) => {
                 let (access, method) = key
                     .strip_prefix("visibility-method:")

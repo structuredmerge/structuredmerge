@@ -61,6 +61,10 @@ pub struct MergeNode {
     /// What the node defines for the whole document, whatever group it sits
     /// in. See [`Claim`].
     pub claims: Vec<Claim>,
+    /// The child only says something of the siblings below it, such as Ruby's
+    /// `private`. A template's is added for the children it brings, never
+    /// alone.
+    pub heads_section: bool,
     /// What follows the node on its last line, which `range` leaves out, in
     /// a group whose members a separator divides.
     pub tail: Option<Tail>,
@@ -153,6 +157,7 @@ impl MergeNode {
             lead: None,
             names: Vec::new(),
             claims: Vec::new(),
+            heads_section: false,
             tail: None,
             shape: MergeShape::Text,
         }
@@ -1069,6 +1074,7 @@ impl<'a> Walk<'a> {
                     nodes.push(MergeNode {
                         names: Vec::new(),
                         claims: Vec::new(),
+                        heads_section: false,
                         range: at..at + line.len(),
                         key: None,
                         rank: None,
@@ -1101,6 +1107,7 @@ impl<'a> Walk<'a> {
                     .map(|range| MergeNode {
                         names: Vec::new(),
                         claims: Vec::new(),
+                        heads_section: false,
                         range: node.range.start + range.start..node.range.start + range.end,
                         key: None,
                         rank: None,
@@ -1505,6 +1512,7 @@ impl<'a> Walk<'a> {
             let whole = |item: &Item<'a>| MergeNode {
                 names: Vec::new(),
                 claims: Vec::new(),
+                heads_section: false,
                 range: item.node.span(),
                 lead: None,
                 ..item.node.clone()
@@ -2073,6 +2081,29 @@ impl<'a> Walk<'a> {
             }
         }
 
+        // A template child that declares what a destination child of another
+        // identity does replaces it when the template is preferred, unless
+        // the destination's declares more.
+        if prefer_template {
+            for at in 0..theirs.len() {
+                if paired[at] || replaces[at] || theirs[at].node.names.is_empty() {
+                    continue;
+                }
+                let template = &theirs[at].node;
+                let mut clashing =
+                    (0..ours.len()).filter(|index| ours[*index].node.clashes_with(template));
+                if let (Some(index), None) = (clashing.next(), clashing.next())
+                    && pair[index].is_none()
+                    && !dropped_ours[index]
+                    && !ours[index].node.names.is_empty()
+                    && ours[index].node.names.iter().all(|name| template.names.contains(name))
+                {
+                    dropped_ours[index] = true;
+                    replaces[at] = true;
+                }
+            }
+        }
+
         // Template-only children, grouped under the paired sibling before
         // them; `None` holds those before the first.
         let mut groups: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
@@ -2134,6 +2165,31 @@ impl<'a> Walk<'a> {
             order.extend(group.iter().map(|at| (true, *at)));
         }
         Self::rank_order(&mut order, ours, theirs);
+
+        // The heading of a section goes with what the template adds to it.
+        let adds = |at: usize| {
+            let template = &theirs[at].node;
+            replaces[at]
+                || (add_template_only
+                    && !ours.iter().any(|kept| kept.node.clashes_with(template))
+                    && !self.addable(template).is_empty())
+        };
+        let idle = (0..order.len())
+            .filter(|position| {
+                let (template, at) = order[*position];
+                template
+                    && theirs[at].node.heads_section
+                    && !order[position + 1..]
+                        .iter()
+                        .take_while(|(template, at)| {
+                            let side = if *template { theirs } else { ours };
+                            !side[*at].node.heads_section
+                        })
+                        .any(|(template, at)| *template && adds(*at))
+            })
+            .map(|position| order[position].1)
+            .collect::<HashSet<_>>();
+        order.retain(|(template, at)| !(*template && idle.contains(at)));
 
         // Without a base a gap is carried by the child below it. The gap
         // below a child the template adds is the addition's all the same: it

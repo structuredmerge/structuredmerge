@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use ast_merge::ThreeWayMergeOutcome;
 use ast_merge::merge_profile::{build_merge_tree, merge_text, merge_text_two_way};
-use ast_merge::recursive_merge::MergeNode;
+use ast_merge::recursive_merge::{
+    MergeMode, MergeNode, MergeSources, identities_kept, merge_with_floor,
+};
 use ruby_merge::profile::RUBY_PROFILE;
 use tree_haver::{
     ParserRequest,
@@ -386,5 +388,83 @@ fn matches_a_ruby_method_with_an_inline_visibility_modifier() {
         let inline = "class A\n  private def hidden = :current\nend\n";
         let public = "class A\n  def hidden = :template\nend\n";
         assert_eq!(merge_text_two_way(&tree, public, inline).as_deref(), Ok(inline), "{parser}",);
+    }
+}
+
+#[test]
+fn a_block_that_declares_methods_keeps_their_visibility() {
+    for (parser, tree) in PARSERS {
+        for open in ["included do", "class_methods do", "Widget.class_eval do"] {
+            let template =
+                format!("{open}\n  def shown = 1\n\n  private\n\n  def secret = 1\nend\n");
+            let destination = format!("{open}\n  private\n\n  def secret = 2\nend\n");
+            let expected =
+                format!("{open}\n  def shown = 1\n\n  private\n\n  def secret = 2\nend\n");
+            assert_eq!(
+                merge_text_two_way(&tree, &template, &destination).as_deref(),
+                Ok(expected.as_str()),
+                "{parser}, {open}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_bare_module_function_does_not_capture_other_methods() {
+    let template = "module A\n  module_function\n\n  def helper = 1\nend\n";
+    let destination = "module A\n  def plain = 1\nend\n";
+    let expected = "module A\n  def plain = 1\n  module_function\n\n  def helper = 1\nend\n";
+    for (parser, tree) in PARSERS {
+        assert_eq!(
+            merge_text_two_way(&tree, template, destination).as_deref(),
+            Ok(expected),
+            "{parser}"
+        );
+        assert_eq!(
+            merge_text_two_way(&tree, destination, template).as_deref(),
+            Ok(expected),
+            "{parser}"
+        );
+    }
+}
+
+#[test]
+fn a_visibility_switch_is_not_added_without_a_method() {
+    let template = "class A\n  private\n\n  def secret = 2\nend\n";
+    let destination = "class A\n  def secret = 1\nend\n";
+    for (parser, tree) in PARSERS {
+        assert_eq!(
+            merge_text_two_way(&tree, template, destination).as_deref(),
+            Ok(destination),
+            "{parser}"
+        );
+    }
+}
+
+#[test]
+fn a_preferred_template_replaces_a_method_of_another_visibility() {
+    let mode = MergeMode::TwoWay { prefer_template: true, add_template_only: true };
+    for (parser, tree) in PARSERS {
+        for (template, destination, expected) in [
+            (
+                "class A\n  private\n\n  def moved = 2\nend\n",
+                "class A\n  def kept = 1\n\n  def moved = 1\nend\n",
+                "class A\n  def kept = 1\n  private\n\n  def moved = 2\nend\n",
+            ),
+            (
+                "class A\n  def moved = 2\nend\n",
+                "class A\n  private\n\n  def moved = 1\n\n  def kept = 1\nend\n",
+                "class A\n  def moved = 2\n  private\n\n  def kept = 1\nend\n",
+            ),
+        ] {
+            let sources = MergeSources { base: "", ours: destination, theirs: template };
+            let (ours, theirs) = (tree(destination).unwrap(), tree(template).unwrap());
+            let accepted = |text: &str| {
+                tree(text).is_ok_and(|output| identities_kept(&output, &ours, &theirs))
+            };
+            let merged = merge_with_floor(sources, Some((None, &ours, &theirs)), mode, &accepted);
+            assert_eq!(merged.floor, None, "{parser}");
+            assert_eq!(merged.output, expected, "{parser}");
+        }
     }
 }
