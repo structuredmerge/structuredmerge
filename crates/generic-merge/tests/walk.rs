@@ -259,6 +259,83 @@ fn an_addition_below_a_file_header_keeps_the_blank_line_under_the_header() {
 }
 
 #[test]
+fn c_functions_are_keyed_by_name_without_overloads() {
+    let base = "int f(int a) {\n  return a;\n}\n";
+    let ours = "int f(long a) {\n  return a;\n}\n";
+    let theirs = "int f(char a) {\n  return a;\n}\n";
+    let result = merge_generic_tslp_three_way(base, ours, theirs, "c", None);
+    assert!(
+        !result.conflicts.is_empty(),
+        "C has no overloads; conflicting param types must conflict"
+    );
+
+    let merged =
+        two_way("c", "int f(int a) {\n  return a;\n}\n", "int f(long a) {\n  return a;\n}\n");
+    assert_eq!(merged, "int f(long a) {\n  return a;\n}\n");
+}
+
+#[test]
+fn cpp_implicit_private_section_keeps_members_private() {
+    let merged =
+        two_way("cpp", "class A {\npublic:\n  int f();\n};\n", "class A {\n  int x;\n};\n");
+    assert_eq!(merged, "class A {\n  int x;\npublic:\n  int f();\n};\n");
+
+    let merged = two_way(
+        "cpp",
+        "class A {\npublic:\n  int d();\n  int b();\n};\n",
+        "class A {\n  int d();\n};\n",
+    );
+    assert_eq!(merged, "class A {\n  int d();\npublic:\n  int b();\n};\n");
+}
+
+#[test]
+fn duplicate_type_and_signature_names_do_not_double_declare() {
+    // Java: class A + interface A, varargs vs array.
+    assert_eq!(two_way("java", "interface A {}\n", "class A {}\n"), "class A {}\n");
+    assert_eq!(
+        two_way(
+            "java",
+            "class A {\n  void g(int... x) {}\n}\n",
+            "class A {\n  void g(int[] x) {}\n}\n"
+        ),
+        "class A {\n  void g(int[] x) {}\n}\n"
+    );
+
+    // C#: class A + interface A.
+    assert_eq!(two_way("csharp", "interface A {}\n", "class A {}\n"), "class A {}\n");
+
+    // C++: struct A + class A, east-const vs west-const constructors.
+    assert_eq!(
+        two_way("cpp", "struct A {\n  int x;\n};\n", "class A {\n  int y;\n};\n"),
+        "class A {\n  int y;\n};\n"
+    );
+    assert_eq!(
+        two_way(
+            "cpp",
+            "class A {\npublic:\n  A(const A& other);\n};\n",
+            "class A {\npublic:\n  A(A const& other);\n};\n"
+        ),
+        "class A {\npublic:\n  A(A const& other);\n};\n"
+    );
+
+    // C: typedef struct P {...} P; + struct P {...};
+    assert_eq!(
+        two_way("c", "typedef struct P {\n  int x;\n} P;\n", "struct P {\n  int y;\n};\n"),
+        "struct P {\n  int y;\n};\n"
+    );
+}
+
+#[test]
+fn java_static_initializers_match_by_content() {
+    let merged = two_way(
+        "java",
+        "class A {\n  static { a(); }\n  static { b(); }\n}\n",
+        "class A {\n  static { b(); }\n}\n",
+    );
+    assert_eq!(merged, "class A {\n  static { a(); }\n  static { b(); }\n}\n");
+}
+
+#[test]
 fn conforms_to_the_shared_merge_fixtures() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures");
     let mut cases = 0;

@@ -2327,7 +2327,9 @@ impl<'a> Walk<'a> {
                     .iter()
                     .position(|other| other.is_some_and(|other| other > rank))
                     .unwrap_or(kept.len());
-                if after <= before {
+                let ordered =
+                    !kept[before..].iter().any(|other| other.is_some_and(|other| other <= rank));
+                if after <= before && ordered {
                     at = at.clamp(after, before);
                 }
             }
