@@ -933,6 +933,17 @@ impl<'a> Walk<'a> {
             return;
         }
         let target = target.to_owned();
+        let space_at = self.sources.theirs.find(' ');
+        let tab_at = self.sources.theirs.find('\t');
+        let can_copy = target.bytes().all(|b| match b {
+            b' ' => space_at.is_some(),
+            b'\t' => tab_at.is_some(),
+            _ => false,
+        });
+        if !can_copy {
+            self.emit(SourceRevision::Theirs, range);
+            return;
+        }
         let current_len = current.len();
         let mut offset = range.start;
         for segment in text.split_inclusive('\n') {
@@ -940,35 +951,13 @@ impl<'a> Walk<'a> {
             if trimmed.trim_start_matches([' ', '\t']).is_empty() {
                 self.emit(SourceRevision::Theirs, offset..offset + segment.len());
             } else {
-                self.emit_written_indent(offset, &target);
+                for byte in target.bytes() {
+                    let at = if byte == b' ' { space_at.unwrap() } else { tab_at.unwrap() };
+                    self.emit(SourceRevision::Theirs, at..at + 1);
+                }
                 self.emit(SourceRevision::Theirs, (offset + current_len)..(offset + segment.len()));
             }
             offset += segment.len();
-        }
-    }
-
-    fn emit_written_indent(&mut self, at: usize, indent: &str) {
-        const SPACES: &str = "                                ";
-        const TABS: &str = "\t\t\t\t\t\t\t\t";
-        let mut rest = indent;
-        while !rest.is_empty() {
-            let chunk = if rest.starts_with(' ') {
-                let n = rest.bytes().take_while(|&b| b == b' ').count().min(SPACES.len());
-                rest = &rest[n..];
-                &SPACES[..n]
-            } else if rest.starts_with('\t') {
-                let n = rest.bytes().take_while(|&b| b == b'\t').count().min(TABS.len());
-                rest = &rest[n..];
-                &TABS[..n]
-            } else {
-                break;
-            };
-            self.outcome.pieces.push(MergePiece {
-                revision: SourceRevision::Theirs,
-                range: at..at,
-                written: Some(chunk),
-            });
-            self.length += chunk.len();
         }
     }
 
@@ -1727,6 +1716,9 @@ impl<'a> Walk<'a> {
         let spare = copied.iter().find_map(|(revision, items)| {
             Some((*revision, items.iter().find_map(|item| spare(*revision, item))?))
         });
+        let indent = (level == "entries" && spare.is_none())
+            .then(|| Self::group_indent(self.sources.ours, ours))
+            .flatten();
         self.siblings.push(Siblings {
             base: Siblings::members(base),
             ours: Siblings::members(ours),
@@ -1739,7 +1731,7 @@ impl<'a> Walk<'a> {
                 .iter()
                 .find_map(|(_, items)| items.iter().rev().find(|item| item.node.tail.is_some()))
                 .is_some_and(|last| separator(last).is_some()),
-            indent: Self::group_indent(self.sources.ours, ours),
+            indent,
         });
         let ends = self.ends.take();
         self.members(path, level, order, base, ours, theirs);
