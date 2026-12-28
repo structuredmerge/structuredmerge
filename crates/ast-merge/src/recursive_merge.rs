@@ -58,10 +58,45 @@ pub struct MergeNode {
     /// that is a line several keyed members share holds each member's key
     /// here, behind [`HELD_KEY`].
     pub names: Vec<String>,
+    /// What the node defines for the whole document, whatever group it sits
+    /// in. See [`Claim`].
+    pub claims: Vec<Claim>,
     /// What follows the node on its last line, which `range` leaves out, in
     /// a group whose members a separator divides.
     pub tail: Option<Tail>,
     pub shape: MergeShape,
+}
+
+/// A definition that holds in the whole document, not only among siblings: a
+/// TOML path, or a name a Go file declares at its top level. A merge never
+/// adds one that contradicts a definition the other side already makes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Claim {
+    pub name: String,
+    pub kind: ClaimKind,
+    /// The complete definition, when two claims with the same content are the
+    /// same definition written in two places.
+    pub content: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClaimKind {
+    /// Defines the name and everything below it. No other claim may name it.
+    Whole,
+    /// Opens the name as a container in one particular way.
+    Opens(&'static str),
+    /// Passes through the name to define something below it.
+    Through,
+}
+
+impl ClaimKind {
+    fn allows(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Whole, _) | (_, Self::Whole) => false,
+            (Self::Opens(left), Self::Opens(right)) => left == right,
+            _ => true,
+        }
+    }
 }
 
 /// What follows a member of a separated group, from the end of its range to
@@ -117,6 +152,7 @@ impl MergeNode {
             rank: None,
             lead: None,
             names: Vec::new(),
+            claims: Vec::new(),
             tail: None,
             shape: MergeShape::Text,
         }
@@ -125,6 +161,14 @@ impl MergeNode {
     /// Where the node ends with what follows it on its line.
     fn tail_end(&self) -> usize {
         self.tail.as_ref().map_or(self.range.end, |tail| tail.end)
+    }
+
+    /// Every claim in the tree.
+    fn all_claims<'n>(&'n self, found: &mut Vec<&'n Claim>) {
+        found.extend(&self.claims);
+        if let MergeShape::Group { children, .. } = &self.shape {
+            children.iter().for_each(|child| child.all_claims(found));
+        }
     }
 
     /// The first separator in the tree.
@@ -459,6 +503,7 @@ pub fn merge_trees(
         ends: None,
         seal: usize::MAX,
         spare: None,
+        claimed: Claimed::of(base.filter(|_| mode.is_three_way()), ours),
     };
     // Without a base the destination's bytes are each kept once, so a
     // separator is copied from the template when it has one.
@@ -557,6 +602,44 @@ struct Children<'a> {
     end: Range<usize>,
 }
 
+/// The claims an addition from theirs must not contradict.
+#[derive(Default)]
+struct Claimed {
+    base: HashSet<String>,
+    ours: HashMap<String, Vec<(ClaimKind, Option<String>)>>,
+}
+
+impl Claimed {
+    fn of(base: Option<&MergeNode>, ours: &MergeNode) -> Self {
+        let mut claimed = Self::default();
+        let mut found = Vec::new();
+        if let Some(base) = base {
+            base.all_claims(&mut found);
+        }
+        claimed.base = found.drain(..).map(|claim| claim.name.clone()).collect();
+        ours.all_claims(&mut found);
+        for claim in found {
+            let held = claimed.ours.entry(claim.name.clone()).or_default();
+            held.push((claim.kind, claim.content.clone()));
+        }
+        claimed
+    }
+
+    /// Whether ours already makes a definition `claim` cannot stand beside.
+    /// With a base, only a copy of a definition ours added is left out: two
+    /// definitions that differ are a conflict, which the gate reports.
+    fn refuses(&self, claim: &Claim, three_way: bool) -> bool {
+        let Some(held) = self.ours.get(&claim.name) else { return false };
+        if three_way {
+            return claim.kind == ClaimKind::Whole
+                && claim.content.is_some()
+                && !self.base.contains(&claim.name)
+                && held.iter().all(|(_, content)| *content == claim.content);
+        }
+        held.iter().any(|(kind, _)| !kind.allows(claim.kind))
+    }
+}
+
 struct Walk<'a> {
     sources: MergeSources<'a>,
     mode: MergeMode,
@@ -575,6 +658,7 @@ struct Walk<'a> {
     seal: usize,
     /// A separator to copy where a member needs one and its group has none.
     spare: Option<(SourceRevision, Range<usize>)>,
+    claimed: Claimed,
 }
 
 /// What follows a member that was emitted: the tail of one revision.
@@ -700,6 +784,68 @@ impl<'a> Walk<'a> {
             return;
         }
         self.outcome.pieces.push(MergePiece { revision, range, written: None });
+    }
+
+    /// The parts of a child theirs adds that contradict no definition ours
+    /// makes: all of it, none, or a group without the members that do.
+    fn addable(&self, node: &MergeNode) -> Vec<Range<usize>> {
+        let refused = |node: &MergeNode| {
+            node.claims.iter().any(|claim| self.claimed.refuses(claim, self.mode.is_three_way()))
+        };
+        let mut found = Vec::new();
+        node.all_claims(&mut found);
+        if !found.iter().any(|claim| self.claimed.refuses(claim, self.mode.is_three_way())) {
+            return vec![node.range.clone()];
+        }
+        // A group whose members cannot be left out one by one. Leaving out all
+        // of it is a preference; with a base it would lose an edit, so it
+        // stays and the gate reports the contradiction.
+        let indivisible = || {
+            if refused(node) || !self.mode.is_three_way() {
+                Vec::new()
+            } else {
+                vec![node.range.clone()]
+            }
+        };
+        let MergeShape::Group { order: ChildOrder::Unordered, inline: false, children, .. } =
+            &node.shape
+        else {
+            return indivisible();
+        };
+        if refused(node) {
+            return Vec::new();
+        }
+        if children.iter().any(|child| child.tail.is_some()) {
+            return indivisible();
+        }
+        let mut parts: Vec<Range<usize>> = Vec::new();
+        let mut kept = 0;
+        for child in children {
+            let mut child_parts = self.addable(child);
+            if child_parts.is_empty() {
+                continue;
+            }
+            kept += usize::from(child.key.is_some());
+            child_parts[0].start = child.span().start;
+            for part in child_parts {
+                match parts.last_mut() {
+                    Some(last) if last.end == part.start => last.end = part.end,
+                    _ => parts.push(part),
+                }
+            }
+        }
+        if kept == 0 { Vec::new() } else { parts }
+    }
+
+    /// Emit a child theirs adds, without what ours already defines.
+    fn emit_added(&mut self, path: &str, level: &str, node: &MergeNode) {
+        let parts = self.addable(node);
+        if parts != [node.range.clone()] {
+            self.decide(path, level, self.text(SourceRevision::Theirs, node), "already_defined");
+        }
+        for part in parts {
+            self.emit(SourceRevision::Theirs, part);
+        }
     }
 
     /// A child that began a line in its own revision begins one in the
@@ -921,6 +1067,7 @@ impl<'a> Walk<'a> {
                 for line in source[node.range.clone()].split_inclusive('\n') {
                     nodes.push(MergeNode {
                         names: Vec::new(),
+                        claims: Vec::new(),
                         range: at..at + line.len(),
                         key: None,
                         rank: None,
@@ -952,6 +1099,7 @@ impl<'a> Walk<'a> {
                     .into_iter()
                     .map(|range| MergeNode {
                         names: Vec::new(),
+                        claims: Vec::new(),
                         range: node.range.start + range.start..node.range.start + range.end,
                         key: None,
                         rank: None,
@@ -1204,7 +1352,7 @@ impl<'a> Walk<'a> {
                 }
                 let rule = if two_way { "template_only_added" } else { "added_in_theirs" };
                 self.decide(path, level, self.text(Theirs, theirs), rule);
-                self.emit(Theirs, theirs.range.clone());
+                self.emit_added(path, level, theirs);
             }
         }
     }
@@ -1355,6 +1503,7 @@ impl<'a> Walk<'a> {
             // with it inside the conflict when the other side changed it.
             let whole = |item: &Item<'a>| MergeNode {
                 names: Vec::new(),
+                claims: Vec::new(),
                 range: item.node.span(),
                 lead: None,
                 ..item.node.clone()
@@ -1658,7 +1807,7 @@ impl<'a> Walk<'a> {
             for item in theirs {
                 let ends = [None, None, Self::ends_of(Some(item))];
                 self.member(item, Self::trail_of(Theirs, item), ends, |walk| {
-                    walk.emit(Theirs, item.node.range.clone());
+                    walk.emit_added(path, level, &item.node);
                 });
             }
         } else if base.is_empty() {
@@ -2022,6 +2171,11 @@ impl<'a> Walk<'a> {
                 self.decide(&path, level, item.text, "template_only_name_declared");
                 continue;
             }
+            if !replaces[index] && self.addable(&item.node).is_empty() {
+                let path = Self::child_path(path, item);
+                self.decide(&path, level, item.text, "already_defined");
+                continue;
+            }
             self.begin_line(SourceRevision::Theirs, item.node.range.start);
             let before = self.length;
             if replaces[index] {
@@ -2366,17 +2520,38 @@ pub fn name_clashes(root: &MergeNode) -> HashSet<String> {
     found
 }
 
+/// Every name in a tree that two claims define in ways that exclude each
+/// other.
+fn claim_clashes(root: &MergeNode) -> HashSet<String> {
+    let mut found = Vec::new();
+    root.all_claims(&mut found);
+    let mut held = HashMap::<&str, Vec<ClaimKind>>::new();
+    let mut clashes = HashSet::new();
+    for claim in found {
+        let kinds = held.entry(&claim.name).or_default();
+        if kinds.iter().any(|kind| !kind.allows(claim.kind)) {
+            clashes.insert(claim.name.clone());
+        }
+        kinds.push(claim.kind);
+    }
+    clashes
+}
+
 /// Whether a merged tree holds only identities one of the merged sides has,
 /// and declares no name twice that neither side declares twice. A merge that
 /// repeats a keyed child, invents one, or brings together two children that
 /// declare one name fails this.
 pub fn identities_kept(output: &MergeNode, ours: &MergeNode, theirs: &MergeNode) -> bool {
     let (clash_ours, clash_theirs) = (name_clashes(ours), name_clashes(theirs));
+    let (claims_ours, claims_theirs) = (claim_clashes(ours), claim_clashes(theirs));
     let (ours, theirs) = (identities(ours), identities(theirs));
     identities(output).iter().all(|identity| ours.contains(identity) || theirs.contains(identity))
         && name_clashes(output)
             .iter()
             .all(|clash| clash_ours.contains(clash) || clash_theirs.contains(clash))
+        && claim_clashes(output)
+            .iter()
+            .all(|clash| claims_ours.contains(clash) || claims_theirs.contains(clash))
 }
 
 /// A merge result after the never-worse gate.

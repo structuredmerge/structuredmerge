@@ -25,7 +25,7 @@ pub const BASH_PROFILE: MergeProfile = MergeProfile {
     group_filter: None,
     trailing_member: None,
     continuations: &[],
-    validate: None,
+    resolve: None,
     pair_fields: None,
     rules: &[
         KindRule { kind: "program", key: KeyRule::Content, children: Some(STATEMENTS), rank: None },

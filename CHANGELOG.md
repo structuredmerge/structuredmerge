@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- A TOML path is defined once wherever it is written. `serde = { … }` in `[dependencies]`, `serde.version = …` and `[dependencies.serde]` all define one path, and the walk no longer combines them into a file TOML readers reject. A two-way merge keeps the destination's definition and still adds the other entries of the template's table. A three-way merge reports a conflict.
+
 - The recursive walk keeps a trailing comment with the final member of an inline collection when that member gains a sibling.
 
 - The TOML walk rejects a subtable declared before its parent array element. Later array elements can still define their own subtables.
