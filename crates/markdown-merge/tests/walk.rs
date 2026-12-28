@@ -157,3 +157,14 @@ fn link_reference_definitions_are_unique_across_sections() {
     assert!(merged.contains("Template content.\n\n[template-only]:"), "{merged}");
     assert!(merged.contains("## Template-only section"), "{merged}");
 }
+
+#[test]
+fn different_top_level_titles_keep_a_blank_line_between_sections() {
+    let template = "# Template Name\n\nx\n\n## Install\n\ni\n";
+    let destination = "# My Name\n\ny\n\n## Usage\n\nu\n";
+    let merged = merge_text_two_way(&tree, template, destination).unwrap();
+    assert_eq!(
+        merged,
+        "# Template Name\n\nx\n\n## Install\n\ni\n\n# My Name\n\ny\n\n## Usage\n\nu\n"
+    );
+}
