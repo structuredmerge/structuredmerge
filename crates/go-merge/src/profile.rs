@@ -243,13 +243,29 @@ fn resolve_declarations(source: &str, root: &mut MergeNode) -> Result<(), String
     for declaration in children {
         claim(source, declaration);
         if declaration.claims.is_empty()
-            && let MergeShape::Group { level, children, .. } = &mut declaration.shape
+            && let MergeShape::Group { level, order, children, .. } = &mut declaration.shape
             && level != "statements"
         {
             children.iter_mut().for_each(|member| claim(source, member));
+            // A `const` block whose specs all have explicit values and never
+            // mention `iota` is order-independent and can be pruned member by member.
+            if level == "const_specs" {
+                let independent =
+                    children.iter().filter(|child| child.key.is_some()).all(|child| {
+                        let text = &source[child.range.clone()];
+                        text.contains('=') && !has_word(text, "iota")
+                    });
+                if independent {
+                    *order = Unordered;
+                }
+            }
         }
     }
     Ok(())
+}
+
+fn has_word(text: &str, word: &str) -> bool {
+    text.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').any(|token| token == word)
 }
 
 fn import_spec_key(node: &ProfileNode<'_>) -> Option<String> {

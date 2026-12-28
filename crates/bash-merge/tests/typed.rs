@@ -182,3 +182,22 @@ fn the_walk_merges_parsed_bash_sources() {
         assert_eq!(merged.output, expected);
     }
 }
+
+#[test]
+fn two_way_addition_stays_below_the_shebang() {
+    use ast_merge::recursive_merge::MergeMode;
+    let parser = Parser::new("bash");
+    let template = parser.parse("set -e\n\na=1\n", SourceRole::Theirs);
+    let destination = parser.parse("#!/bin/bash\n\na=1\n", SourceRole::Ours);
+    let merged = bash_merge::recursive::merge(
+        None,
+        &destination,
+        &template,
+        MergeMode::TwoWay { prefer_template: false, add_template_only: true },
+        &|text| Some(parser.parse(text, SourceRole::Output)),
+    )
+    .unwrap();
+    assert!(merged.outcome.is_clean(), "{:?}", merged.outcome.conflicts);
+    assert!(merged.output.starts_with("#!/bin/bash\n"), "{}", merged.output);
+    assert!(merged.output.contains("set -e\n"), "{}", merged.output);
+}

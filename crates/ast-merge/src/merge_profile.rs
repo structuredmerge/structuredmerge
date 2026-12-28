@@ -343,7 +343,10 @@ pub fn merge_profile_two_way(
     template: &str,
     destination: &str,
 ) -> crate::MergeResult<String> {
-    use crate::{DiagnosticCategory, MergeResult, diagnostics::error_diagnostic};
+    use crate::{
+        Diagnostic, DiagnosticCategory, DiagnosticSeverity, MergeResult,
+        diagnostics::error_diagnostic,
+    };
 
     let result = (|| {
         let theirs = tree(template)
@@ -351,12 +354,22 @@ pub fn merge_profile_two_way(
         let ours = tree(destination).map_err(|message| {
             error_diagnostic(DiagnosticCategory::DestinationParseError, message)
         })?;
-        merge_two_way_from_trees(tree, template, destination, &ours, &theirs)
+        merge_two_way_from_trees_with_floor(tree, template, destination, &ours, &theirs)
             .map_err(|message| error_diagnostic(DiagnosticCategory::MergeConflict, message))
     })();
     match result {
-        Ok(output) => {
-            MergeResult { ok: true, output: Some(output), diagnostics: vec![], policies: vec![] }
+        Ok((output, floor)) => {
+            let diagnostics = floor
+                .map(|reason| Diagnostic {
+                    severity: DiagnosticSeverity::Warning,
+                    category: DiagnosticCategory::FallbackApplied,
+                    message: format!("structured merge fell back to line merge: {reason}"),
+                    path: Some("/".to_string()),
+                    review: None,
+                })
+                .into_iter()
+                .collect();
+            MergeResult { ok: true, output: Some(output), diagnostics, policies: vec![] }
         }
         Err(diagnostic) => {
             MergeResult { ok: false, output: None, diagnostics: vec![diagnostic], policies: vec![] }
@@ -371,6 +384,17 @@ fn merge_two_way_from_trees(
     ours: &MergeNode,
     theirs: &MergeNode,
 ) -> Result<String, String> {
+    merge_two_way_from_trees_with_floor(tree, template, destination, ours, theirs)
+        .map(|(output, _)| output)
+}
+
+fn merge_two_way_from_trees_with_floor(
+    tree: &dyn Fn(&str) -> Result<MergeNode, String>,
+    template: &str,
+    destination: &str,
+    ours: &MergeNode,
+    theirs: &MergeNode,
+) -> Result<(String, Option<&'static str>), String> {
     let sources = MergeSources { base: "", ours: destination, theirs: template };
     let accepted =
         |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, ours, theirs));
@@ -391,7 +415,7 @@ fn merge_two_way_from_trees(
     if retained != destination.len() {
         return Err("two-way merge did not retain every destination byte in order".into());
     }
-    Ok(merged.output)
+    Ok((merged.output, merged.floor))
 }
 
 struct Builder<'a> {

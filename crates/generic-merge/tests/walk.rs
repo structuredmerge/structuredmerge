@@ -336,6 +336,21 @@ fn java_static_initializers_match_by_content() {
 }
 
 #[test]
+fn three_way_imports_land_above_declarations_in_java_and_csharp() {
+    let java =
+        three_way("java", "class A {}\n", "class B {}\nclass A {}\n", "import x.Y;\nclass A {}\n");
+    assert_eq!(java, "import x.Y;\nclass B {}\nclass A {}\n");
+
+    let csharp = three_way(
+        "csharp",
+        "class A {}\n",
+        "class B {}\nclass A {}\n",
+        "using System;\nclass A {}\n",
+    );
+    assert_eq!(csharp, "using System;\nclass B {}\nclass A {}\n");
+}
+
+#[test]
 fn conforms_to_the_shared_merge_fixtures() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures");
     let mut cases = 0;
