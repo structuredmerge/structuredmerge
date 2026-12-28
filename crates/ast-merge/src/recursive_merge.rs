@@ -829,13 +829,25 @@ impl<'a> Walk<'a> {
         }
         let mut parts: Vec<Range<usize>> = Vec::new();
         let mut kept = 0;
+        let mut carried_gap: Option<Range<usize>> = None;
         for child in members {
             let mut child_parts = self.addable(child);
             if child_parts.is_empty() {
+                if carried_gap.is_none() {
+                    let gap = blank_lines(&self.sources.theirs[child.span()]);
+                    if gap > 0 {
+                        carried_gap = Some(child.span().start..child.span().start + gap);
+                    }
+                }
                 continue;
             }
             kept += usize::from(child.key.is_some());
             child_parts[0].start = child.span().start;
+            if let Some(gap) = carried_gap.take()
+                && blank_lines(&self.sources.theirs[child_parts[0].clone()]) == 0
+            {
+                parts.push(gap);
+            }
             for part in child_parts {
                 match parts.last_mut() {
                     Some(last) if last.end == part.start => last.end = part.end,
