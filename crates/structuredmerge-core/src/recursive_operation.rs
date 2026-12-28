@@ -422,9 +422,11 @@ pub(crate) fn execute(
         &segments,
     )
     .is_ok();
-    // An empty merged text has no segments to prove and nothing to parse as
-    // a source; it is not a result this profile accepts.
-    let (Some(output_parse), true) = (output_parse, proven && !segments.is_empty()) else {
+    // An empty merged text is valid when the edits genuinely emptied the file
+    // and the parser accepts empty input.
+    let (Some(output_parse), true) =
+        (output_parse, proven && (!segments.is_empty() || merged.output.is_empty()))
+    else {
         diagnostic(
             &mut result,
             PortableCategory::VerificationError,

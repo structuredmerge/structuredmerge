@@ -886,6 +886,14 @@ impl<'a> Walk<'a> {
             self.emit(revision, start - 1..start);
         } else if let Some(at) = self.sources.theirs.find('\n') {
             self.emit(SourceRevision::Theirs, at..at + 1);
+        } else if self.mode.is_three_way()
+            && let Some(at) = self.sources.base.find('\n')
+        {
+            self.emit(SourceRevision::Base, at..at + 1);
+        } else if self.mode.is_three_way()
+            && let Some(at) = self.sources.ours.find('\n')
+        {
+            self.emit(SourceRevision::Ours, at..at + 1);
         }
     }
 
@@ -1477,6 +1485,16 @@ impl<'a> Walk<'a> {
             self.outcome.conflicts.len(),
         );
         self.boundary(item);
+        if item.inline_edge.is_none()
+            && item.node.tail.is_none()
+            && self.siblings.last().is_some_and(|group| group.emitted)
+        {
+            if ends[1].is_some() {
+                self.begin_line(SourceRevision::Ours, item.node.range.start);
+            } else if ends[2].is_some() {
+                self.begin_line(SourceRevision::Theirs, item.node.range.start);
+            }
+        }
         let after_gap = self.length;
         emit(self);
         if self.length == after_gap && self.outcome.conflicts.len() == mark.3 {

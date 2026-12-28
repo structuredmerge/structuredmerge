@@ -294,3 +294,13 @@ fn subtables_stay_with_their_array_of_tables_element() {
     let merged = merge_text_two_way(&tree, template, destination).unwrap();
     assert_eq!(merged, "[[a]]\nn = 1\n\n[a.c]\nx = 1\n\n[[a]]\nn = 2\n");
 }
+
+#[test]
+fn three_way_merges_cleanly_when_only_ours_lacks_final_newline() {
+    let base = "stable = true\n";
+    let ours = "stable = true\nours = 1";
+    let theirs = "stable = true\ntheirs = 2\n";
+    let merged = merge_text(&tree, base, ours, theirs);
+    assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{:?}", merged.conflicts);
+    assert_eq!(merged.output.as_deref(), Some("stable = true\nours = 1\ntheirs = 2\n"));
+}

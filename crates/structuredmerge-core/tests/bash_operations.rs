@@ -386,3 +386,11 @@ fn shared_fixture_assertions_hold_for_merges() {
     }
     assert!(checked >= 10, "only checked {checked} fixtures");
 }
+
+#[test]
+fn bash_merge3_accepts_emptying_a_file_when_all_nodes_are_deleted() {
+    let (result, _) = run(request("merge3", &["x=1\n", "", "x=1\n"]));
+    assert!(result.ok, "expected ok, got: {:?}", result.diagnostics);
+    assert!(result.conflicts.is_empty());
+    assert_eq!(result.output.as_deref(), Some(""));
+}
