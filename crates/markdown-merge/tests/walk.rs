@@ -145,3 +145,14 @@ fn a_markdown_template_adds_the_sections_the_destination_lacks() {
         Ok("# T\n\n## A\n\nmine\n\n## B\n\nb\n")
     );
 }
+
+#[test]
+fn link_reference_definitions_are_unique_across_sections() {
+    let template = "# Project\n\n## Introduction\n\nTemplate introduction.\n\n## Template-only section\n\nTemplate content.\n\n[shared]: https://template.example/shared\n[template-only]: https://template.example/only\n";
+    let destination = "# Project\n\n[shared]: https://destination.example/shared\n\n## Introduction\n\nDestination introduction.\n";
+    let merged = merge_text_two_way(&tree, template, destination).unwrap();
+    assert_eq!(merged.matches("[shared]:").count(), 1, "{merged}");
+    assert!(merged.contains("[shared]: https://destination.example/shared"), "{merged}");
+    assert!(merged.contains("[template-only]: https://template.example/only"), "{merged}");
+    assert!(merged.contains("## Template-only section"), "{merged}");
+}

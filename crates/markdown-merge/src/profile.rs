@@ -12,7 +12,7 @@
 //! add different blocks at one place conflict there, and only there.
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
-use ast_merge::recursive_merge::ChildOrder::Ordered;
+use ast_merge::recursive_merge::{ChildOrder::Ordered, Claim, ClaimKind, MergeNode, MergeShape};
 
 const BLOCKS: Option<ChildGroupRule> = Some(ChildGroupRule {
     level: "blocks",
@@ -29,7 +29,7 @@ pub const MARKDOWN_PROFILE: MergeProfile = MergeProfile {
     group_filter: None,
     trailing_member: None,
     continuations: &[],
-    resolve: None,
+    resolve: Some(resolve_references),
     pair_fields: None,
     rules: &[
         KindRule { kind: "document", key: KeyRule::Content, children: BLOCKS, rank: None },
@@ -42,6 +42,22 @@ pub const MARKDOWN_PROFILE: MergeProfile = MergeProfile {
         },
     ],
 };
+
+/// Link reference definitions are document-scoped in CommonMark: a label
+/// already defined in the destination is not re-added from another section.
+fn resolve_references(_source: &str, node: &mut MergeNode) -> Result<(), String> {
+    if let Some(key) = &node.key
+        && key.starts_with("ref:")
+    {
+        node.claims.push(Claim { name: key.clone(), kind: ClaimKind::Whole, content: None });
+    }
+    if let MergeShape::Group { children, .. } = &mut node.shape {
+        for child in children {
+            resolve_references(_source, child)?;
+        }
+    }
+    Ok(())
+}
 
 /// `section:` and the text of the heading the section begins with. A section
 /// with no heading (what comes before the first one) has no key.
