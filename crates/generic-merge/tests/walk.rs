@@ -228,6 +228,37 @@ fn a_header_the_grammar_rejects_is_refused_or_merged_as_text() {
 }
 
 #[test]
+fn an_addition_below_a_file_header_keeps_the_blank_line_under_the_header() {
+    let added = "int added(void) { return 1; }\n";
+    let more = "int more(void) { return 1; }\n";
+    let kept = "static int z(void) { return 1; }\n";
+    for header in ["/* lic */\n\n", "/* a */\n\n/* b */\n\n", "/* lic */\n\n\n"] {
+        for below in ["", "// z\n"] {
+            let destination = format!("{header}{below}{kept}");
+            for language in ["c", "cpp"] {
+                let expected = format!("{header}{added}\n{below}{kept}");
+                assert_eq!(two_way(language, added, &destination), expected);
+                assert_eq!(two_way(language, added, &expected), expected);
+                let two = format!("{added}\n{more}");
+                let expected = format!("{header}{added}\n{more}\n{below}{kept}");
+                assert_eq!(two_way(language, &two, &destination), expected);
+            }
+        }
+    }
+    // An addition below a header of its own brings the gap it has.
+    let merged = two_way("c", &format!("/* t */\n\n{added}"), &format!("/* lic */\n\n{kept}"));
+    assert_eq!(merged, format!("/* lic */\n\n{added}\n{kept}"));
+    // CRLF files keep their line ends.
+    let crlf = |text: String| text.replace('\n', "\r\n");
+    let merged = two_way("c", &crlf(added.into()), &crlf(format!("/* lic */\n\n{kept}")));
+    assert_eq!(merged, crlf(format!("/* lic */\n\n{added}\n{kept}")));
+    // A comment that belongs to the child stays with it, and moves no gap.
+    let documented = format!("// z\n{kept}");
+    let merged = two_way("c", added, &documented);
+    assert_eq!(merged, format!("{added}{documented}"));
+}
+
+#[test]
 fn conforms_to_the_shared_merge_fixtures() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures");
     let mut cases = 0;

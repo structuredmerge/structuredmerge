@@ -32,3 +32,12 @@ fn a_getter_a_setter_and_a_static_method_are_different_members() {
         Some("class A {\n  get v() {}\n  set v(a) {}\n  static m() {}\n  m() {}\n  #p = 2;\n}\n")
     );
 }
+
+#[test]
+fn an_addition_below_a_file_header_keeps_the_blank_line_under_the_header() {
+    let result = merge("function added() {}\n", "/* lic */\n\nfunction z() {}\n");
+    assert_eq!(
+        result.output.as_deref(),
+        Some("/* lic */\n\nfunction added() {}\n\nfunction z() {}\n")
+    );
+}

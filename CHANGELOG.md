@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- A file header keeps the blank line below it when a two-way merge adds a declaration above the destination's first one. The header used to become the added declaration's comment.
+
 - A TypeScript getter, setter and static method are different members. A template's setter was dropped when the destination had only the getter.
 
 - A three-way merge honors the caller's `conflict_marker_size` and labels in every family. Only the Git JSON profile did; the others refused the request.

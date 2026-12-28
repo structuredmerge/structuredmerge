@@ -874,6 +874,14 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Leave a blank line, with a line end of the template's. The output must
+    /// be at the start of a line.
+    fn blank_line(&mut self) {
+        let Some(at) = self.sources.theirs.find('\n') else { return };
+        let start = at - usize::from(self.sources.theirs[..at].ends_with('\r'));
+        self.emit(SourceRevision::Theirs, start..at + 1);
+    }
+
     /// The text emitted after the output was `length` bytes long.
     fn emitted_since(&self, length: usize) -> String {
         let mut wanted = self.length - length;
@@ -2198,13 +2206,37 @@ impl<'a> Walk<'a> {
         // addition brings the one that followed it in the template.
         let members = level != "lines" && level != "tokens";
         let mut added: Option<usize> = None;
+        // The gap below the text the destination opens with is carried by the
+        // destination's first child. It stays below that text when an addition
+        // is placed between the two, or a file header would become the
+        // addition's own comment; the addition then brings the gap below it.
+        let first = ours
+            .iter()
+            .enumerate()
+            .take_while(|(index, item)| item.id.is_none() && pair[*index].is_none())
+            .count();
+        let heading_gap = ours
+            .get(first)
+            .filter(|_| members && opening > 0)
+            .map_or(0, |below| blank_lines(below.text));
+        let mut moved = false;
+        let mut kept = 0;
         for (template, index) in order {
             if !template {
-                let item = &ours[index];
+                kept += 1;
+                let parted =
+                    (moved && index == first).then(|| ours[index].without_gap(heading_gap));
+                let item = parted.as_ref().unwrap_or(&ours[index]);
                 self.begin_line(SourceRevision::Ours, item.node.range.start);
                 let twin = pair[index].map(|at| &theirs[at]);
                 let below = added.take().and_then(|at| theirs.get(at + 1));
                 let gap = below.map_or(0, |below| blank_lines(below.text));
+                if parted.is_some() && gap == 0 {
+                    self.blank_line();
+                    let twin = twin.map(|twin| twin.without_gap(blank_lines(twin.text)));
+                    self.child(path, level, None, Some(item), twin.as_ref());
+                    continue;
+                }
                 if gap == 0 || blank_lines(item.text) != 0 {
                     // A destination child without a gap is given none.
                     let bare = twin
@@ -2237,6 +2269,11 @@ impl<'a> Walk<'a> {
                 let path = Self::child_path(path, item);
                 self.decide(&path, level, item.text, "already_defined");
                 continue;
+            }
+            if kept == opening && heading_gap > 0 && !moved && blank_lines(item.text) == 0 {
+                moved = true;
+                let start = ours[first].node.range.start;
+                self.emit(SourceRevision::Ours, start..start + heading_gap);
             }
             self.begin_line(SourceRevision::Theirs, item.node.range.start);
             let before = self.length;
