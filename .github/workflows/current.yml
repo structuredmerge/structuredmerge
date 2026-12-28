@@ -12,7 +12,8 @@ on:
       - "!*" # Do not execute on tags
   pull_request:
     branches:
-      - "*"
+      # `*` stops at a slash, so a stacked pull request got no CI.
+      - "**"
   workflow_dispatch:
 
 concurrency:
