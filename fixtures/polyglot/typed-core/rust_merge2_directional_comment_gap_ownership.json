@@ -9,9 +9,5 @@
   "expected": {
     "ok": true,
     "output": "//! module docs\n/// added docs\nfn added() {}\n/// current docs\nfn f() {} // inline current\n\n// footer\n"
-  },
-  "ruby_native_expected": {
-    "ok": true,
-    "output": "/// added docs\nfn added() {}\nfn f() {}\n"
   }
 }

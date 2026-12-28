@@ -10,9 +10,5 @@
   "expected": {
     "outcome": "clean",
     "output": "/// ours docs\nfn ours() {}\nfn b() {}\nfn a() {}\n"
-  },
-  "ruby_native_expected": {
-    "outcome": "clean",
-    "output": "/// ours docs\nfn ours() {}\nfn a() {}\nfn b() {}\n"
   }
 }

@@ -11,23 +11,6 @@
     "outcome": "clean",
     "output": "//! Crate documentation.\n\n/// Stable API.\nfn stable() { 2 }\n"
   },
-  "ruby_native_expected": {
-    "outcome": "conflict",
-    "diagnostic_category": "merge_conflict",
-    "conflict_category": "unmanaged_source_change"
-  },
-  "rust_host_expected": {
-    "rust_tslp": {
-      "outcome": "conflict",
-      "diagnostic_category": "merge_conflict",
-      "diagnostic_code": "rust.membership_with_owner_edit",
-      "conflict_category": "ownership"
-    },
-    "rust_syn": {
-      "outcome": "clean",
-      "output": "//! Crate documentation.\n\n/// Stable API.\nfn stable() { 2 }\n"
-    }
-  },
   "syn_doc_scope_expected": {
     "root_doc_text": "//! Crate documentation.",
     "module_doc_text": "//! Retiring module docs.",

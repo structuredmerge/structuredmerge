@@ -10,10 +10,5 @@
   "expected": {
     "outcome": "clean",
     "output": "// docs b\nfn b() {}\n// docs a\nfn a() {}\n\n// docs d\nfn d() {}\n// docs e\nfn e() {}\n"
-  },
-  "ruby_native_expected": {
-    "outcome": "conflict",
-    "diagnostic_category": "merge_conflict",
-    "conflict_category": "unmanaged_source_change"
   }
 }

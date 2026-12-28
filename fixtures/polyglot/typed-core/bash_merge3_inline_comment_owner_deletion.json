@@ -9,9 +9,5 @@
   },
   "expected": {
     "output": "y=1 # y docs\nf() { echo changed; }\n"
-  },
-  "ruby_native_expected": {
-    "ok": false,
-    "diagnostic_category": "unsafe_source_range"
   }
 }

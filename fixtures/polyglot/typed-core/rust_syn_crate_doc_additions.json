@@ -10,9 +10,5 @@
   "expected": {
     "outcome": "clean",
     "output": "//! ours crate docs\n//! theirs crate docs\nfn ours() {}\nfn theirs() {}\n"
-  },
-  "ruby_native_expected": {
-    "outcome": "conflict",
-    "diagnostic_category": "merge_conflict"
   }
 }

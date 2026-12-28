@@ -1324,7 +1324,7 @@ fn native_syn_rehomes_comment_and_preserves_separator_after_owner_deletion() {
         RustBackend::Native,
     );
 
-    let expected = &fixture["rust_host_expected"]["rust_syn"];
+    let expected = &fixture["expected"];
     assert_eq!(expected["outcome"], "clean");
     assert_eq!(result.outcome, ast_merge::ThreeWayMergeOutcome::Clean, "{result:?}");
     assert_eq!(result.output.as_deref(), expected["output"].as_str());
