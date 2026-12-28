@@ -538,3 +538,37 @@ fn uses_kreuzberg_backend_by_default() {
         Some(YamlRootKind::Mapping)
     );
 }
+
+#[test]
+fn comment_after_sequence_is_not_duplicated_and_quoted_keys_match_bare_keys() {
+    let template = "# the jobs\njobs: 1\n";
+    let destination = "on:\n  - push\n# the jobs\njobs: 1\n";
+    let first = merge_yaml_with_backend(
+        template,
+        destination,
+        YamlDialect::Yaml,
+        YamlBackend::KreuzbergLanguagePack,
+    );
+    assert!(first.ok, "{:?}", first.diagnostics);
+    let out1 = first.output.unwrap();
+    assert_eq!(out1.matches("# the jobs").count(), 1, "{out1}");
+
+    let second = merge_yaml_with_backend(
+        template,
+        &out1,
+        YamlDialect::Yaml,
+        YamlBackend::KreuzbergLanguagePack,
+    );
+    assert!(second.ok, "{:?}", second.diagnostics);
+    let out2 = second.output.unwrap();
+    assert_eq!(out2.matches("# the jobs").count(), 1, "{out2}");
+
+    let quoted = merge_yaml_with_backend(
+        "a: 1\n",
+        "\"a\": 2\n",
+        YamlDialect::Yaml,
+        YamlBackend::KreuzbergLanguagePack,
+    );
+    assert!(quoted.ok, "{:?}", quoted.diagnostics);
+    assert_eq!(quoted.output.as_deref(), Some("\"a\": 2\n"));
+}

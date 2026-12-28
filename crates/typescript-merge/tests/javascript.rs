@@ -41,3 +41,17 @@ fn an_addition_below_a_file_header_keeps_the_blank_line_under_the_header() {
         Some("/* lic */\n\nfunction added() {}\n\nfunction z() {}\n")
     );
 }
+
+#[test]
+fn duplicate_js_bindings_and_default_exports_do_not_double_declare() {
+    assert_eq!(
+        merge("const f = 1;\n", "function f() {}\n").output.as_deref(),
+        Some("function f() {}\n")
+    );
+    assert_eq!(
+        merge("export default function a() {}\n", "export default function b() {}\n")
+            .output
+            .as_deref(),
+        Some("export default function b() {}\n")
+    );
+}

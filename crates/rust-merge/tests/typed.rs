@@ -329,3 +329,50 @@ fn edge_addition_composes_with_one_sided_reorder() {
         Some("/// ours docs\nfn ours() {}\nfn b() {}\nfn a() {}\n")
     );
 }
+
+#[test]
+fn conflicting_rust_imports_and_type_names_do_not_double_declare() {
+    for backend in [rust_merge::RustBackend::Native, rust_merge::RustBackend::TreeSitter] {
+        let group = rust_merge::merge_rust_three_way_with_backend(
+            "use crate::{alpha, beta};\nfn stable() {}\n",
+            "use crate::{alpha, ours};\nfn stable() {}\n",
+            "use crate::{alpha, theirs};\nfn stable() {}\n",
+            RustDialect::Rust,
+            backend,
+        );
+        assert_eq!(
+            group.outcome,
+            ThreeWayMergeOutcome::Conflict,
+            "{backend:?}: {:?}",
+            group.output
+        );
+
+        let same_name = rust_merge::merge_rust_three_way_with_backend(
+            "fn stable() {}\n",
+            "use std::io::Result;\nfn stable() {}\n",
+            "use std::fmt::Result;\nfn stable() {}\n",
+            RustDialect::Rust,
+            backend,
+        );
+        assert_eq!(
+            same_name.outcome,
+            ThreeWayMergeOutcome::Conflict,
+            "{backend:?}: {:?}",
+            same_name.output
+        );
+
+        let type_clash = rust_merge::merge_rust_three_way_with_backend(
+            "fn stable() {}\n",
+            "struct Item;\nfn stable() {}\n",
+            "enum Item {}\nfn stable() {}\n",
+            RustDialect::Rust,
+            backend,
+        );
+        assert_eq!(
+            type_clash.outcome,
+            ThreeWayMergeOutcome::Conflict,
+            "{backend:?}: {:?}",
+            type_clash.output
+        );
+    }
+}

@@ -543,10 +543,29 @@ impl<'a> Builder<'a> {
             }
             // Space a parser leaves at the end of a span is not the node's:
             // some end a block where the next token begins.
-            let end_byte = start_byte
+            let mut end_byte = start_byte
                 + self.source[start_byte..member.node.span.range.end_byte.max(start_byte)]
                     .trim_end()
                     .len();
+            // Some grammars include a following full-line comment in the
+            // preceding member's span (for example after a YAML block sequence).
+            // Strip trailing full-line comments so they attach to the next member.
+            loop {
+                let trailing_comment = self.comments.iter().rev().find(|comment| {
+                    comment.start > start_byte
+                        && comment.end <= end_byte
+                        && self.source[comment.end..end_byte].trim().is_empty()
+                        && {
+                            let comment_line_start = bytes[..comment.start]
+                                .iter()
+                                .rposition(|byte| *byte == b'\n')
+                                .map_or(0, |at| at + 1);
+                            self.source[comment_line_start..comment.start].trim().is_empty()
+                        }
+                });
+                let Some(comment) = trailing_comment else { break };
+                end_byte = start_byte + self.source[start_byte..comment.start].trim_end().len();
+            }
             let span = &tree_haver::ByteRange { start_byte, end_byte };
             let mut line_start = bytes[..span.start_byte]
                 .iter()

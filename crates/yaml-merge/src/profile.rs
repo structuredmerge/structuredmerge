@@ -42,5 +42,17 @@ pub const YAML_PROFILE: MergeProfile = MergeProfile {
 };
 
 fn pair_key(node: &ProfileNode<'_>) -> Option<String> {
-    Some(format!("key:{}", node.field("key")?.text()))
+    let raw = node.field("key")?.text().trim();
+    let normalized = if let Some(inner) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+        && !inner.contains(['\\', '"'])
+    {
+        inner
+    } else if let Some(inner) = raw.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))
+        && !inner.contains('\'')
+    {
+        inner
+    } else {
+        raw
+    };
+    Some(format!("key:{normalized}"))
 }
