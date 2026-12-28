@@ -154,5 +154,6 @@ fn link_reference_definitions_are_unique_across_sections() {
     assert_eq!(merged.matches("[shared]:").count(), 1, "{merged}");
     assert!(merged.contains("[shared]: https://destination.example/shared"), "{merged}");
     assert!(merged.contains("[template-only]: https://template.example/only"), "{merged}");
+    assert!(merged.contains("Template content.\n\n[template-only]:"), "{merged}");
     assert!(merged.contains("## Template-only section"), "{merged}");
 }
