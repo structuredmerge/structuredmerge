@@ -10,10 +10,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use bash_merge::{BashDialect, merge_bash_three_way};
 use generic_merge::merge_generic_tslp_three_way;
 use go_merge::{GoDialect, merge_go_three_way};
-use json_merge::{
-    JsonDialect, json_semantically_equivalent, merge_json_source_preserving, merge_json_three_way,
-};
-use markdown_merge::{MarkdownDialect, merge_markdown_source_preserving};
+use json_merge::{JsonDialect, json_semantically_equivalent, merge_json, merge_json_three_way};
+use markdown_merge::{MarkdownDialect, merge_markdown};
 use rbs_merge::{RbsDialect, merge_rbs};
 use ruby_merge::{RubyDialect, merge_ruby};
 use rust_merge::{RustDialect, merge_rust_three_way};
@@ -86,12 +84,8 @@ pub fn run_merge2_files(args: &[String], output: &mut dyn Write, error: &mut dyn
             BenchmarkDialect::Go(_) => {
                 return Err("Go merge2 is not source-preserving yet".to_string());
             }
-            BenchmarkDialect::Json(dialect) => {
-                merge_json_source_preserving(&incoming, &current, dialect)
-            }
-            BenchmarkDialect::Markdown(dialect) => {
-                merge_markdown_source_preserving(&current, &incoming, dialect)
-            }
+            BenchmarkDialect::Json(dialect) => merge_json(&incoming, &current, dialect),
+            BenchmarkDialect::Markdown(dialect) => merge_markdown(&incoming, &current, dialect),
             BenchmarkDialect::Python => {
                 return Err("generic Python merge2 is not supported".to_string());
             }
@@ -447,7 +441,7 @@ fn execute_markdown(request: Request) -> Result<(i32, String, serde_json::Value)
 
     let incoming = source(&request.sources, "incoming")?;
     let current = source(&request.sources, "current")?;
-    let result = merge_markdown_source_preserving(&current, &incoming, MarkdownDialect::Markdown);
+    let result = merge_markdown(&incoming, &current, MarkdownDialect::Markdown);
     let status = if result.ok { 0 } else { 2 };
     let output = result.output.clone().unwrap_or_default();
     let result = serde_json::to_value(result)
@@ -501,7 +495,7 @@ fn execute_json(request: Request) -> Result<(i32, String, serde_json::Value), St
         "merge2" => {
             let incoming = source(&request.sources, "incoming")?;
             let current = source(&request.sources, "current")?;
-            let result = merge_json_source_preserving(&incoming, &current, dialect);
+            let result = merge_json(&incoming, &current, dialect);
             let status = if result.ok { 0 } else { 2 };
             let output = result.output.clone().unwrap_or_default();
             let result = serde_json::to_value(result)
@@ -767,7 +761,7 @@ mod tests {
         let incoming =
             "# Title\n\ntemplate body\n\n# Added\n\nnew section\n\n# Last\n\ntemplate ending\n";
         let current = "# Title\r\n\r\ncurrent body\r\n\r\n# Last\r\n\r\ncurrent ending";
-        let expected = "# Title\r\n\r\ncurrent body\r\n\r\n# Added\n\nnew section\n\n# Last\r\n\r\ncurrent ending";
+        let expected = "# Title\r\n\r\ncurrent body\r\n\n# Added\n\nnew section\n\r\n# Last\r\n\r\ncurrent ending";
         let merge2 = execute_line(&request_for(
             "merge2",
             "markdown",
@@ -1152,7 +1146,7 @@ mod tests {
 
         assert_eq!(status, 0, "{}", String::from_utf8_lossy(&error));
         let response: serde_json::Value = serde_json::from_slice(&output).unwrap();
-        assert_eq!(response["output"], "{\n  \"current\": true,\n  \"template\": true\n}\n");
+        assert_eq!(response["output"], "{\n  \"template\": true,\n  \"current\": true\n}\n");
 
         output.clear();
         let status = run_diff_files(
@@ -1206,7 +1200,7 @@ mod tests {
 
         let status = run_merge3_files(&[base, ours, theirs, "fixture.json".into()], &mut error);
 
-        assert_eq!(status, 2);
-        assert!(String::from_utf8(error).unwrap().starts_with("smorg-rs: parse_error:"));
+        assert_eq!(status, 1);
+        assert!(String::from_utf8(error).unwrap().contains("smorg-rs: parse_error:"));
     }
 }

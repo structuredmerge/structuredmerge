@@ -1,9 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use ast_merge::{
-    CommentAugmentation, LayoutOwner, SourceEdit, apply_source_edits,
-    augment_normalized_comments_with_owners,
-};
+use ast_merge::{CommentAugmentation, LayoutOwner, augment_normalized_comments_with_owners};
 use tree_haver::{NormalizedTreeNode, ParserRequest, parse_normalized_with_language_pack};
 
 use crate::{TomlOwner, TomlOwnerKind};
@@ -94,19 +91,6 @@ pub(crate) struct TomlSyntaxDocument {
     pub(crate) owners: Vec<TomlOwner>,
     pub(crate) comment_augmentation: CommentAugmentation,
     pub(crate) semantic: BTreeMap<String, String>,
-}
-
-impl TomlSyntaxDocument {
-    pub(crate) fn expected_merge_semantic(
-        &self,
-        destination: &TomlSyntaxDocument,
-    ) -> BTreeMap<String, String> {
-        let mut expected = destination.semantic.clone();
-        for (identity, signature) in &self.semantic {
-            expected.entry(identity.clone()).or_insert_with(|| signature.clone());
-        }
-        expected
-    }
 }
 
 pub(crate) fn analyze_toml_document(source: &str) -> Result<TomlSyntaxDocument, String> {
@@ -278,39 +262,6 @@ pub(crate) fn analyze_toml_projection_document(
         comment_augmentation,
         semantic,
     })
-}
-
-pub(crate) fn merge_toml_documents(
-    template: &TomlSyntaxDocument,
-    destination: &TomlSyntaxDocument,
-) -> Result<String, String> {
-    if template.source == destination.source {
-        return Ok(destination.source.clone());
-    }
-    validate_merge_scope_compatibility(template, destination)?;
-
-    let mut insertions = BTreeMap::<usize, Vec<String>>::new();
-    let destination_scopes =
-        destination.scopes.iter().map(|scope| (scope.identity(), scope)).collect::<HashMap<_, _>>();
-
-    for template_scope in &template.scopes {
-        if let Some(destination_scope) = destination_scopes.get(&template_scope.identity()) {
-            plan_entry_insertions(
-                template,
-                destination,
-                template_scope,
-                destination_scope,
-                &mut insertions,
-            )?;
-        }
-    }
-    plan_scope_insertions(template, destination, &destination_scopes, &mut insertions)?;
-
-    let edits = insertions
-        .into_iter()
-        .map(|(byte, fragments)| SourceEdit::insert(byte, fragments.concat()))
-        .collect::<Vec<_>>();
-    apply_source_edits(&destination.source, &edits).map_err(|error| error.to_string())
 }
 
 fn direct_children<'a>(
@@ -625,181 +576,6 @@ fn collect_semantic(scopes: &[TomlSyntaxScope]) -> BTreeMap<String, String> {
     semantic
 }
 
-fn validate_merge_scope_compatibility(
-    template: &TomlSyntaxDocument,
-    destination: &TomlSyntaxDocument,
-) -> Result<(), String> {
-    let template_by_path = template
-        .scopes
-        .iter()
-        .filter(|scope| scope.kind != TomlSyntaxScopeKind::Root)
-        .map(|scope| (&scope.path, scope.kind))
-        .collect::<HashMap<_, _>>();
-    for scope in destination.scopes.iter().filter(|scope| scope.kind != TomlSyntaxScopeKind::Root) {
-        if template_by_path.get(&scope.path).is_some_and(|kind| *kind != scope.kind) {
-            return Err(format!(
-                "TOML scope {} changes between table and array-of-tables.",
-                scope.path
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn plan_entry_insertions(
-    template: &TomlSyntaxDocument,
-    destination: &TomlSyntaxDocument,
-    template_scope: &TomlSyntaxScope,
-    destination_scope: &TomlSyntaxScope,
-    insertions: &mut BTreeMap<usize, Vec<String>>,
-) -> Result<(), String> {
-    let destination_entries = destination_scope
-        .entries
-        .iter()
-        .map(|entry| (entry.key.as_str(), entry))
-        .collect::<HashMap<_, _>>();
-    let missing = template_scope
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| !destination_entries.contains_key(entry.key.as_str()))
-        .collect::<Vec<_>>();
-    if missing.is_empty() {
-        return Ok(());
-    }
-
-    let has_match = template_scope
-        .entries
-        .iter()
-        .any(|entry| destination_entries.contains_key(entry.key.as_str()));
-    for (index, entry) in missing {
-        let insertion_byte = if destination_scope.entries.is_empty() {
-            empty_scope_insertion_byte(destination, destination_scope)
-        } else if has_match {
-            let next_match = template_scope.entries[(index + 1)..]
-                .iter()
-                .find_map(|candidate| destination_entries.get(candidate.key.as_str()).copied());
-            if let Some(next) = next_match {
-                line_start_byte(&destination.source, next.owned_start_line)
-            } else {
-                let previous_match = template_scope.entries[..index]
-                    .iter()
-                    .rev()
-                    .find_map(|candidate| destination_entries.get(candidate.key.as_str()).copied());
-                previous_match.map_or_else(
-                    || {
-                        line_start_byte(
-                            &destination.source,
-                            destination_scope.entries[0].owned_start_line,
-                        )
-                    },
-                    |previous| line_after_byte(&destination.source, previous.end_line),
-                )
-            }
-        } else {
-            destination_scope
-                .entries
-                .iter()
-                .find(|candidate| candidate.key > entry.key)
-                .map_or_else(
-                    || scope_entries_end_byte(destination, destination_scope),
-                    |candidate| line_start_byte(&destination.source, candidate.owned_start_line),
-                )
-        };
-        let mut fragment = ensure_line_terminated(line_fragment(
-            &template.source,
-            entry.owned_start_line,
-            entry.end_line,
-        ));
-        if template_scope.kind == TomlSyntaxScopeKind::Root
-            && template_scope.entries[(index + 1)..].is_empty()
-            && template
-                .scopes
-                .get(1)
-                .is_some_and(|next_scope| next_scope.start_line > entry.end_line + 1)
-            && !fragment.ends_with("\n\n")
-        {
-            fragment.push('\n');
-        }
-        insertions.entry(insertion_byte).or_default().push(fragment);
-    }
-    Ok(())
-}
-
-fn plan_scope_insertions(
-    template: &TomlSyntaxDocument,
-    destination: &TomlSyntaxDocument,
-    destination_scopes: &HashMap<String, &TomlSyntaxScope>,
-    insertions: &mut BTreeMap<usize, Vec<String>>,
-) -> Result<(), String> {
-    let template_scopes = template
-        .scopes
-        .iter()
-        .filter(|scope| scope.kind != TomlSyntaxScopeKind::Root)
-        .collect::<Vec<_>>();
-    let missing = template_scopes
-        .iter()
-        .enumerate()
-        .filter(|(_, scope)| !destination_scopes.contains_key(&scope.identity()))
-        .collect::<Vec<_>>();
-    if missing.is_empty() {
-        return Ok(());
-    }
-    let has_match =
-        template_scopes.iter().any(|scope| destination_scopes.contains_key(&scope.identity()));
-
-    for (index, scope) in missing {
-        let insertion_byte = if has_match {
-            let next_match = template_scopes[(index + 1)..]
-                .iter()
-                .find_map(|candidate| destination_scopes.get(&candidate.identity()).copied());
-            if let Some(next) = next_match {
-                line_start_byte(&destination.source, next.owned_start_line)
-            } else {
-                let previous_match = template_scopes[..index]
-                    .iter()
-                    .rev()
-                    .find_map(|candidate| destination_scopes.get(&candidate.identity()).copied());
-                previous_match.map_or(destination.source.len(), |previous| previous.end_byte)
-            }
-        } else {
-            destination.source.len()
-        };
-        let start = line_start_byte(&template.source, scope.owned_start_line);
-        let fragment = template.source[start..scope.end_byte].to_string();
-        let fragment = section_fragment(&destination.source, insertion_byte, fragment);
-        insertions.entry(insertion_byte).or_default().push(fragment);
-    }
-    Ok(())
-}
-
-fn empty_scope_insertion_byte(document: &TomlSyntaxDocument, scope: &TomlSyntaxScope) -> usize {
-    if scope.kind == TomlSyntaxScopeKind::Root {
-        return document
-            .scopes
-            .iter()
-            .find(|candidate| candidate.kind != TomlSyntaxScopeKind::Root)
-            .map_or(document.source.len(), |candidate| {
-                line_start_byte(&document.source, candidate.owned_start_line)
-            });
-    }
-    line_after_byte(&document.source, scope.start_line)
-}
-
-fn scope_entries_end_byte(document: &TomlSyntaxDocument, scope: &TomlSyntaxScope) -> usize {
-    scope.entries.last().map_or_else(
-        || empty_scope_insertion_byte(document, scope),
-        |entry| line_after_byte(&document.source, entry.end_line),
-    )
-}
-
-fn line_start_byte(source: &str, line: usize) -> usize {
-    if line <= 1 {
-        return 0;
-    }
-    source.match_indices('\n').nth(line - 2).map_or(source.len(), |(byte, _)| byte + 1)
-}
-
 fn source_lines(source: &str) -> Vec<String> {
     let mut lines = source.split('\n').map(str::to_string).collect::<Vec<_>>();
     if source.ends_with('\n') && lines.last().is_some_and(String::is_empty) {
@@ -809,32 +585,6 @@ fn source_lines(source: &str) -> Vec<String> {
         lines.push(String::new());
     }
     lines
-}
-
-fn line_after_byte(source: &str, line: usize) -> usize {
-    let start = line_start_byte(source, line);
-    source[start..].find('\n').map_or(source.len(), |offset| start + offset + 1)
-}
-
-fn line_fragment(source: &str, start_line: usize, end_line: usize) -> String {
-    source[line_start_byte(source, start_line)..line_after_byte(source, end_line)].to_string()
-}
-
-fn ensure_line_terminated(mut fragment: String) -> String {
-    if !fragment.ends_with('\n') {
-        fragment.push('\n');
-    }
-    fragment
-}
-
-fn section_fragment(destination: &str, insertion_byte: usize, mut fragment: String) -> String {
-    if insertion_byte > 0
-        && !destination[..insertion_byte].ends_with("\n\n")
-        && !fragment.starts_with('\n')
-    {
-        fragment.insert(0, '\n');
-    }
-    ensure_line_terminated(fragment)
 }
 
 fn node_start_line(node: &NormalizedTreeNode) -> usize {

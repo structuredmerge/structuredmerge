@@ -11,15 +11,11 @@ languages that have a TreeHaver-normalized parser but no dedicated language
 crate.
 
 It is not a claim that every tree-sitter grammar has correct merge semantics.
-The provider supports only three-way merges where:
-
-- every non-comment top-level node has exactly one direct `name` field,
-- all names are unique,
-- all three revisions keep the same owners in the same order, and
-- source outside those owners is byte-identical.
-
-Output is reparsed through the same TreeHaver language-pack provider. Anything
-outside that contract fails closed.
+The provider supports three-way merges only. No profile describes the
+language, so the recursive walk merges the file as text: its lines, then the
+words of a line. The grammar guards the result: a clean output reparses
+through the same TreeHaver language-pack provider, and an input the grammar
+rejects is merged as text with a warning.
 
 Dedicated language crates supersede this provider because they can model
 imports, declarations, comments, gaps, nesting and language-specific identity.

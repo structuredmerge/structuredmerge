@@ -1,9 +1,8 @@
 #![doc = include_str!("../README.md")]
 use ast_merge::{
     CommentAttachmentPolicy, NamedOwnerProjectionPolicy, ParseResult,
-    SourcePreservingOwnerDocument, ThreeWayMergeResult, merge_source_preserving_owners,
-    normalized_parse_error_result, parse_error_result, project_named_top_level_owners,
-    three_way_parse_error,
+    SourcePreservingOwnerDocument, ThreeWayMergeResult, normalized_parse_error_result,
+    parse_error_result, project_named_top_level_owners,
 };
 use serde::Serialize;
 use tree_haver::{ParserRequest, parse_normalized_with_language_pack};
@@ -55,11 +54,9 @@ pub fn generic_tslp_capability(language: &str, dialect: Option<&str>) -> Generic
         dialect: dialect.unwrap_or(language).to_string(),
         operations: vec!["merge3"],
         constraints: vec![
-            "all non-comment top-level nodes have one direct name field",
-            "top-level owner identities are unique and retain their order",
-            "source outside top-level owners is byte-identical",
-            "output reparses through the same TreeHaver provider",
-            "unsupported syntax and unavailable grammars fail closed",
+            "a file is merged as text by the recursive walk, without language structure",
+            "a clean output reparses through the same TreeHaver provider",
+            "an input the grammar rejects is merged as text with a warning",
         ],
     }
 }
@@ -97,6 +94,9 @@ pub fn parse_generic_tslp(
     }
 }
 
+/// Three-way merge through the recursive walk. No profile says what the
+/// language's nodes mean, so a file is one text; the grammar decides which
+/// inputs and which output are documents.
 pub fn merge_generic_tslp_three_way(
     base_source: &str,
     ours_source: &str,
@@ -104,42 +104,18 @@ pub fn merge_generic_tslp_three_way(
     language: &str,
     dialect: Option<&str>,
 ) -> ThreeWayMergeResult<String> {
-    let base = match parse_document_for_role(base_source, language, dialect, "base") {
-        Ok(document) => document,
-        Err(result) => return result,
+    let tree = |source: &str| {
+        let parsed = parse_normalized_with_language_pack(&ParserRequest {
+            source: source.to_string(),
+            language: language.to_string(),
+            dialect: Some(dialect.unwrap_or(language).to_string()),
+        });
+        if !parsed.ok {
+            return Err(parsed.diagnostics.join("; "));
+        }
+        ast_merge::merge_profile::plain_text_tree(source)
     };
-    let ours = match parse_document_for_role(ours_source, language, dialect, "ours") {
-        Ok(document) => document,
-        Err(result) => return result,
-    };
-    let theirs = match parse_document_for_role(theirs_source, language, dialect, "theirs") {
-        Ok(document) => document,
-        Err(result) => return result,
-    };
-
-    merge_source_preserving_owners(base, ours, theirs, |output| {
-        parse_source_preserving_generic(output, language, dialect).map_err(
-            |failure| match failure {
-                GenericParseFailure::Parser(diagnostics) => diagnostics.join("; "),
-                GenericParseFailure::Projection(message) => message,
-            },
-        )
-    })
-}
-
-fn parse_document_for_role(
-    source: &str,
-    language: &str,
-    dialect: Option<&str>,
-    role: &str,
-) -> Result<SourcePreservingOwnerDocument, ThreeWayMergeResult<String>> {
-    parse_source_preserving_generic(source, language, dialect).map_err(|failure| {
-        let message = match failure {
-            GenericParseFailure::Parser(diagnostics) => diagnostics.join("; "),
-            GenericParseFailure::Projection(message) => message,
-        };
-        three_way_parse_error(role, message)
-    })
+    ast_merge::merge_profile::merge_text(&tree, base_source, ours_source, theirs_source)
 }
 
 enum GenericParseFailure {
@@ -226,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unnamed_top_level_syntax_and_membership_changes() {
+    fn merges_a_rename_beside_an_edit_and_analyzes_named_owners_only() {
         let assignment = parse_generic_tslp("answer = 42\n", "python", None);
         assert!(!assignment.ok);
         assert_eq!(assignment.diagnostics[0].category, DiagnosticCategory::ParseError);
@@ -236,8 +212,8 @@ mod tests {
         let ours = "def left():\n    return 2\n";
         let theirs = "def renamed():\n    return 1\n";
         let renamed = merge_generic_tslp_three_way(base, ours, theirs, "python", None);
-        assert_eq!(renamed.outcome, ThreeWayMergeOutcome::Conflict);
-        assert_eq!(renamed.diagnostics[0].category, DiagnosticCategory::MergeConflict);
+        assert_eq!(renamed.outcome, ThreeWayMergeOutcome::Clean);
+        assert_eq!(renamed.output.as_deref(), Some("def renamed():\n    return 2\n"));
     }
 
     #[test]
@@ -247,6 +223,6 @@ mod tests {
         assert_eq!(capability.provider_id, "rust.generic.tslp");
         assert_eq!(capability.status, GenericProviderStatus::Experimental);
         assert_eq!(capability.operations, vec!["merge3"]);
-        assert_eq!(capability.constraints.len(), 5);
+        assert_eq!(capability.constraints.len(), 3);
     }
 }

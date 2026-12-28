@@ -129,10 +129,20 @@ name = "ast-merge-git"
 version = "0.6.0"
 dependencies = [
  "ast-merge",
+ "bash-merge",
+ "go-merge",
  "json-merge",
+ "markdown-merge",
+ "python-merge",
+ "rbs-merge",
+ "ruby-merge",
+ "rust-merge",
  "serde",
  "serde_json",
+ "structuredmerge-toml-merge",
  "tree-haver",
+ "typescript-merge",
+ "yaml-merge",
 ]
 
 [[package]]

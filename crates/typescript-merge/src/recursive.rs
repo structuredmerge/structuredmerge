@@ -8,7 +8,8 @@ use tree_haver::service::ParsedResult;
 use crate::TypeScriptDialect;
 use crate::profile::TYPESCRIPT_PROFILE;
 
-fn text_tree(dialect: TypeScriptDialect, source: &str) -> Result<MergeNode, String> {
+/// The merge tree of one TypeScript source text.
+pub fn text_tree(dialect: TypeScriptDialect, source: &str) -> Result<MergeNode, String> {
     let parsed =
         tree_haver::parse_normalized_with_language_pack(&crate::parse_request(source, dialect));
     if !parsed.ok {

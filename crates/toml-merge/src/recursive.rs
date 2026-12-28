@@ -1,10 +1,15 @@
 //! Recursive merge of TOML sources: the shared walk read through
 //! [`TOML_PROFILE`](crate::profile::TOML_PROFILE).
 
-use ast_merge::recursive_merge::{FlooredMerge, MergeMode};
+use ast_merge::recursive_merge::{FlooredMerge, MergeMode, MergeNode};
 use tree_haver::service::ParsedResult;
 
 use crate::profile::TOML_PROFILE;
+
+/// The merge tree of one TOML source text.
+pub fn text_tree(source: &str) -> Result<MergeNode, String> {
+    ast_merge::merge_profile::language_pack_tree("toml", &TOML_PROFILE, source)
+}
 
 /// Validate that a parsed TOML document can participate in the walk.
 pub fn validate_input(parsed: &ParsedResult) -> Result<(), String> {

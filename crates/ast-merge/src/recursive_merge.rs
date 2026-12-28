@@ -2206,7 +2206,12 @@ impl<'a> Walk<'a> {
                 let below = added.take().and_then(|at| theirs.get(at + 1));
                 let gap = below.map_or(0, |below| blank_lines(below.text));
                 if gap == 0 || blank_lines(item.text) != 0 {
-                    self.child(path, level, None, Some(item), twin);
+                    // A destination child without a gap is given none.
+                    let bare = twin
+                        .filter(|_| members && (!prefer_template || index == 0))
+                        .filter(|_| blank_lines(item.text) == 0)
+                        .map(|twin| twin.without_gap(blank_lines(twin.text)));
+                    self.child(path, level, None, Some(item), bare.as_ref().or(twin));
                     continue;
                 }
                 let start = below.map_or(0, |below| below.node.range.start);

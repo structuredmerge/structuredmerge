@@ -26,7 +26,7 @@
     }
   ],
   "expected_conflicted_output": {
-    "ruby_native": "<<<<<<< ours\npackage main\n// é\nfunc f() { println(2) }\nfunc g() { println(1) }\n||||||| base\npackage main\n// é\nfunc f() { println(1) }\nfunc g() { println(1) }\n=======\npackage main\n// é\nfunc f() { println(3) }\nfunc g() { println(1) }\n>>>>>>> theirs\n",
+    "ruby_native": "package main\n<<<<<<< ours\n// é\nfunc f() { println(2) }\n||||||| base\n// é\nfunc f() { println(1) }\n=======\n// é\nfunc f() { println(3) }\n>>>>>>> theirs\nfunc g() { println(1) }\n",
     "rust_host": "package main\n// é\n<<<<<<< ours\nfunc f() { println(2) }\n||||||| base\nfunc f() { println(1) }\n=======\nfunc f() { println(3) }\n>>>>>>> theirs\nfunc g() { println(1) }\n"
   }
 }

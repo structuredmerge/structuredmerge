@@ -250,6 +250,21 @@ pub fn merge_text(
     ours: &str,
     theirs: &str,
 ) -> crate::ThreeWayMergeResult<String> {
+    let (merged, rejected) = merge_text_floored(tree, base, ours, theirs);
+    let mut result = merged.three_way_result(&MergeSources { base, ours, theirs });
+    result.diagnostics.splice(0..0, rejected);
+    result
+}
+
+/// [`merge_text`] before its result is projected, for a caller that renders
+/// the conflict review itself. The diagnostic names the input that was
+/// rejected, when one was.
+pub fn merge_text_floored(
+    tree: &dyn Fn(&str) -> Result<MergeNode, String>,
+    base: &str,
+    ours: &str,
+    theirs: &str,
+) -> (FlooredMerge, Option<crate::Diagnostic>) {
     let sources = MergeSources { base, ours, theirs };
     let mode = MergeMode::three_way();
     let mut trees = Vec::with_capacity(3);
@@ -257,26 +272,21 @@ pub fn merge_text(
         match tree(source) {
             Ok(tree) => trees.push(tree),
             Err(message) => {
-                let mut result =
-                    merge_with_floor(sources, None, mode, &|_| true).three_way_result(&sources);
-                result.diagnostics.insert(
-                    0,
-                    crate::Diagnostic {
-                        severity: crate::DiagnosticSeverity::Warning,
-                        category: crate::DiagnosticCategory::ParseError,
-                        message: format!("{role} parse error, merged as text: {message}"),
-                        path: None,
-                        review: None,
-                    },
-                );
-                return result;
+                let rejected = crate::Diagnostic {
+                    severity: crate::DiagnosticSeverity::Warning,
+                    category: crate::DiagnosticCategory::ParseError,
+                    message: format!("{role} parse error, merged as text: {message}"),
+                    path: None,
+                    review: None,
+                };
+                return (merge_with_floor(sources, None, mode, &|_| true), Some(rejected));
             }
         }
     }
     let accepted =
         |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, &trees[1], &trees[2]));
-    merge_with_floor(sources, Some((Some(&trees[0]), &trees[1], &trees[2])), mode, &accepted)
-        .three_way_result(&sources)
+    let trees = Some((Some(&trees[0]), &trees[1], &trees[2]));
+    (merge_with_floor(sources, trees, mode, &accepted), None)
 }
 
 /// Merge `template` into `destination` without a base, parsed by `tree`: the
@@ -292,6 +302,28 @@ pub fn merge_text_two_way(
     merge_two_way_from_trees(tree, template, destination, &ours, &theirs)
 }
 
+/// The merge tree of a source text parsed by a language-pack grammar.
+pub fn language_pack_tree(
+    language: &str,
+    profile: &MergeProfile,
+    source: &str,
+) -> Result<MergeNode, String> {
+    let parsed = tree_haver::parse_normalized_with_language_pack(&tree_haver::ParserRequest {
+        source: source.to_owned(),
+        language: language.to_owned(),
+        dialect: None,
+    });
+    if !parsed.ok {
+        return Err(parsed.diagnostics.join("; "));
+    }
+    build_merge_tree(source, &parsed.nodes, &parsed.root_id, profile)
+}
+
+/// The merge tree of a text no grammar describes: one text, merged as lines.
+pub fn plain_text_tree(source: &str) -> Result<MergeNode, String> {
+    Ok(MergeNode::text(0..source.len()))
+}
+
 /// Merge a template with a declared language-pack profile. Reparse output
 /// with the same grammar and distinguish template and destination failures.
 pub fn merge_language_pack_two_way(
@@ -300,17 +332,7 @@ pub fn merge_language_pack_two_way(
     template: &str,
     destination: &str,
 ) -> crate::MergeResult<String> {
-    let tree = |source: &str| {
-        let parsed = tree_haver::parse_normalized_with_language_pack(&tree_haver::ParserRequest {
-            source: source.to_owned(),
-            language: language.to_owned(),
-            dialect: None,
-        });
-        if !parsed.ok {
-            return Err(parsed.diagnostics.join("; "));
-        }
-        build_merge_tree(source, &parsed.nodes, &parsed.root_id, profile)
-    };
+    let tree = |source: &str| language_pack_tree(language, profile, source);
     merge_profile_two_way(&tree, template, destination)
 }
 

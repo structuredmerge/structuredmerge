@@ -35,7 +35,6 @@ mod json_analysis;
 mod json_diff;
 mod json_operation;
 mod native_analysis_projection;
-pub mod native_conflict_projection;
 pub mod native_operation;
 mod native_output_validation;
 pub mod operation;

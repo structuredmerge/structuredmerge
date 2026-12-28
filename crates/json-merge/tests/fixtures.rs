@@ -365,7 +365,7 @@ fn conforms_to_slice_16_array_policy_fixture() {
         result.policies,
         vec![ast_merge::PolicyReference {
             surface: ast_merge::PolicySurface::Array,
-            name: "destination_wins_array".to_string()
+            name: "destination_preferred_array".to_string()
         }]
     );
     assert_eq!(result.output, fixture["expected"]["output"].as_str().map(str::to_string));

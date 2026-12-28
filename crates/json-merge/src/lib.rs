@@ -11,9 +11,7 @@ pub mod recursive;
 mod source_preserving;
 pub mod typed;
 pub mod typed_analysis;
-pub use source_preserving::{
-    json_semantically_equivalent, merge_json_source_preserving, merge_json_three_way,
-};
+pub use source_preserving::json_semantically_equivalent;
 
 pub const PACKAGE_NAME: &str = "json-merge";
 
@@ -126,15 +124,18 @@ pub fn json_parse_request(source: &str, dialect: JsonDialect) -> ParserRequest {
     }
 }
 
-fn destination_wins_array_policy() -> PolicyReference {
-    PolicyReference { surface: PolicySurface::Array, name: "destination_wins_array".to_string() }
+fn destination_preferred_array_policy() -> PolicyReference {
+    PolicyReference {
+        surface: PolicySurface::Array,
+        name: "destination_preferred_array".to_string(),
+    }
 }
 
 pub fn json_feature_profile() -> JsonFeatureProfile {
     let shared = FamilyFeatureProfile {
         family: "json".to_string(),
         supported_dialects: vec!["json".to_string(), "jsonc".to_string(), "json5".to_string()],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     };
 
     JsonFeatureProfile {
@@ -218,23 +219,44 @@ pub fn match_json_owners(
     }
 }
 
+/// Merge `template` into `destination` by the recursive walk: the destination
+/// is preferred, and what only the template has is added.
 pub fn merge_json(
     template_source: &str,
     destination_source: &str,
     dialect: JsonDialect,
 ) -> MergeResult<String> {
-    let mut result = merge_json_source_preserving(template_source, destination_source, dialect);
+    let mut result = ast_merge::merge_profile::merge_profile_two_way(
+        &|source| recursive::text_tree(source, dialect),
+        template_source,
+        destination_source,
+    );
     if result.ok {
-        result.policies.push(destination_wins_array_policy());
+        result.policies.push(destination_preferred_array_policy());
     }
     result
+}
+
+/// Three-way merge of JSON source texts by the recursive walk.
+pub fn merge_json_three_way(
+    base_source: &str,
+    ours_source: &str,
+    theirs_source: &str,
+    dialect: JsonDialect,
+) -> ast_merge::ThreeWayMergeResult<String> {
+    ast_merge::merge_profile::merge_text(
+        &|source| recursive::text_tree(source, dialect),
+        base_source,
+        ours_source,
+        theirs_source,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         JsonDialect, JsonOwner, JsonOwnerKind, JsonOwnerMatch, JsonRootKind,
-        destination_wins_array_policy, match_json_owners, merge_json, parse_json,
+        destination_preferred_array_policy, match_json_owners, merge_json, parse_json,
     };
     use ast_merge::DiagnosticCategory;
 
@@ -381,7 +403,7 @@ mod tests {
         assert!(result.ok);
         assert_eq!(
             result.output,
-            Some("{\n  \"name\": \"structuredmerge\",\n  \"meta\": {\n    \"enabled\": true,\n    \"mode\": \"template\"\n  },\n  \"tags\": [\"destination\"],\n  \"destination_only\": 2,\n  \"template_only\": 1\n}\n".to_string())
+            Some("{\n  \"name\": \"structuredmerge\",\n  \"meta\": {\"enabled\": true, \"mode\": \"template\"},\n  \"tags\": [\"destination\"],\n  \"template_only\": 1,\n  \"destination_only\": 2\n}\n".to_string())
         );
     }
 
@@ -416,7 +438,7 @@ mod tests {
             result.output.as_deref(),
             Some("{\"items\":[9],\"meta\":{\"tags\":[\"destination\"],\"mode\":\"template\"}}")
         );
-        assert_eq!(result.policies, vec![destination_wins_array_policy()]);
+        assert_eq!(result.policies, vec![destination_preferred_array_policy()]);
     }
 
     #[test]

@@ -2,18 +2,18 @@
 pub mod profile;
 pub mod recursive;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use ast_merge::{
     AppliedDelegatedChildOutput, CommentAttachment, CommentRegion, ConformanceFamilyPlanContext,
     ConformanceFeatureProfileView, ConformanceManifestReviewState,
     ConformanceManifestReviewStateEnvelope, DelegatedChildGroupReviewState,
     DelegatedChildOperation, Diagnostic, DiagnosticCategory, DiagnosticSeverity, DiscoveredSurface,
-    FamilyFeatureProfile, LayoutGap, MergeResult, ParseResult, RenderFragment, ReviewReplayBundle,
-    ReviewReplayBundleEnvelope, SourceFragment, SourceRenderPlan, SourceRevision, SurfaceOwnerKind,
-    SurfaceOwnerRef, augment_normalized_tree_comments, execute_reviewed_nested_merge,
+    FamilyFeatureProfile, LayoutGap, MergeResult, ParseResult, ReviewReplayBundle,
+    ReviewReplayBundleEnvelope, SurfaceOwnerKind, SurfaceOwnerRef, ThreeWayMergeResult,
+    augment_normalized_tree_comments, execute_reviewed_nested_merge,
     import_conformance_manifest_review_state_envelope, import_review_replay_bundle_envelope,
-    match_owner_paths, merge_sequence_order_constraints, render_source_plan,
+    match_owner_paths,
 };
 use tree_haver::{NormalizedTreeNode, ParserRequest, parse_normalized_with_language_pack};
 
@@ -142,27 +142,6 @@ pub struct MarkdownAnalysis {
     pub comment_regions: Vec<CommentRegion>,
     pub layout_gaps: Vec<LayoutGap>,
     pub comment_attachments: Vec<CommentAttachment>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct MarkdownSection {
-    path: String,
-    text: String,
-    insertion_text: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct SourcePreservingMarkdownSection {
-    id: String,
-    start_line: usize,
-    end_line: usize,
-    source: String,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct SourcePreservingMarkdownDocument {
-    source: String,
-    sections: Vec<SourcePreservingMarkdownSection>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -552,30 +531,6 @@ pub fn match_markdown_owners(
     }
 }
 
-fn collect_markdown_sections(source: &str, owners: &[MarkdownOwner]) -> Vec<MarkdownSection> {
-    let mut ordered = owners.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|owner| owner.start_byte);
-
-    ordered
-        .iter()
-        .enumerate()
-        .filter_map(|(index, owner)| {
-            let reconstruction_end =
-                ordered.get(index + 1).map(|next| next.start_byte).unwrap_or(source.len());
-            let insertion_end = if owner.owner_kind == MarkdownOwnerKind::CodeFence {
-                owner.end_byte
-            } else {
-                reconstruction_end
-            };
-            Some(MarkdownSection {
-                path: owner.path.clone(),
-                text: source.get(owner.start_byte..reconstruction_end)?.to_string(),
-                insertion_text: source.get(owner.start_byte..insertion_end)?.to_string(),
-            })
-        })
-        .collect()
-}
-
 pub fn apply_markdown_delegated_child_outputs(
     source: &str,
     operations: &[DelegatedChildOperation],
@@ -720,7 +675,7 @@ pub fn merge_markdown_with_nested_outputs_with_parser(
         },
         ast_merge::NestedMergeExecutionCallbacks {
             merge_parent: || {
-                merge_markdown_using_parser(template_source, destination_source, dialect, &parser)
+                merge_markdown_with_parser(template_source, destination_source, dialect, &parser)
             },
             discover_operations: |merged_output| {
                 let analysis = parser(merged_output, dialect);
@@ -828,7 +783,7 @@ pub fn merge_markdown_with_reviewed_nested_outputs_with_parser(
         &resolved_children,
         ast_merge::NestedMergeExecutionCallbacks {
             merge_parent: || {
-                merge_markdown_using_parser(template_source, destination_source, dialect, &parser)
+                merge_markdown_with_parser(template_source, destination_source, dialect, &parser)
             },
             discover_operations: |merged_output| {
                 let analysis = parser(merged_output, dialect);
@@ -1201,155 +1156,13 @@ pub fn merge_markdown_with_parser(
     dialect: MarkdownDialect,
     parser: impl Fn(&str, MarkdownDialect) -> ParseResult<MarkdownAnalysis>,
 ) -> MergeResult<String> {
-    merge_markdown_using_parser(template_source, destination_source, dialect, &parser)
-}
-
-pub fn merge_markdown_source_preserving(
-    current_source: &str,
-    incoming_source: &str,
-    dialect: MarkdownDialect,
-) -> MergeResult<String> {
-    merge_markdown_source_preserving_with_backend(
-        current_source,
-        incoming_source,
-        dialect,
-        MarkdownBackend::KreuzbergLanguagePack,
+    // The parser decides what is a Markdown document; the recursive walk
+    // merges it, with the destination preferred.
+    ast_merge::merge_profile::merge_profile_two_way(
+        &|source| checked_tree(source, dialect, &parser),
+        template_source,
+        destination_source,
     )
-}
-
-pub fn merge_markdown_source_preserving_with_backend(
-    current_source: &str,
-    incoming_source: &str,
-    dialect: MarkdownDialect,
-    backend: MarkdownBackend,
-) -> MergeResult<String> {
-    merge_markdown_source_preserving_with_parser(
-        current_source,
-        incoming_source,
-        dialect,
-        |source, parse_dialect| parse_markdown_with_backend(source, parse_dialect, backend),
-    )
-}
-
-pub fn merge_markdown_source_preserving_with_parser(
-    current_source: &str,
-    incoming_source: &str,
-    dialect: MarkdownDialect,
-    parser: impl Fn(&str, MarkdownDialect) -> ParseResult<MarkdownAnalysis>,
-) -> MergeResult<String> {
-    let current =
-        match parse_source_preserving_document(current_source, dialect, "current", &parser) {
-            Ok(document) => document,
-            Err(diagnostic) => return failed_markdown_merge(diagnostic),
-        };
-    let incoming =
-        match parse_source_preserving_document(incoming_source, dialect, "incoming", &parser) {
-            Ok(document) => document,
-            Err(diagnostic) => return failed_markdown_merge(diagnostic),
-        };
-
-    let current_ids = current.sections.iter().map(|section| section.id.clone()).collect::<Vec<_>>();
-    let incoming_ids =
-        incoming.sections.iter().map(|section| section.id.clone()).collect::<Vec<_>>();
-    let mut selected = current_ids.clone();
-    let mut selected_set = selected.iter().cloned().collect::<HashSet<_>>();
-    for node_id in &incoming_ids {
-        if selected_set.insert(node_id.clone()) {
-            selected.push(node_id.clone());
-        }
-    }
-    let ordered = match merge_sequence_order_constraints(
-        &[current_ids.clone(), incoming_ids.clone()],
-        &selected,
-    ) {
-        Ok(ordered) => ordered,
-        Err(error) => {
-            return failed_markdown_merge(Diagnostic {
-                severity: DiagnosticSeverity::Error,
-                category: DiagnosticCategory::MergeConflict,
-                message: format!("Markdown section order cannot be proven: {error:?}"),
-                path: Some("<document>".to_string()),
-                review: None,
-            });
-        }
-    };
-
-    let current_by_id = current
-        .sections
-        .iter()
-        .map(|section| (section.id.as_str(), section))
-        .collect::<HashMap<_, _>>();
-    let incoming_by_id = incoming
-        .sections
-        .iter()
-        .map(|section| (section.id.as_str(), section))
-        .collect::<HashMap<_, _>>();
-    let fragments = ordered
-        .iter()
-        .map(|node_id| {
-            let (revision, section) = current_by_id
-                .get(node_id.as_str())
-                .map(|section| (SourceRevision::Ours, *section))
-                .or_else(|| {
-                    incoming_by_id
-                        .get(node_id.as_str())
-                        .map(|section| (SourceRevision::Theirs, *section))
-                })
-                .expect("selected Markdown section");
-            RenderFragment::Source(SourceFragment {
-                revision,
-                start_line: section.start_line,
-                end_line: section.end_line,
-                metadata: HashMap::from([
-                    ("section_id".to_string(), serde_json::json!(section.id)),
-                    ("source_preserved".to_string(), serde_json::json!(true)),
-                ]),
-            })
-        })
-        .collect::<Vec<_>>();
-    let plan = match SourceRenderPlan::new(
-        HashMap::from([
-            (SourceRevision::Ours, current.source.clone()),
-            (SourceRevision::Theirs, incoming.source.clone()),
-        ]),
-        fragments,
-    ) {
-        Ok(plan) => plan,
-        Err(error) => return failed_render_merge(error.to_string()),
-    };
-    let rendered = match render_source_plan(&plan) {
-        Ok(rendered) => rendered,
-        Err(error) => return failed_render_merge(error.to_string()),
-    };
-
-    let verified =
-        match parse_source_preserving_document(&rendered.content, dialect, "output", &parser) {
-            Ok(document) => document,
-            Err(diagnostic) => return failed_markdown_merge(diagnostic),
-        };
-    let expected_sections = ordered
-        .iter()
-        .map(|node_id| {
-            current_by_id
-                .get(node_id.as_str())
-                .copied()
-                .or_else(|| incoming_by_id.get(node_id.as_str()).copied())
-                .expect("selected Markdown section")
-        })
-        .collect::<Vec<_>>();
-    if verified.sections.len() != expected_sections.len()
-        || verified
-            .sections
-            .iter()
-            .zip(expected_sections)
-            .any(|(actual, expected)| actual.id != expected.id || actual.source != expected.source)
-    {
-        return failed_render_merge(
-            "rendered Markdown sections did not retain their selected source bytes".to_string(),
-        );
-    }
-
-    MergeResult { ok: true, diagnostics: vec![], output: Some(rendered.content), policies: vec![] }
 }
 
 pub fn merge_markdown_three_way(
@@ -1357,7 +1170,7 @@ pub fn merge_markdown_three_way(
     ours_source: &str,
     theirs_source: &str,
     dialect: MarkdownDialect,
-) -> MergeResult<String> {
+) -> ThreeWayMergeResult<String> {
     merge_markdown_three_way_with_backend(
         base_source,
         ours_source,
@@ -1373,7 +1186,7 @@ pub fn merge_markdown_three_way_with_backend(
     theirs_source: &str,
     dialect: MarkdownDialect,
     backend: MarkdownBackend,
-) -> MergeResult<String> {
+) -> ThreeWayMergeResult<String> {
     merge_markdown_three_way_with_parser(
         base_source,
         ours_source,
@@ -1389,393 +1202,27 @@ pub fn merge_markdown_three_way_with_parser(
     theirs_source: &str,
     dialect: MarkdownDialect,
     parser: impl Fn(&str, MarkdownDialect) -> ParseResult<MarkdownAnalysis>,
-) -> MergeResult<String> {
-    let base = match parse_source_preserving_document(base_source, dialect, "base", &parser) {
-        Ok(document) => document,
-        Err(diagnostic) => return failed_markdown_merge(diagnostic),
-    };
-    let ours = match parse_source_preserving_document(ours_source, dialect, "ours", &parser) {
-        Ok(document) => document,
-        Err(diagnostic) => return failed_markdown_merge(diagnostic),
-    };
-    let theirs = match parse_source_preserving_document(theirs_source, dialect, "theirs", &parser) {
-        Ok(document) => document,
-        Err(diagnostic) => return failed_markdown_merge(diagnostic),
-    };
-
-    if ours.source == theirs.source {
-        return MergeResult {
-            ok: true,
-            diagnostics: vec![],
-            output: Some(ours.source),
-            policies: vec![],
-        };
-    }
-    if ours.source == base.source {
-        return MergeResult {
-            ok: true,
-            diagnostics: vec![],
-            output: Some(theirs.source),
-            policies: vec![],
-        };
-    }
-    if theirs.source == base.source {
-        return MergeResult {
-            ok: true,
-            diagnostics: vec![],
-            output: Some(ours.source),
-            policies: vec![],
-        };
-    }
-
-    let base_by_id = base
-        .sections
-        .iter()
-        .map(|section| (section.id.as_str(), section))
-        .collect::<HashMap<_, _>>();
-    let ours_by_id = ours
-        .sections
-        .iter()
-        .map(|section| (section.id.as_str(), section))
-        .collect::<HashMap<_, _>>();
-    let theirs_by_id = theirs
-        .sections
-        .iter()
-        .map(|section| (section.id.as_str(), section))
-        .collect::<HashMap<_, _>>();
-    let mut selected_ids =
-        ours.sections.iter().map(|section| section.id.clone()).collect::<Vec<_>>();
-    let mut selected_set = selected_ids.iter().cloned().collect::<HashSet<_>>();
-    for section in &theirs.sections {
-        if selected_set.insert(section.id.clone()) {
-            selected_ids.push(section.id.clone());
-        }
-    }
-    let ordered = match merge_sequence_order_constraints(
-        &[
-            ours.sections.iter().map(|section| section.id.clone()).collect(),
-            theirs.sections.iter().map(|section| section.id.clone()).collect(),
-        ],
-        &selected_ids,
-    ) {
-        Ok(ordered) => ordered,
-        Err(error) => {
-            return failed_markdown_merge(Diagnostic {
-                severity: DiagnosticSeverity::Error,
-                category: DiagnosticCategory::MergeConflict,
-                message: format!("Markdown section order cannot be proven: {error:?}"),
-                path: Some("<document>".to_string()),
-                review: None,
-            });
-        }
-    };
-
-    let mut chosen = HashMap::new();
-    for id in &ordered {
-        let base_section = base_by_id.get(id.as_str()).copied();
-        let ours_section = ours_by_id.get(id.as_str()).copied();
-        let theirs_section = theirs_by_id.get(id.as_str()).copied();
-        let choice = match (base_section, ours_section, theirs_section) {
-            (None, Some(ours), None) => Some((ours, SourceRevision::Ours)),
-            (None, None, Some(theirs)) => Some((theirs, SourceRevision::Theirs)),
-            (None, Some(ours), Some(theirs)) if ours.source == theirs.source => {
-                Some((ours, SourceRevision::Ours))
-            }
-            (Some(_), None, None) => None,
-            (Some(base), None, Some(theirs)) if base.source == theirs.source => None,
-            (Some(base), Some(ours), None) if base.source == ours.source => None,
-            (Some(_base), Some(ours), Some(theirs)) if ours.source == theirs.source => {
-                Some((ours, SourceRevision::Ours))
-            }
-            (Some(base), Some(ours), Some(theirs)) if ours.source == base.source => {
-                Some((theirs, SourceRevision::Theirs))
-            }
-            (Some(base), Some(ours), Some(theirs)) if theirs.source == base.source => {
-                Some((ours, SourceRevision::Ours))
-            }
-            _ => {
-                return failed_markdown_merge(Diagnostic {
-                    severity: DiagnosticSeverity::Error,
-                    category: DiagnosticCategory::MergeConflict,
-                    message: "both sides changed the same Markdown section".to_string(),
-                    path: Some(id.clone()),
-                    review: None,
-                });
-            }
-        };
-        if let Some(choice) = choice {
-            chosen.insert(id.clone(), choice);
-        }
-    }
-
-    let fragments = ordered
-        .iter()
-        .filter_map(|id| chosen.get(id))
-        .map(|(section, revision)| {
-            RenderFragment::Source(SourceFragment {
-                revision: *revision,
-                start_line: section.start_line,
-                end_line: section.end_line,
-                metadata: HashMap::from([
-                    ("section_id".to_string(), serde_json::json!(section.id)),
-                    ("source_preserved".to_string(), serde_json::json!(true)),
-                ]),
-            })
-        })
-        .collect::<Vec<_>>();
-    let plan = match SourceRenderPlan::new(
-        HashMap::from([
-            (SourceRevision::Ours, ours.source.clone()),
-            (SourceRevision::Theirs, theirs.source.clone()),
-        ]),
-        fragments,
-    ) {
-        Ok(plan) => plan,
-        Err(error) => return failed_render_merge(error.to_string()),
-    };
-    let rendered = match render_source_plan(&plan) {
-        Ok(rendered) => rendered,
-        Err(error) => return failed_render_merge(error.to_string()),
-    };
-    let verified =
-        match parse_source_preserving_document(&rendered.content, dialect, "output", &parser) {
-            Ok(document) => document,
-            Err(diagnostic) => return failed_markdown_merge(diagnostic),
-        };
-    let expected = ordered.iter().filter(|id| chosen.contains_key(*id)).collect::<Vec<_>>();
-    if verified.sections.len() != expected.len()
-        || verified.sections.iter().zip(expected).any(|(actual, expected_id)| {
-            actual.id != **expected_id || actual.source != chosen[expected_id].0.source
-        })
-    {
-        return failed_render_merge(
-            "rendered Markdown sections did not retain their selected source bytes".to_string(),
-        );
-    }
-
-    MergeResult { ok: true, diagnostics: vec![], output: Some(rendered.content), policies: vec![] }
+) -> ThreeWayMergeResult<String> {
+    ast_merge::merge_profile::merge_text(
+        &|source| checked_tree(source, dialect, &parser),
+        base_source,
+        ours_source,
+        theirs_source,
+    )
 }
 
-fn parse_source_preserving_document(
+/// The merge tree of a text `parser` accepts as a Markdown document.
+fn checked_tree(
     source: &str,
     dialect: MarkdownDialect,
-    role: &str,
     parser: &impl Fn(&str, MarkdownDialect) -> ParseResult<MarkdownAnalysis>,
-) -> Result<SourcePreservingMarkdownDocument, Diagnostic> {
-    if source.contains('\0') {
-        return Err(unsupported_markdown_document(role, "source contains a NUL byte"));
-    }
+) -> Result<ast_merge::recursive_merge::MergeNode, String> {
     let parsed = parser(source, dialect);
-    let Some(analysis) = parsed.analysis.filter(|_| parsed.ok) else {
-        return Err(parsed.diagnostics.into_iter().next().unwrap_or_else(|| Diagnostic {
-            severity: DiagnosticSeverity::Error,
-            category: DiagnosticCategory::ParseError,
-            message: format!("Markdown {role} source could not be parsed"),
-            path: None,
-            review: None,
-        }));
-    };
-    if analysis.normalized_source != source {
-        return Err(unsupported_markdown_document(
-            role,
-            "parser did not retain the exact source bytes",
-        ));
+    if !parsed.ok {
+        let messages = parsed.diagnostics.into_iter().map(|diagnostic| diagnostic.message);
+        return Err(messages.collect::<Vec<_>>().join("; "));
     }
-    let headings = analysis
-        .owners
-        .iter()
-        .filter(|owner| owner.owner_kind == MarkdownOwnerKind::Heading)
-        .collect::<Vec<_>>();
-    if headings.is_empty() {
-        return Err(unsupported_markdown_document(role, "document has no heading sections"));
-    }
-    if headings.iter().any(|owner| owner.heading_style != Some(MarkdownHeadingStyle::Atx)) {
-        return Err(unsupported_markdown_document(role, "document contains a setext heading"));
-    }
-    let levels = headings.iter().filter_map(|owner| owner.level).collect::<HashSet<_>>();
-    if levels.len() != 1 {
-        return Err(unsupported_markdown_document(
-            role,
-            "document contains a nested heading hierarchy",
-        ));
-    }
-    if headings.first().is_none_or(|owner| owner.start_byte != 0) {
-        return Err(unsupported_markdown_document(
-            role,
-            "source exists before the first heading section",
-        ));
-    }
-    if headings.windows(2).any(|pair| pair[0].start_byte >= pair[1].start_byte) {
-        return Err(unsupported_markdown_document(role, "heading ranges overlap"));
-    }
-
-    let line_count = source.split_inclusive('\n').count();
-    let mut seen = HashSet::new();
-    let mut sections = Vec::with_capacity(headings.len());
-    for (index, owner) in headings.iter().enumerate() {
-        let level = owner.level.expect("heading level");
-        let title = owner.heading_text.as_deref().unwrap_or_default();
-        let id = serde_json::json!([level, title]).to_string();
-        if !seen.insert(id.clone()) {
-            return Err(Diagnostic {
-                severity: DiagnosticSeverity::Error,
-                category: DiagnosticCategory::Ambiguity,
-                message: format!("Markdown {role} source contains duplicate heading {title:?}"),
-                path: None,
-                review: None,
-            });
-        }
-        let end_byte = headings.get(index + 1).map_or(source.len(), |next| next.start_byte);
-        let Some(section_source) = source.get(owner.start_byte..end_byte) else {
-            return Err(unsupported_markdown_document(role, "heading byte range is invalid"));
-        };
-        let Some(start_line) = source_line_at_byte(source, owner.start_byte) else {
-            return Err(unsupported_markdown_document(
-                role,
-                "heading does not start at a source line boundary",
-            ));
-        };
-        let end_line = headings
-            .get(index + 1)
-            .and_then(|next| source_line_at_byte(source, next.start_byte))
-            .map_or(line_count, |next_line| next_line - 1);
-        sections.push(SourcePreservingMarkdownSection {
-            id,
-            start_line,
-            end_line,
-            source: section_source.to_string(),
-        });
-    }
-
-    Ok(SourcePreservingMarkdownDocument { source: source.to_string(), sections })
-}
-
-fn source_line_at_byte(source: &str, offset: usize) -> Option<usize> {
-    if offset > source.len() || !source.is_char_boundary(offset) {
-        return None;
-    }
-    if offset > 0 && source.as_bytes()[offset - 1] != b'\n' {
-        return None;
-    }
-    Some(source.as_bytes()[..offset].iter().filter(|byte| **byte == b'\n').count() + 1)
-}
-
-fn unsupported_markdown_document(role: &str, message: &str) -> Diagnostic {
-    Diagnostic {
-        severity: DiagnosticSeverity::Error,
-        category: DiagnosticCategory::UnsupportedFeature,
-        message: format!("Markdown {role} {message}"),
-        path: None,
-        review: None,
-    }
-}
-
-fn failed_render_merge(message: String) -> MergeResult<String> {
-    failed_markdown_merge(Diagnostic {
-        severity: DiagnosticSeverity::Error,
-        category: DiagnosticCategory::ConfigurationError,
-        message,
-        path: None,
-        review: None,
-    })
-}
-
-fn failed_markdown_merge(diagnostic: Diagnostic) -> MergeResult<String> {
-    MergeResult { ok: false, diagnostics: vec![diagnostic], output: None, policies: vec![] }
-}
-
-fn merge_markdown_using_parser(
-    template_source: &str,
-    destination_source: &str,
-    dialect: MarkdownDialect,
-    parser: &impl Fn(&str, MarkdownDialect) -> ParseResult<MarkdownAnalysis>,
-) -> MergeResult<String> {
-    let template = parser(template_source, dialect);
-    if !template.ok || template.analysis.is_none() {
-        return MergeResult {
-            ok: false,
-            diagnostics: template.diagnostics,
-            output: None,
-            policies: vec![],
-        };
-    }
-
-    let destination = parser(destination_source, dialect);
-    if !destination.ok || destination.analysis.is_none() {
-        return MergeResult {
-            ok: false,
-            diagnostics: destination.diagnostics,
-            output: None,
-            policies: vec![],
-        };
-    }
-
-    let template_analysis = template.analysis.expect("template analysis");
-    let destination_analysis = destination.analysis.expect("destination analysis");
-    let destination_sections = collect_markdown_sections(
-        &destination_analysis.normalized_source,
-        &destination_analysis.owners,
-    );
-    let template_sections =
-        collect_markdown_sections(&template_analysis.normalized_source, &template_analysis.owners);
-    let destination_paths = destination_sections
-        .iter()
-        .map(|section| section.path.clone())
-        .collect::<std::collections::HashSet<_>>();
-    let mut merged_sections = destination_sections
-        .iter()
-        .map(|section| section.text.clone())
-        .filter(|section| !section.is_empty())
-        .collect::<Vec<_>>();
-    merged_sections.extend(
-        template_sections
-            .iter()
-            .filter(|section| {
-                !destination_paths.contains(&section.path) && !section.text.is_empty()
-            })
-            .map(|section| section.insertion_text.clone()),
-    );
-
-    let output = join_markdown_sections(&merged_sections);
-    MergeResult { ok: true, diagnostics: vec![], output: Some(output), policies: vec![] }
-}
-
-fn join_markdown_sections(sections: &[String]) -> String {
-    let mut output = String::new();
-    for section in sections {
-        if !output.is_empty() && !ends_with_blank_line(&output) && !starts_with_line_ending(section)
-        {
-            let line_ending = preferred_line_ending(&output);
-            if !ends_with_line_ending(&output) {
-                output.push_str(line_ending);
-            }
-            output.push_str(line_ending);
-        }
-        output.push_str(section);
-    }
-    output
-}
-
-fn starts_with_line_ending(value: &str) -> bool {
-    value.starts_with(['\n', '\r'])
-}
-
-fn ends_with_line_ending(value: &str) -> bool {
-    value.ends_with(['\n', '\r'])
-}
-
-fn ends_with_blank_line(value: &str) -> bool {
-    value.ends_with("\n\n") || value.ends_with("\r\n\r\n") || value.ends_with("\r\r")
-}
-
-fn preferred_line_ending(value: &str) -> &'static str {
-    if value.contains("\r\n") {
-        "\r\n"
-    } else if value.contains('\r') {
-        "\r"
-    } else {
-        "\n"
-    }
+    recursive::text_tree(source)
 }
 
 fn code_fence_family(info_string: Option<&str>) -> Option<&'static str> {

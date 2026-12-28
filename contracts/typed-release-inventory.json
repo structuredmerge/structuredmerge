@@ -178,8 +178,18 @@
       "manifest": "crates/ast-merge-git/Cargo.toml",
       "local_dependencies": [
         "ast-merge",
+        "bash-merge",
+        "go-merge",
         "json-merge",
-        "tree-haver"
+        "markdown-merge",
+        "python-merge",
+        "rbs-merge",
+        "ruby-merge",
+        "rust-merge",
+        "structuredmerge-toml-merge",
+        "tree-haver",
+        "typescript-merge",
+        "yaml-merge"
       ]
     },
     {

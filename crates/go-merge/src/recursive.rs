@@ -11,7 +11,8 @@ pub fn merge_tree(parsed: &ParsedResult) -> Result<MergeNode, String> {
     ast_merge::merge_profile::parsed_merge_tree(parsed, &GO_PROFILE)
 }
 
-fn text_tree(source: &str) -> Result<MergeNode, String> {
+/// The merge tree of one Go source text.
+pub fn text_tree(source: &str) -> Result<MergeNode, String> {
     let parsed = tree_haver::parse_normalized_with_language_pack(&crate::parse_request(source));
     if !parsed.ok {
         return Err(parsed.diagnostics.join("; "));

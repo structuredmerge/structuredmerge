@@ -11,9 +11,8 @@ line. Sections are matched by their heading, so a destination keeps its own
 wording under a heading it shares with the template.
 
 - `parse_markdown` returns the section analysis.
-- `merge_markdown` is the two-way template merge.
-- `merge_markdown_source_preserving` keeps the current document's exact bytes
-  for everything it does not change.
+- `merge_markdown` is the two-way template merge. It keeps the destination's
+  exact bytes for everything it does not change.
 - `merge_markdown_three_way` is a Git-style merge of `base`, `ours`, `theirs`.
 - `markdown_embedded_families` lists the languages of fenced code blocks, so a
   caller can merge those blocks with the matching format crate. The

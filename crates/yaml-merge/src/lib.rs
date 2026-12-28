@@ -84,8 +84,11 @@ pub struct YamlBackendFeatureProfile {
     pub backend_ref: Option<tree_haver::BackendReference>,
 }
 
-fn destination_wins_array_policy() -> PolicyReference {
-    PolicyReference { surface: PolicySurface::Array, name: "destination_wins_array".to_string() }
+fn destination_preferred_array_policy() -> PolicyReference {
+    PolicyReference {
+        surface: PolicySurface::Array,
+        name: "destination_preferred_array".to_string(),
+    }
 }
 
 fn parse_error(message: &str) -> Diagnostic {
@@ -122,7 +125,7 @@ pub fn yaml_feature_profile() -> YamlFeatureProfile {
     let shared = FamilyFeatureProfile {
         family: "yaml".to_string(),
         supported_dialects: vec!["yaml".to_string()],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
     };
 
     YamlFeatureProfile {
@@ -140,7 +143,7 @@ pub fn yaml_backend_feature_profile(backend: YamlBackend) -> YamlBackendFeatureP
     YamlBackendFeatureProfile {
         family: "yaml",
         supported_dialects: vec![YamlDialect::Yaml],
-        supported_policies: vec![destination_wins_array_policy()],
+        supported_policies: vec![destination_preferred_array_policy()],
         backend: match backend {
             YamlBackend::YamlSerde => "yaml_serde".to_string(),
             YamlBackend::KreuzbergLanguagePack => "kreuzberg-language-pack".to_string(),
@@ -512,41 +515,6 @@ pub fn match_yaml_owners(
     }
 }
 
-fn merge_yaml_mappings(
-    template: &Map<String, Value>,
-    destination: &Map<String, Value>,
-) -> Map<String, Value> {
-    let mut merged = Map::new();
-    for key in template.keys().chain(destination.keys()) {
-        if merged.contains_key(key) {
-            continue;
-        }
-        let template_value = template.get(key);
-        let destination_value = destination.get(key);
-
-        match (template_value, destination_value) {
-            (None, Some(destination)) => {
-                merged.insert(key.clone(), destination.clone());
-            }
-            (Some(template), None) => {
-                merged.insert(key.clone(), template.clone());
-            }
-            (Some(Value::Object(template_mapping)), Some(Value::Object(destination_mapping))) => {
-                merged.insert(
-                    key.clone(),
-                    Value::Object(merge_yaml_mappings(template_mapping, destination_mapping)),
-                );
-            }
-            (_, Some(destination)) => {
-                merged.insert(key.clone(), destination.clone());
-            }
-            _ => {}
-        }
-    }
-
-    merged
-}
-
 pub fn merge_yaml(
     template_source: &str,
     destination_source: &str,
@@ -619,40 +587,34 @@ pub fn merge_yaml_with_parser(
         };
     }
 
-    let template_mapping = serde_yaml::from_str::<Value>(
-        &template.analysis.as_ref().expect("template analysis").normalized_source,
-    );
-    let destination_mapping = serde_yaml::from_str::<Value>(
-        &destination.analysis.as_ref().expect("destination analysis").normalized_source,
-    );
-
-    match (template_mapping, destination_mapping) {
-        (Ok(Value::Object(template_mapping)), Ok(Value::Object(destination_mapping))) => {
-            let merged = merge_yaml_mappings(&template_mapping, &destination_mapping);
-            MergeResult {
-                ok: true,
-                diagnostics: vec![],
-                output: Some(canonical_yaml(&merged)),
-                policies: vec![destination_wins_array_policy()],
-            }
+    // The parser decides what is a document of the family; the recursive walk
+    // merges it, with the destination preferred.
+    let tree = |source: &str| {
+        let parsed = parser(source, dialect);
+        if !parsed.ok {
+            let messages = parsed.diagnostics.into_iter().map(|diagnostic| diagnostic.message);
+            return Err(messages.collect::<Vec<_>>().join("; "));
         }
-        (_, Err(error)) => MergeResult {
-            ok: false,
-            diagnostics: vec![destination_parse_error(&error.to_string())],
-            output: None,
-            policies: vec![],
-        },
-        (Err(error), _) => MergeResult {
-            ok: false,
-            diagnostics: vec![parse_error(&error.to_string())],
-            output: None,
-            policies: vec![],
-        },
-        _ => MergeResult {
-            ok: false,
-            diagnostics: vec![parse_error("YAML documents must parse to a mapping root.")],
-            output: None,
-            policies: vec![],
-        },
+        recursive::text_tree(source)
+    };
+    let mut result =
+        ast_merge::merge_profile::merge_profile_two_way(&tree, template_source, destination_source);
+    if result.ok {
+        result.policies.push(destination_preferred_array_policy());
     }
+    result
+}
+
+/// Three-way merge of YAML source texts by the recursive walk.
+pub fn merge_yaml_three_way(
+    base_source: &str,
+    ours_source: &str,
+    theirs_source: &str,
+) -> ast_merge::ThreeWayMergeResult<String> {
+    ast_merge::merge_profile::merge_text(
+        &recursive::text_tree,
+        base_source,
+        ours_source,
+        theirs_source,
+    )
 }

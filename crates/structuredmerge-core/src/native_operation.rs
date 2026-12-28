@@ -4,16 +4,13 @@
 
 use crate::{
     CoreError, CoreParseResult, DiagnosticSeverity, Metadata, OperationKind, ParseRequest,
-    ParserSelection, SourceEncoding, SourceInput, SourceRole,
+    ParserSelection, SourceInput, SourceRole,
     operation::{OperationPolicy, ValidatedOperationRequest},
     operation_result::*,
-    portable_conflict::{ConflictEvidence, ConflictRecord},
+    portable_conflict::ConflictEvidence,
     portable_diagnostic::*,
 };
-use ast_merge::{
-    SourcePreservingOwnerDocument, SourceRevision, ThreeWayMergeOutcome,
-    typed_merge::{NativeMergeError, NativeMergeExecution, merge_native_sources_with_evidence},
-};
+use ast_merge::{SourcePreservingOwnerDocument, typed_merge::NativeMergeError};
 use tree_haver::service::{
     ExecutionContext, PARSE_REQUEST_SCHEMA, ParseService, ParsedResult, ParserRegistrySnapshot,
     ServiceError, TreeHaverParseService,
@@ -132,84 +129,6 @@ pub(crate) fn diagnostic(
         metadata: Metadata::new(),
         extra: Metadata::new(),
     }));
-}
-
-fn owner_conflict_preview(
-    execution: &NativeMergeExecution,
-    request: &ValidatedOperationRequest,
-) -> Result<(ast_merge::SourceRenderResult, bool), String> {
-    let input = request.request();
-    let source = |role| -> Result<String, String> {
-        let input_source = input
-            .sources
-            .get(&role)
-            .ok_or_else(|| format!("Owner conflict preview lacks its {role:?} source"))?;
-        let document =
-            request.sources().get(&input_source.source_id).map_err(|error| error.to_string())?;
-        std::str::from_utf8(document.bytes()).map(str::to_string).map_err(|error| error.to_string())
-    };
-    let sources = [
-        (SourceRevision::Base, source(SourceRole::Base)?),
-        (SourceRevision::Ours, source(SourceRole::Ours)?),
-        (SourceRevision::Theirs, source(SourceRole::Theirs)?),
-    ]
-    .into_iter()
-    .collect::<std::collections::HashMap<_, _>>();
-    let local_plan = ast_merge::localized_conflict_render_plan(
-        sources.clone(),
-        &execution.rendered.result.conflicts,
-        7,
-    );
-    if let Ok(plan) = local_plan {
-        if let Ok(rendered) = ast_merge::render_source_plan(&plan) {
-            return Ok((rendered, false));
-        }
-    }
-
-    let conflict = execution
-        .rendered
-        .result
-        .conflicts
-        .first()
-        .ok_or_else(|| "Owner conflict preview has no conflict record".to_string())?;
-    let alternatives = [SourceRevision::Base, SourceRevision::Ours, SourceRevision::Theirs]
-        .into_iter()
-        .map(|revision| {
-            let content = sources
-                .get(&revision)
-                .ok_or_else(|| "Owner conflict preview source is missing".to_string())?;
-            let role = match revision {
-                SourceRevision::Base => "base",
-                SourceRevision::Ours => "ours",
-                SourceRevision::Theirs => "theirs",
-            };
-            Ok(ast_merge::ConflictAlternative {
-                revision,
-                state: ast_merge::ConflictAlternativeState::Present,
-                regions: vec![ast_merge::OwnedSourceRegion {
-                    node_id: format!("full-document:{role}"),
-                    region_kind: "document".into(),
-                    start_byte: 0,
-                    end_byte: content.len(),
-                    start_line: 1,
-                    end_line: content.lines().count().max(1),
-                }],
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let whole_document_conflict = ast_merge::MergeConflict {
-        conflict_id: conflict.conflict_id.clone(),
-        category: conflict.category.clone(),
-        path: conflict.path.clone(),
-        fallback_scope: "full_file".into(),
-        message: conflict.message.clone(),
-        alternatives,
-    };
-    let plan = ast_merge::localized_conflict_render_plan(sources, &[whole_document_conflict], 7)
-        .map_err(|error| error.to_string())?;
-    ast_merge::render_source_plan(&plan)
-        .map(|rendered| (rendered, true))
-        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn service_failure(result: &mut OperationResult, error: ServiceError) {
@@ -824,209 +743,34 @@ pub(crate) fn execute_native_operation_with_service(
             );
         }
     }
-    let walk: Option<crate::recursive_operation::FamilyWalk> = match family {
-        "bash" => Some(bash_merge::recursive::merge),
-        "go" => Some(go_merge::recursive::merge),
-        "markdown" => Some(markdown_merge::recursive::merge),
-        "python" => Some(python_merge::recursive::merge),
-        "rbs" => Some(rbs_merge::recursive::merge),
+    let walk: crate::recursive_operation::FamilyWalk = match family {
+        "bash" => bash_merge::recursive::merge,
+        "go" => go_merge::recursive::merge,
+        "markdown" => markdown_merge::recursive::merge,
+        "python" => python_merge::recursive::merge,
+        "rbs" => rbs_merge::recursive::merge,
         "ruby" if input.provider_selection.dialect.as_deref() == Some("gemfile") => {
-            Some(ruby_merge::recursive::merge_gemfile)
+            ruby_merge::recursive::merge_gemfile
         }
-        "ruby" => Some(ruby_merge::recursive::merge),
-        "rust" => Some(rust_merge::recursive::merge),
-        "toml" => Some(toml_merge::recursive::merge),
-        "typescript" => Some(typescript_merge::recursive::merge),
-        "yaml" => Some(yaml_merge::recursive::merge),
-        _ => None,
+        "ruby" => ruby_merge::recursive::merge,
+        "rust" => rust_merge::recursive::merge,
+        "toml" => toml_merge::recursive::merge,
+        "typescript" => typescript_merge::recursive::merge,
+        "yaml" => yaml_merge::recursive::merge,
+        _ => unreachable!("profile already selected"),
     };
-    if let Some(walk) = walk {
-        let toml_refuse = |parsed: &ParsedResult| {
-            toml_merge::recursive::validate_input(parsed).err().map(|_| {
-                ("toml.conflicting_definition", "TOML has a duplicate or conflicting definition")
-            })
-        };
-        let mut policy = crate::recursive_operation::WalkPolicy { refuse: None, markers };
-        if family == "toml" {
-            policy.refuse = Some(&toml_refuse);
-        }
-        return crate::recursive_operation::execute(
-            result, request, parses, snapshot, context, service, provider, walk, &policy,
-        );
-    }
-    let executed = merge_native_sources_with_evidence(
-        language,
-        parses.clone(),
-        service,
-        snapshot,
-        context,
-        analyzer,
-    );
-    let mut execution = match executed {
-        Ok(execution) => execution,
-        Err(error) => {
-            execution_failure(&mut result, error);
-            return finish(result, request, &evidence);
-        }
+    let toml_refuse = |parsed: &ParsedResult| {
+        toml_merge::recursive::validate_input(parsed).err().map(|_| {
+            ("toml.conflicting_definition", "TOML has a duplicate or conflicting definition")
+        })
     };
-    retain_parses(&mut result, &execution.input_parses);
-    let classified = execution.rendered.classification.is_some();
-    result.verification.classification_reached = Some(classified);
-    result.verification.base_participated = Some(classified);
-    if classified {
-        result.verification.consumed_source_roles =
-            Some(input.operation.kind().source_roles().to_vec());
+    let mut policy = crate::recursive_operation::WalkPolicy { refuse: None, markers };
+    if family == "toml" {
+        policy.refuse = Some(&toml_refuse);
     }
-    result.verification.extra.insert(
-        "owner_classification".into(),
-        serde_json::to_value(&execution.rendered.classification).unwrap(),
-    );
-    match execution.rendered.result.outcome {
-        ThreeWayMergeOutcome::Conflict => {
-            let projection = crate::native_conflict_projection::project_native_merge_conflicts(
-                &execution, request, provider,
-            )
-            .map_err(|error| CoreError {
-                code: "operation.invalid_evidence".into(),
-                message: error.to_string(),
-            })?;
-            result.conflicts = projection
-                .conflicts
-                .into_iter()
-                .map(|conflict| ConflictRecord::Canonical(Box::new(conflict)))
-                .collect();
-            result.diagnostics =
-                projection.diagnostics.into_iter().map(DiagnosticRecord::Canonical).collect();
-            if family == "rust" {
-                match owner_conflict_preview(&execution, request) {
-                    Ok((preview, full_file_fallback)) => {
-                        result.conflicted_output = Some(preview.content.clone());
-                        result.render_report = [
-                            (
-                                "strategy".into(),
-                                serde_json::json!(if full_file_fallback {
-                                    "full-file-conflict-review"
-                                } else {
-                                    "localized-conflict-review"
-                                }),
-                            ),
-                            (
-                                "artifact_kind".into(),
-                                serde_json::json!("unresolved-conflict-review"),
-                            ),
-                            (
-                                "outside_conflicts".into(),
-                                serde_json::json!("ours-not-partially-merged"),
-                            ),
-                            ("evidence".into(), serde_json::to_value(preview).unwrap()),
-                        ]
-                        .into();
-                    }
-                    Err(message) => diagnostic(
-                        &mut result,
-                        PortableCategory::RenderError,
-                        "conflict_preview.render_failed",
-                        message,
-                        DiagnosticLayer::Renderer,
-                        vec![],
-                    ),
-                }
-            }
-            finish(result, request, &projection.evidence)
-        }
-        ThreeWayMergeOutcome::Clean => {
-            if execution.output_parse.is_none() {
-                if let Err(error) = reparse_selected_output(
-                    &mut execution,
-                    parses.remove(0),
-                    snapshot,
-                    context,
-                    analyzer,
-                    service,
-                ) {
-                    execution_failure(&mut result, error);
-                    result.extra.insert(
-                        "output_parse".into(),
-                        serde_json::to_value(execution.output_parse.map(CoreParseResult::from))
-                            .unwrap(),
-                    );
-                    return finish(result, request, &evidence);
-                }
-            }
-            if let Err(error) = context.check() {
-                service_failure(&mut result, error);
-                return finish(result, request, &evidence);
-            }
-            result.extra.insert(
-                "output_parse".into(),
-                serde_json::to_value(execution.output_parse.clone().map(CoreParseResult::from))
-                    .unwrap(),
-            );
-            result.ok = true;
-            result.output = execution.rendered.result.output;
-            result.verification.output_reparsed = Some(true);
-            result.verification.structural_equivalence = Some(true);
-            result.verification.preservation = Some(vec![PreservationProperty {
-                property: "exact-source-partition".into(),
-                required: true,
-                status: "passed".into(),
-                extra: Metadata::new(),
-            }]);
-            let mut retained = vec![];
-            for segment in &execution.rendered.source_segments {
-                let role = revision_role(segment.revision);
-                retained.push(ResultSourceRegion {
-                    source_id: input.sources[&role].source_id.clone(),
-                    source_role: role,
-                    range: ResultRange {
-                        start_byte: segment.source_range.start_byte,
-                        end_byte: segment.source_range.end_byte,
-                        extra: Metadata::new(),
-                    },
-                    sha256: Some(segment.sha256.clone()),
-                    extra: [(
-                        "output_range".into(),
-                        serde_json::to_value(&segment.output_range).unwrap(),
-                    )]
-                    .into(),
-                });
-            }
-            result.verification.retained_source_regions = Some(retained);
-            result.render_report = [
-                ("producer".into(), serde_json::json!(provider)),
-                ("strategy".into(), serde_json::json!("source-plan")),
-                (
-                    "source_segments".into(),
-                    serde_json::to_value(execution.rendered.source_segments).unwrap(),
-                ),
-            ]
-            .into();
-            finish(result, request, &evidence)
-        }
-        ThreeWayMergeOutcome::Error => {
-            if let Some(error) = execution.verification_error {
-                service_failure(&mut result, error);
-            } else {
-                diagnostic(
-                    &mut result,
-                    PortableCategory::VerificationError,
-                    "merge.not_accepted",
-                    "Rust owner merge could not prove an accepted output",
-                    DiagnosticLayer::Verifier,
-                    vec![],
-                );
-            }
-            result.extra.insert(
-                "merge_diagnostics".into(),
-                serde_json::to_value(execution.rendered.result.diagnostics).unwrap(),
-            );
-            result.extra.insert(
-                "output_parse".into(),
-                serde_json::to_value(execution.output_parse.map(CoreParseResult::from)).unwrap(),
-            );
-            finish(result, request, &evidence)
-        }
-    }
+    crate::recursive_operation::execute(
+        result, request, parses, snapshot, context, service, provider, walk, &policy,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1320,65 +1064,10 @@ fn execute_go_exact_source_selection(
     finalize(result, request, evidence, context)
 }
 
-fn revision_role(revision: SourceRevision) -> SourceRole {
-    match revision {
-        SourceRevision::Base => SourceRole::Base,
-        SourceRevision::Ours => SourceRole::Ours,
-        SourceRevision::Theirs => SourceRole::Theirs,
-    }
-}
-
-fn reparse_selected_output(
-    execution: &mut NativeMergeExecution,
-    mut parse: ParseRequest,
-    snapshot: &ParserRegistrySnapshot,
-    context: &ExecutionContext,
-    analyzer: Analyzer,
-    service: &TreeHaverParseService,
-) -> Result<(), NativeMergeError> {
-    let selection = execution
-        .rendered
-        .classification
-        .as_ref()
-        .and_then(|c| c.whole_source_selection)
-        .ok_or(NativeMergeError::InvalidInputs)?;
-    let selected = execution
-        .input_parses
-        .iter()
-        .find(|p| p.source.descriptor().role == revision_role(selection))
-        .ok_or(NativeMergeError::InvalidInputs)?;
-    let output =
-        execution.rendered.result.output.as_ref().ok_or(NativeMergeError::InvalidInputs)?;
-    parse.request_id = format!("{}:output", parse.request_id);
-    parse.source = crate::source_input(
-        execution.output_source.as_ref().ok_or(NativeMergeError::InvalidInputs)?.source_id.clone(),
-        SourceRole::Output,
-        SourceEncoding::Utf8,
-        output.as_bytes().to_vec(),
-    )
-    .map_err(|error| NativeMergeError::Parse(ServiceError::Source(error)))?;
-    parse.selection.backend_id = Some(selected.backend.id.clone());
-    let mut parsed =
-        service.parse_batch(vec![parse], snapshot, context).map_err(NativeMergeError::Parse)?;
-    context.check().map_err(NativeMergeError::Parse)?;
-    let parsed = parsed.pop().ok_or(NativeMergeError::InvalidInputs)?;
-    let accepted = parsed.document.output().ok
-        && analyzer(&parsed)
-            .ok()
-            .zip(analyzer(selected).ok())
-            .is_some_and(|(output, input)| output == input);
-    execution.output_parse = Some(parsed);
-    if !accepted {
-        return Err(NativeMergeError::Unsupported(
-            "selected output failed native reparse/owner verification".into(),
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod span_tests {
     use super::*;
+    use crate::SourceEncoding;
     use serde_json::json;
 
     #[test]

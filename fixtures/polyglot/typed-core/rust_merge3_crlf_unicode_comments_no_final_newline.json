@@ -12,8 +12,7 @@
     "output": "//! crate docs\r\n\r\n/// updated docs a\r\nfn caf\u00e9() { 2 }\r\n\r\n// b note\r\nfn b() { 3 }"
   },
   "ruby_native_expected": {
-    "outcome": "conflict",
-    "diagnostic_category": "unsafe_source_range",
-    "conflict_category": "unsafe_source_range"
+    "outcome": "clean",
+    "output": "//! crate docs\r\n\r\n/// updated docs a\r\nfn caf\u00e9() { 2 }\r\n\r\n// b note\r\nfn b() { 3 }"
   }
 }
