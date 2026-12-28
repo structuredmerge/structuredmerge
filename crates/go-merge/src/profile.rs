@@ -182,16 +182,24 @@ fn is_block(declaration: &ProfileNode<'_>) -> bool {
 }
 
 /// What a declaration declares: every name of `var a, b int`, and of an
-/// import its spelling, because the package's own name is not in the file.
+/// import its spelling and its alias, because the package's own name is not
+/// in the file.
 /// The blank identifier declares nothing, a file may hold many `init`
 /// functions, and each `import "C"` has a preamble of its own.
 fn declared_names(node: &ProfileNode<'_>) -> Vec<String> {
     match node.node.kind.as_str() {
-        "import_spec" => import_spec_key(node)
-            .filter(|key| key != "\"C\"")
-            .map(|key| format!("import {key}"))
-            .into_iter()
-            .collect(),
+        "import_spec" => {
+            let alias = node
+                .field("name")
+                .map(|name| name.text().to_string())
+                .filter(|name| name != "_" && name != ".");
+            import_spec_key(node)
+                .filter(|key| key != "\"C\"")
+                .map(|key| format!("import {key}"))
+                .into_iter()
+                .chain(alias)
+                .collect()
+        }
         "function_declaration" | "const_spec" | "var_spec" | "type_spec" | "type_alias" => node
             .children()
             .filter(|child| child.node.field_name.as_deref() == Some("name") && child.node.named)

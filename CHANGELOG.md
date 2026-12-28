@@ -4,6 +4,14 @@
 
 ### Fixed
 
+- A two-way merge through `execute_operation` that falls back to a text merge reports a `merge2.merged_as_text` warning. It used to return a clean result without a word, even when template additions were missing.
+
+- A Go template keeps its other declarations when the destination already holds everything in one of its `var`, `type` or `import` blocks. Such a merge fell back to text and dropped them.
+
+- A Go import alias, a Rust `fn`, `const` or `static`, and a Rust unit or tuple struct's constructor each declare a name. A merge no longer adds a second declaration of one.
+
+- A static class field in TypeScript and JavaScript is not the instance field of the same name.
+
 - A file header keeps the blank line below it when a two-way merge adds a declaration above the destination's first one. The header used to become the added declaration's comment.
 
 - A TypeScript getter, setter and static method are different members. A template's setter was dropped when the destination had only the getter.

@@ -55,3 +55,9 @@ fn duplicate_js_bindings_and_default_exports_do_not_double_declare() {
         Some("export default function b() {}\n")
     );
 }
+
+#[test]
+fn a_static_field_is_not_the_field_of_the_same_name() {
+    let result = merge("class A {\n  static x = 1;\n}\n", "class A {\n  x = 2;\n}\n");
+    assert_eq!(result.output.as_deref(), Some("class A {\n  static x = 1;\n  x = 2;\n}\n"));
+}

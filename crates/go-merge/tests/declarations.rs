@@ -110,3 +110,18 @@ fn const_block_without_iota_prunes_known_constants_and_keeps_new_ones() {
     assert!(merged.contains("const a = 2"), "{merged}");
     assert_eq!(merged.matches("a =").count(), 1, "{merged}");
 }
+
+#[test]
+fn a_block_the_destination_already_holds_leaves_the_rest_of_the_template() {
+    let merged = two_way(
+        "package p\n\nvar (\n\ta = 1\n)\n\nvar (\n\tb = 1\n)\n\nfunc New() {}\n",
+        "package p\n\nvar a = 2\n",
+    );
+    assert_eq!(merged, "package p\n\nvar (\n\tb = 1\n)\n\nfunc New() {}\n\nvar a = 2\n");
+}
+
+#[test]
+fn an_import_declares_its_alias() {
+    let destination = "package p\n\nfunc f() {}\n";
+    assert_eq!(two_way("package p\n\nimport f \"fmt\"\n", destination), destination);
+}
