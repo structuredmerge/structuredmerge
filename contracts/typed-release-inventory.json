@@ -78,6 +78,15 @@
       ]
     },
     {
+      "package": "generic-merge",
+      "version": "0.6.0",
+      "manifest": "crates/generic-merge/Cargo.toml",
+      "local_dependencies": [
+        "ast-merge",
+        "tree-haver"
+      ]
+    },
+    {
       "package": "go-merge",
       "version": "0.6.0",
       "manifest": "crates/go-merge/Cargo.toml",
@@ -158,6 +167,7 @@
         "ast-merge",
         "ast-template",
         "bash-merge",
+        "generic-merge",
         "go-merge",
         "json-merge",
         "markdown-merge",
@@ -179,6 +189,7 @@
       "local_dependencies": [
         "ast-merge",
         "bash-merge",
+        "generic-merge",
         "go-merge",
         "json-merge",
         "markdown-merge",
@@ -190,15 +201,6 @@
         "tree-haver",
         "typescript-merge",
         "yaml-merge"
-      ]
-    },
-    {
-      "package": "generic-merge",
-      "version": "0.6.0",
-      "manifest": "crates/generic-merge/Cargo.toml",
-      "local_dependencies": [
-        "ast-merge",
-        "tree-haver"
       ]
     },
     {

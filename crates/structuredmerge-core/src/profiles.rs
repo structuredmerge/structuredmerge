@@ -14,6 +14,13 @@ pub(crate) const TOML_DOCUMENT: &str = "kernel.toml.document.v1";
 pub(crate) const RBS_DECLARATIONS: &str = "kernel.rbs.declarations.v1";
 pub(crate) const MARKDOWN_SECTIONS: &str = "kernel.markdown.sections.v1";
 pub(crate) const RUBY_STATEMENTS: &str = "kernel.ruby.statements.v1";
+pub(crate) const C_DECLARATIONS: &str = "kernel.c.declarations.v1";
+pub(crate) const CPP_DECLARATIONS: &str = "kernel.cpp.declarations.v1";
+pub(crate) const CSHARP_DECLARATIONS: &str = "kernel.csharp.declarations.v1";
+pub(crate) const JAVA_DECLARATIONS: &str = "kernel.java.declarations.v1";
+pub(crate) const JAVASCRIPT_DECLARATIONS: &str = "kernel.javascript.declarations.v1";
+pub(crate) const TEXT_LINES: &str = "kernel.text.lines.v1";
+pub(crate) const YAML_DOCUMENT: &str = "kernel.yaml.document.v1";
 
 const ALL_OPERATIONS: &[OperationKind] =
     &[OperationKind::Analyze, OperationKind::Diff2, OperationKind::Merge2, OperationKind::Merge3];
@@ -60,7 +67,17 @@ pub(crate) fn profile_operations(id: &str) -> &'static [OperationKind] {
     match id {
         YAML_MAPPING => YAML_OPERATIONS,
         GIT_JSON => GIT_OPERATIONS,
-        MARKDOWN_SECTIONS | RBS_DECLARATIONS | RUBY_STATEMENTS | TOML_DOCUMENT => MERGE_OPERATIONS,
+        MARKDOWN_SECTIONS
+        | RBS_DECLARATIONS
+        | RUBY_STATEMENTS
+        | TOML_DOCUMENT
+        | C_DECLARATIONS
+        | CPP_DECLARATIONS
+        | CSHARP_DECLARATIONS
+        | JAVA_DECLARATIONS
+        | JAVASCRIPT_DECLARATIONS
+        | TEXT_LINES
+        | YAML_DOCUMENT => MERGE_OPERATIONS,
         JSON_NESTED | PYTHON_DECLARATIONS | BASH_OWNERS | GO_OWNERS | RUST_OWNERS
         | TYPESCRIPT_OWNERS => ALL_OPERATIONS,
         _ => &[],
@@ -180,6 +197,62 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             "named top-level declarations and supported single-owner wrappers; TSX uses its own grammar",
             "no nested-body merge or compiler semantics; duplicate, multi-owner and unsupported nested wrappers fail closed",
         ),
+        (
+            C_DECLARATIONS,
+            "kernel.c",
+            "c",
+            vec!["c"],
+            "merges by the recursive walk: functions, prototypes, variables, types, macros and includes by name, inside include guards and preprocessor branches; struct and union fields in order",
+            "merge2 and merge3 only; function bodies and enums merge as lines; a header whose braces are split across preprocessor branches does not parse",
+        ),
+        (
+            CPP_DECLARATIONS,
+            "kernel.cpp",
+            "cpp",
+            vec!["cpp"],
+            "merges by the recursive walk: the C declarations, with functions by name and parameter types; namespaces, linkage blocks, classes and class templates by name with their members at every depth, each in its access section",
+            "merge2 and merge3 only; function bodies and enums merge as lines; a header whose braces are split across preprocessor branches does not parse; overload identity is textual",
+        ),
+        (
+            CSHARP_DECLARATIONS,
+            "kernel.csharp",
+            "csharp",
+            vec!["csharp"],
+            "merges by the recursive walk: usings, namespaces and types by name with their members at every depth; methods, constructors, indexers and operators by parameter types",
+            "merge2 and merge3 only; member bodies, accessors and enums merge as lines; overload identity is textual",
+        ),
+        (
+            JAVA_DECLARATIONS,
+            "kernel.java",
+            "java",
+            vec!["java"],
+            "merges by the recursive walk: the package, imports and types by name with their members at every depth; methods and constructors by parameter types",
+            "merge2 and merge3 only; member bodies and enums merge as lines; overload identity is textual",
+        ),
+        (
+            JAVASCRIPT_DECLARATIONS,
+            "kernel.javascript",
+            "javascript",
+            vec!["javascript"],
+            "merges by the recursive walk: imports by module, exports and declarations by name, class members by name, and function statements in order",
+            "merge2 and merge3 only; statements that declare nothing are identified by their text; no module resolution",
+        ),
+        (
+            TEXT_LINES,
+            "kernel.text",
+            "text",
+            vec!["text"],
+            "merges by the recursive walk: any text: its lines, then the words of a line",
+            "merge2 and merge3 only; no structure is read; the parser is TreeHaver's own and accepts every text",
+        ),
+        (
+            YAML_DOCUMENT,
+            "kernel.yaml.document",
+            "yaml",
+            vec!["yaml"],
+            "merges by the recursive walk: block mappings at every depth, entries by the text of their keys, over the tree-sitter tree",
+            "merge2 and merge3 only; sequence items have no identity; a sequence, a scalar and a flow collection merge as lines",
+        ),
         (YAML_MAPPING, "kernel.yaml", "yaml", vec![], "", ""),
     ] {
         let native_profile = native.iter().find(|profile| profile.id == id);
@@ -224,11 +297,7 @@ pub(crate) fn native_language<'a>(family: &'a str, dialect: Option<&str>) -> Opt
         ("typescript", Some("tsx")) => Some("tsx"),
         ("ruby", Some("gemfile")) => Some("ruby"),
         (_, None) => Some(family),
-        ("bash" | "go" | "markdown" | "rbs" | "ruby" | "rust" | "toml", Some(dialect))
-            if dialect == family =>
-        {
-            Some(family)
-        }
+        (_, Some(dialect)) if dialect == family => Some(family),
         _ => None,
     }
 }

@@ -146,7 +146,7 @@ mod tests {
             .unwrap();
             assert_eq!(parser, original.descriptor());
             assert_eq!(parser.metadata["grammar_policy"], "cached-only");
-            assert!(!matches!(parser.languages[0].as_str(), "python" | "yaml"));
+            assert_ne!(parser.languages[0], "python");
         }
         for id in ["kernel.python", "kernel.yaml"] {
             let workflow = inventory.workflows.iter().find(|w| w.provider_id == id).unwrap();

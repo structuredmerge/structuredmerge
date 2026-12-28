@@ -1837,7 +1837,10 @@ fn merge3_result(result: ast_merge_git::Merge3Response) -> MergeDriverResult {
 fn normalize_language(language: Option<&str>, path_name: &str) -> String {
     let named = language.unwrap_or_default().trim().to_ascii_lowercase();
     let named = match named.as_str() {
+        "c++" => "cpp",
+        "c#" => "csharp",
         "golang" => "go",
+        "js" | "jsx" => "javascript",
         "json with comments" => "jsonc",
         "plain" | "plaintext" | "text/plain" => "text",
         "sh" | "shell" => "bash",
@@ -1854,7 +1857,13 @@ fn normalize_language(language: Option<&str>, path_name: &str) -> String {
         return "gemfile".to_string();
     }
     match path.extension().and_then(|extension| extension.to_str()).unwrap_or_default() {
-        name @ ("go" | "json" | "jsonc" | "json5" | "rbs" | "toml" | "tsx" | "yaml") => name,
+        name @ ("c" | "cpp" | "go" | "java" | "json" | "jsonc" | "json5" | "rbs" | "toml"
+        | "tsx" | "yaml") => name,
+        "cc" | "cxx" | "hh" | "hpp" | "hxx" => "cpp",
+        // Every C declaration is one of the C++ grammar too.
+        "h" => "cpp",
+        "cs" => "csharp",
+        "js" | "cjs" | "mjs" | "jsx" => "javascript",
         "rb" | "gemspec" | "rake" => "ruby",
         "rs" => "rust",
         "ts" | "mts" | "cts" => "typescript",
