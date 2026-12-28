@@ -186,3 +186,16 @@ fn rbs_declares_merges_only() {
         assert_eq!(code(&result), "operation.unsupported_requirements");
     }
 }
+
+#[test]
+fn rbs_rejects_broken_inline_mode_syntax() {
+    let (merge2, _) = run(request("merge2", &["class Api\nend\n", "class Broken\n"]));
+    assert!(!merge2.ok);
+    assert_eq!(code(&merge2), "rbs.inline_mode_rejected");
+
+    let (merge3, _) =
+        run(request("merge3", &["class Api\nend\n", "class Broken\n", "class Api\nend\n"]));
+    assert!(merge3.ok, "{:?}", merge3.diagnostics);
+    assert_eq!(code(&merge3), "rbs.inline_mode_rejected");
+    assert_eq!(merge3.render_report["strategy"], "text-source-plan");
+}
