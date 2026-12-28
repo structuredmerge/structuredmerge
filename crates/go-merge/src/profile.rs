@@ -4,18 +4,21 @@
 //! layout and conflicts belong to `ast_merge::recursive_merge`.
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
-use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
+use ast_merge::recursive_merge::{
+    ChildOrder::{Ordered, Unordered},
+    Claim, ClaimKind, MergeNode, MergeShape,
+};
 
 // A Go file is its package clause, then its imports, then everything else:
 // the ranks below. A template-only child is placed within them.
 pub const GO_PROFILE: MergeProfile = MergeProfile {
     inner_comment: None,
-    names: None,
+    names: Some(declared_names),
     member_layout: None,
     group_filter: None,
     trailing_member: None,
     continuations: &[],
-    resolve: None,
+    resolve: Some(resolve_declarations),
     pair_fields: None,
     rules: &[
         KindRule {
@@ -62,7 +65,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
         },
         KindRule {
             kind: "import_declaration",
-            key: KeyRule::With(|node| declaration_key(node, "import", "import_spec")),
+            key: KeyRule::With(|node| declaration_key(node, "import")),
             children: Some(ChildGroupRule {
                 level: "import_specs",
                 order: Unordered,
@@ -82,7 +85,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
         // the expression above it, so the members of a const block are ordered.
         KindRule {
             kind: "const_declaration",
-            key: KeyRule::With(|node| declaration_key(node, "const", "const_spec")),
+            key: KeyRule::With(|node| declaration_key(node, "const")),
             children: Some(ChildGroupRule {
                 level: "const_specs",
                 order: Ordered,
@@ -100,7 +103,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
         },
         KindRule {
             kind: "var_declaration",
-            key: KeyRule::With(|node| declaration_key(node, "var", "var_spec")),
+            key: KeyRule::With(|node| declaration_key(node, "var")),
             children: Some(ChildGroupRule {
                 level: "var_specs",
                 order: Unordered,
@@ -118,7 +121,7 @@ pub const GO_PROFILE: MergeProfile = MergeProfile {
         },
         KindRule {
             kind: "type_declaration",
-            key: KeyRule::With(|node| declaration_key(node, "type", "type_spec")),
+            key: KeyRule::With(|node| declaration_key(node, "type")),
             children: Some(ChildGroupRule {
                 level: "type_specs",
                 order: Unordered,
@@ -154,17 +157,99 @@ fn method_key(node: &ProfileNode<'_>) -> Option<String> {
 
 /// A parenthesised declaration is `<word>_block`; siblings pair by
 /// occurrence. A declaration of one member is identified by that member.
-fn declaration_key(node: &ProfileNode<'_>, word: &str, member_kind: &str) -> Option<String> {
-    if node.text()[word.len()..].trim_start().starts_with('(') {
+fn declaration_key(node: &ProfileNode<'_>, word: &str) -> Option<String> {
+    if is_block(node) {
         return Some(format!("{word}_block"));
     }
-    let member = node.children().find(|child| child.node.kind == member_kind)?;
-    let name = if member_kind == "import_spec" {
+    let member = node.children().find(|child| {
+        matches!(
+            child.node.kind.as_str(),
+            "import_spec" | "const_spec" | "var_spec" | "type_spec" | "type_alias"
+        )
+    })?;
+    let name = if word == "import" {
         import_spec_key(&member)?
     } else {
         member.field("name")?.text().to_string()
     };
     Some(format!("{word}:{name}"))
+}
+
+fn is_block(declaration: &ProfileNode<'_>) -> bool {
+    let text = declaration.text();
+    let keyword = text.find(|letter: char| !letter.is_ascii_alphabetic()).unwrap_or(text.len());
+    text[keyword..].trim_start().starts_with('(')
+}
+
+/// What a declaration declares: every name of `var a, b int`, and of an
+/// import its spelling, because the package's own name is not in the file.
+/// The blank identifier declares nothing, a file may hold many `init`
+/// functions, and each `import "C"` has a preamble of its own.
+fn declared_names(node: &ProfileNode<'_>) -> Vec<String> {
+    match node.node.kind.as_str() {
+        "import_spec" => import_spec_key(node)
+            .filter(|key| key != "\"C\"")
+            .map(|key| format!("import {key}"))
+            .into_iter()
+            .collect(),
+        "function_declaration" | "const_spec" | "var_spec" | "type_spec" | "type_alias" => node
+            .children()
+            .filter(|child| child.node.field_name.as_deref() == Some("name") && child.node.named)
+            .map(|name| name.text().to_string())
+            .filter(|name| name != "_" && name != "init")
+            .collect(),
+        // A declaration of one member declares what the member does.
+        "import_declaration" | "const_declaration" | "var_declaration" | "type_declaration"
+            if !is_block(node) =>
+        {
+            node.children().flat_map(|member| declared_names(&member)).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A file declares a name once, whether the declaration stands alone or in a
+/// parenthesised block. What a function declares inside itself is its own.
+fn resolve_declarations(source: &str, root: &mut MergeNode) -> Result<(), String> {
+    fn claim(source: &str, node: &mut MergeNode) {
+        // The same declaration reads the same with and without its keyword.
+        let content = source[node.range.clone()]
+            .lines()
+            .map(str::trim)
+            .map(|line| {
+                ["const ", "var ", "type "]
+                    .iter()
+                    .find_map(|word| line.strip_prefix(word))
+                    .unwrap_or(line)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        node.claims = node
+            .names
+            .iter()
+            .map(|name| Claim {
+                name: name.clone(),
+                kind: ClaimKind::Whole,
+                // An import is no more than its spelling.
+                content: Some(if name.starts_with("import ") {
+                    String::new()
+                } else {
+                    content.trim().to_string()
+                }),
+            })
+            .collect();
+    }
+    let MergeShape::Group { children, .. } = &mut root.shape else { return Ok(()) };
+    for declaration in children {
+        claim(source, declaration);
+        if declaration.claims.is_empty()
+            && let MergeShape::Group { level, children, .. } = &mut declaration.shape
+            && level != "statements"
+        {
+            children.iter_mut().for_each(|member| claim(source, member));
+        }
+    }
+    Ok(())
 }
 
 fn import_spec_key(node: &ProfileNode<'_>) -> Option<String> {

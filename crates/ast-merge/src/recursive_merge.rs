@@ -797,30 +797,31 @@ impl<'a> Walk<'a> {
         if !found.iter().any(|claim| self.claimed.refuses(claim, self.mode.is_three_way())) {
             return vec![node.range.clone()];
         }
-        // A group whose members cannot be left out one by one. Leaving out all
-        // of it is a preference; with a base it would lose an edit, so it
-        // stays and the gate reports the contradiction.
-        let indivisible = || {
-            if refused(node) || !self.mode.is_three_way() {
-                Vec::new()
-            } else {
-                vec![node.range.clone()]
-            }
-        };
-        let MergeShape::Group { order: ChildOrder::Unordered, inline: false, children, .. } =
-            &node.shape
-        else {
-            return indivisible();
-        };
         if refused(node) {
             return Vec::new();
         }
-        if children.iter().any(|child| child.tail.is_some()) {
-            return indivisible();
+        let members = match &node.shape {
+            MergeShape::Group { children, .. } => children.as_slice(),
+            _ => &[],
+        };
+        let prunable = matches!(node.shape, MergeShape::Group { order: ChildOrder::Unordered, inline, .. } if !inline)
+            && members.iter().all(|child| child.tail.is_none());
+        if !prunable {
+            // Its members cannot be left out one by one. Leaving out all of it
+            // is a preference; with a base it would lose an edit, unless every
+            // member is refused, so it stays and the gate reports the
+            // contradiction.
+            let mut keyed = members.iter().filter(|child| child.key.is_some()).peekable();
+            let nothing_new = keyed.peek().is_some() && keyed.all(refused);
+            return if nothing_new || !self.mode.is_three_way() {
+                Vec::new()
+            } else {
+                vec![node.range.clone()]
+            };
         }
         let mut parts: Vec<Range<usize>> = Vec::new();
         let mut kept = 0;
-        for child in children {
+        for child in members {
             let mut child_parts = self.addable(child);
             if child_parts.is_empty() {
                 continue;
