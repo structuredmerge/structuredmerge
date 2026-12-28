@@ -34,6 +34,56 @@ fn node_flags(payload: serde_json::Value) -> NativeExtension {
     }
 }
 
+/// The parse of a text: one node that covers it.
+fn text_output(request: &ParseRequest, source: &SourceDocument, text: &str) -> ParseOutput {
+    let last_line = text.rfind('\n').map_or(0, |at| at + 1);
+    let id = "text:0".to_owned();
+    ParseOutput {
+        request_id: request.request_id.clone(),
+        source: source.descriptor().clone(),
+        ok: true,
+        root_id: Some(id.clone()),
+        nodes: vec![ParseNode {
+            id,
+            kind: TEXT_LANGUAGE.into(),
+            native_type: TEXT_LANGUAGE.into(),
+            role: NodeRole::Structural,
+            named: true,
+            missing: false,
+            has_error: false,
+            span: SourceSpan {
+                range: ByteRange { start_byte: 0, end_byte: text.len() },
+                start_point: SourcePoint { row: 0, column: 0 },
+                end_point: SourcePoint {
+                    row: text.matches('\n').count(),
+                    column: text.len() - last_line,
+                },
+            },
+            parent_id: None,
+            children: vec![],
+            semantic_roles: vec![],
+            unsupported_features: vec![],
+            extensions: if request.options.native_extensions {
+                vec![node_flags(serde_json::json!({"extra": false}))]
+            } else {
+                vec![]
+            },
+            metadata: Default::default(),
+            extra: Default::default(),
+        }],
+        comments: vec![],
+        diagnostics: vec![],
+        extensions: vec![],
+        metadata: request.metadata.clone(),
+        extra: [("request_extra".into(), serde_json::to_value(request.extra.clone()).unwrap())]
+            .into(),
+    }
+}
+
+/// The language of a text no grammar describes. TreeHaver parses it itself:
+/// one node that covers the source.
+pub const TEXT_LANGUAGE: &str = "text";
+
 impl LanguagePackProvider {
     pub fn new(id: String, language: String) -> Result<Self, ProviderFault> {
         if id.trim().is_empty() || language.trim().is_empty() {
@@ -115,6 +165,9 @@ impl LanguagePackProvider {
             .map_err(|e| fault("source.invalid", e.to_string()))?;
         let text = std::str::from_utf8(source.bytes())
             .map_err(|e| fault("source.invalid", e.to_string()))?;
+        if request.language == TEXT_LANGUAGE {
+            return Ok(text_output(&request, &source, text));
+        }
         let mut parser = self.parser(&request.language)?;
         let tree =
             parser.parse(text).ok_or_else(|| fault("parser.failed", "parser returned no tree"))?;
@@ -246,7 +299,9 @@ impl ParserProvider for LanguagePackProvider {
         if request.language != self.descriptor.languages[0] || request.dialect.is_some() {
             return Ok(ParserProbeResult { available: false, loadable: false });
         }
-        self.parser(&request.language)?;
+        if request.language != TEXT_LANGUAGE {
+            self.parser(&request.language)?;
+        }
         Ok(ParserProbeResult { available: true, loadable: true })
     }
 

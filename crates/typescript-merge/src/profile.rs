@@ -1,7 +1,7 @@
-//! The TypeScript merge profile: what a TypeScript or TSX tree means to the
-//! recursive walk.
+//! The TypeScript merge profile: what a TypeScript, TSX or JavaScript tree
+//! means to the recursive walk.
 //!
-//! One profile serves both parsers. The tree-sitter tree describes a class's
+//! One profile serves every parser. The tree-sitter tree describes a class's
 //! members and a function's statements; the oxc tree stops at the top-level
 //! declaration, and what the profile cannot reach there is merged as text.
 
@@ -93,9 +93,21 @@ pub const TYPESCRIPT_PROFILE: MergeProfile = MergeProfile {
         ),
         item("lexical_declaration", None),
         item("variable_declaration", None),
-        member("method_definition", "method"),
+        KindRule {
+            kind: "method_definition",
+            key: KeyRule::With(method_key),
+            children: None,
+            rank: None,
+        },
         member("abstract_method_signature", "method"),
         member("public_field_definition", "field"),
+        // The JavaScript grammar's name for a class field.
+        KindRule {
+            kind: "field_definition",
+            key: KeyRule::Field { label: "field", field: "property" },
+            children: None,
+            rank: None,
+        },
         member("property_signature", "property"),
         member("method_signature", "method"),
     ],
@@ -144,6 +156,18 @@ fn item_key(node: &ProfileNode<'_>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// A method by its name. A getter, a setter and a static method are not the
+/// method of the same name.
+fn method_key(node: &ProfileNode<'_>) -> Option<String> {
+    let markers: String = node
+        .children()
+        .take_while(|child| child.node.field_name.as_deref() != Some("name"))
+        .filter(|child| matches!(child.node.kind.as_str(), "static" | "get" | "set"))
+        .map(|marker| format!("{} ", marker.node.kind))
+        .collect();
+    Some(format!("{markers}method:{}", node.field("name")?.text()))
 }
 
 /// The local names an import binds: its default, its namespace and each

@@ -530,7 +530,7 @@ class TypedParserHostTest(unittest.TestCase):
         inventory = core.capability_manifest([], limits)
         assert isinstance(inventory, core.CapabilityManifest)
         assert inventory.schema == "structuredmerge.typed-capability-manifest/v1"
-        assert len(inventory.profiles.profiles) == 12
+        assert len(inventory.profiles.profiles) == 19
         assert probes == []
         with pytest.raises(RuntimeError, match="capability.unknown_profile"):
             core.capability_manifest([query(), query("unknown")], limits)
@@ -676,7 +676,7 @@ class TypedParserHostTest(unittest.TestCase):
         catalog = core.operation_profile_catalog()
         assert isinstance(catalog, core.OperationProfileCatalog)
         assert catalog.schema == "structuredmerge.operation-profile-catalog/v1"
-        assert len(catalog.profiles) == 12
+        assert len(catalog.profiles) == 19
         ids = [profile.id for profile in catalog.profiles]
         assert ids == sorted(ids)
         for profile in catalog.profiles:
@@ -690,7 +690,19 @@ class TypedParserHostTest(unittest.TestCase):
                 ["merge3"]
                 if profile.provider_id == "kernel.git.json"
                 else ["merge2", "merge3"]
-                if profile.provider_id in ("kernel.markdown", "kernel.rbs", "kernel.ruby", "kernel.toml")
+                if profile.provider_id in (
+                    "kernel.c",
+                    "kernel.cpp",
+                    "kernel.csharp",
+                    "kernel.java",
+                    "kernel.javascript",
+                    "kernel.markdown",
+                    "kernel.rbs",
+                    "kernel.ruby",
+                    "kernel.text",
+                    "kernel.toml",
+                    "kernel.yaml.document",
+                )
                 else ["analyze", "diff2", "merge3"]
                 if profile.provider_id == "kernel.yaml"
                 else ["analyze", "diff2", "merge2", "merge3"]

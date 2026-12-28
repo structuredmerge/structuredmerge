@@ -170,6 +170,11 @@ fn language_tree(language: &str, dialect: JsonDialect) -> Option<Tree> {
         "toml" => grammar("toml", &toml_merge::profile::TOML_PROFILE),
         "yaml" => grammar("yaml", &yaml_merge::profile::YAML_PROFILE),
         "markdown" => grammar("markdown", &markdown_merge::profile::MARKDOWN_PROFILE),
+        "javascript" => grammar("javascript", &typescript_merge::profile::TYPESCRIPT_PROFILE),
+        "c" => grammar("c", &generic_merge::profile::C_PROFILE),
+        "cpp" => grammar("cpp", &generic_merge::profile::CPP_PROFILE),
+        "csharp" => grammar("csharp", &generic_merge::profile::CSHARP_PROFILE),
+        "java" => grammar("java", &generic_merge::profile::JAVA_PROFILE),
         "text" => Box::new(plain_text_tree),
         _ => return None,
     })

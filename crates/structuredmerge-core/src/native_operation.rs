@@ -18,6 +18,12 @@ use tree_haver::service::{
 
 type Analyzer = fn(&ParsedResult) -> Result<SourcePreservingOwnerDocument, String>;
 
+/// A family with no owner model. Its profile declares merges only, which never
+/// reach the analyzer.
+fn no_owners(_: &ParsedResult) -> Result<SourcePreservingOwnerDocument, String> {
+    Err("the profile has no owner analysis".into())
+}
+
 fn diff_span(
     region: &ast_merge::owner_diff::DiffSourceRegion,
     request: &ValidatedOperationRequest,
@@ -376,20 +382,19 @@ pub(crate) fn execute_native_operation_with_service(
         Some(crate::profiles::BASH_OWNERS) => ("bash", "kernel.bash", bash_merge::typed::owners),
         Some(crate::profiles::GO_OWNERS) => ("go", "kernel.go", go_merge::typed::owners),
         Some(crate::profiles::RUST_OWNERS) => ("rust", "kernel.rust", rust_merge::typed::owners),
-        // No owner model: the profile declares merges only, which never
-        // reach the analyzer.
-        Some(crate::profiles::TOML_DOCUMENT) => {
-            ("toml", "kernel.toml", |_| Err("TOML has no owner analysis".into()))
+        Some(crate::profiles::TOML_DOCUMENT) => ("toml", "kernel.toml", no_owners),
+        Some(crate::profiles::MARKDOWN_SECTIONS) => ("markdown", "kernel.markdown", no_owners),
+        Some(crate::profiles::RUBY_STATEMENTS) => ("ruby", "kernel.ruby", no_owners),
+        Some(crate::profiles::RBS_DECLARATIONS) => ("rbs", "kernel.rbs", no_owners),
+        Some(crate::profiles::C_DECLARATIONS) => ("c", "kernel.c", no_owners),
+        Some(crate::profiles::CPP_DECLARATIONS) => ("cpp", "kernel.cpp", no_owners),
+        Some(crate::profiles::CSHARP_DECLARATIONS) => ("csharp", "kernel.csharp", no_owners),
+        Some(crate::profiles::JAVA_DECLARATIONS) => ("java", "kernel.java", no_owners),
+        Some(crate::profiles::JAVASCRIPT_DECLARATIONS) => {
+            ("javascript", "kernel.javascript", no_owners)
         }
-        Some(crate::profiles::MARKDOWN_SECTIONS) => {
-            ("markdown", "kernel.markdown", |_| Err("Markdown has no owner analysis".into()))
-        }
-        Some(crate::profiles::RUBY_STATEMENTS) => {
-            ("ruby", "kernel.ruby", |_| Err("Ruby has no owner analysis".into()))
-        }
-        Some(crate::profiles::RBS_DECLARATIONS) => {
-            ("rbs", "kernel.rbs", |_| Err("RBS has no owner analysis".into()))
-        }
+        Some(crate::profiles::TEXT_LINES) => ("text", "kernel.text", no_owners),
+        Some(crate::profiles::YAML_DOCUMENT) => ("yaml", "kernel.yaml.document", no_owners),
         Some(crate::profiles::TYPESCRIPT_OWNERS) => {
             ("typescript", "kernel.typescript", typescript_merge::typed::owners)
         }
@@ -745,6 +750,12 @@ pub(crate) fn execute_native_operation_with_service(
     }
     let walk: crate::recursive_operation::FamilyWalk = match family {
         "bash" => bash_merge::recursive::merge,
+        "c" => generic_merge::recursive::merge_c,
+        "cpp" => generic_merge::recursive::merge_cpp,
+        "csharp" => generic_merge::recursive::merge_csharp,
+        "java" => generic_merge::recursive::merge_java,
+        "javascript" => typescript_merge::recursive::merge,
+        "text" => generic_merge::recursive::merge_text,
         "go" => go_merge::recursive::merge,
         "markdown" => markdown_merge::recursive::merge,
         "python" => python_merge::recursive::merge,

@@ -1,6 +1,9 @@
 #![doc = include_str!("../README.md")]
+pub mod profile;
+pub mod recursive;
+
 use ast_merge::{
-    CommentAttachmentPolicy, NamedOwnerProjectionPolicy, ParseResult,
+    CommentAttachmentPolicy, MergeResult, NamedOwnerProjectionPolicy, ParseResult,
     SourcePreservingOwnerDocument, ThreeWayMergeResult, normalized_parse_error_result,
     parse_error_result, project_named_top_level_owners,
 };
@@ -52,9 +55,9 @@ pub fn generic_tslp_capability(language: &str, dialect: Option<&str>) -> Generic
         status: GenericProviderStatus::Experimental,
         language: language.to_string(),
         dialect: dialect.unwrap_or(language).to_string(),
-        operations: vec!["merge3"],
+        operations: vec!["merge2", "merge3"],
         constraints: vec![
-            "a file is merged as text by the recursive walk, without language structure",
+            "C, C++, C# and Java merge by structure; any other language merges as text",
             "a clean output reparses through the same TreeHaver provider",
             "an input the grammar rejects is merged as text with a warning",
         ],
@@ -94,9 +97,10 @@ pub fn parse_generic_tslp(
     }
 }
 
-/// Three-way merge through the recursive walk. No profile says what the
-/// language's nodes mean, so a file is one text; the grammar decides which
-/// inputs and which output are documents.
+/// Three-way merge through the recursive walk. C, C++, C# and Java merge by
+/// structure. No profile says what another language's nodes mean, so its file
+/// is one text; the grammar decides which inputs and which output are
+/// documents.
 pub fn merge_generic_tslp_three_way(
     base_source: &str,
     ours_source: &str,
@@ -104,18 +108,20 @@ pub fn merge_generic_tslp_three_way(
     language: &str,
     dialect: Option<&str>,
 ) -> ThreeWayMergeResult<String> {
-    let tree = |source: &str| {
-        let parsed = parse_normalized_with_language_pack(&ParserRequest {
-            source: source.to_string(),
-            language: language.to_string(),
-            dialect: Some(dialect.unwrap_or(language).to_string()),
-        });
-        if !parsed.ok {
-            return Err(parsed.diagnostics.join("; "));
-        }
-        ast_merge::merge_profile::plain_text_tree(source)
-    };
+    let tree = |source: &str| recursive::text_tree(language, dialect, source);
     ast_merge::merge_profile::merge_text(&tree, base_source, ours_source, theirs_source)
+}
+
+/// Merge `template` into `destination` through the recursive walk: the
+/// destination is preferred and what only the template has is added.
+pub fn merge_generic_tslp(
+    template: &str,
+    destination: &str,
+    language: &str,
+    dialect: Option<&str>,
+) -> MergeResult<String> {
+    let tree = |source: &str| recursive::text_tree(language, dialect, source);
+    ast_merge::merge_profile::merge_profile_two_way(&tree, template, destination)
 }
 
 enum GenericParseFailure {
@@ -217,12 +223,12 @@ mod tests {
     }
 
     #[test]
-    fn advertises_only_the_experimental_merge3_contract() {
+    fn advertises_the_experimental_contract() {
         let capability = generic_tslp_capability("python", Some("python"));
 
         assert_eq!(capability.provider_id, "rust.generic.tslp");
         assert_eq!(capability.status, GenericProviderStatus::Experimental);
-        assert_eq!(capability.operations, vec!["merge3"]);
+        assert_eq!(capability.operations, vec!["merge2", "merge3"]);
         assert_eq!(capability.constraints.len(), 3);
     }
 }

@@ -1,0 +1,158 @@
+//! The merge-only profiles read through a grammar's tree, and plain text.
+
+use serde_json::json;
+use std::sync::{Arc, atomic::AtomicBool};
+use structuredmerge_core::*;
+use tree_haver::{language_pack_provider::LanguagePackProvider, service::*};
+
+fn run(
+    provider: &str,
+    profile: &str,
+    family: &str,
+    operation: &str,
+    texts: &[&str],
+) -> OperationResult {
+    let roles: &[&str] = match operation {
+        "merge2" => &["incoming", "current"],
+        _ => &["base", "ours", "theirs"],
+    };
+    let sources: serde_json::Map<_, _> = roles
+        .iter()
+        .zip(texts)
+        .map(|(role, text)| {
+            let source = source_input(
+                role.to_string(),
+                serde_json::from_value(json!(role)).unwrap(),
+                SourceEncoding::Utf8,
+                text.as_bytes().to_vec(),
+            )
+            .unwrap();
+            (
+                role.to_string(),
+                json!({"source_id":role,"role":role,"content":text,"encoding":"utf-8",
+                    "byte_length":source.descriptor.byte_length,"sha256":source.descriptor.sha256}),
+            )
+        })
+        .collect();
+    let policy = match operation {
+        "merge2" => {
+            json!({"directional_merge":"template-into-current","render_policy":"source-preserving"})
+        }
+        _ => json!({"render_policy":"source-preserving"}),
+    };
+    let request: OperationRequest = serde_json::from_value(json!({
+        "schema":OPERATION_SCHEMA,"request_id":"declarations","operation":operation,
+        "sources":sources,"extensions":[],"metadata":{},
+        "provider_selection":{"provider_id":provider,"family":family,"dialect":family,
+            "profile_id":profile,"required_capabilities":[operation]},
+        "parser_selection":{"backend":"walk","preference":[],"required_capabilities":[]},
+        "policy":policy,
+    }))
+    .unwrap();
+    let registry = ParserRegistry::default();
+    registry
+        .register(Arc::new(LanguagePackProvider::new("walk".into(), family.into()).unwrap()))
+        .unwrap();
+    let context = ExecutionContext {
+        cancelled: Arc::new(AtomicBool::new(false)),
+        deadline: None,
+        max_batch_items: 3,
+        max_input_bytes: 100000,
+        max_nodes: 10000,
+        max_diagnostics: 100,
+    };
+    let request = request.validate(100000, |_, _| panic!()).unwrap();
+    native_operation::execute_native_operation(&request, &registry.snapshot().unwrap(), &context)
+        .unwrap()
+}
+
+#[test]
+fn every_declaration_profile_merges_two_and_three_way() {
+    for (provider, profile, family, base, mine, added, merged) in [
+        (
+            "kernel.c",
+            "kernel.c.declarations.v1",
+            "c",
+            "int f(void);\n",
+            "int f(void);\nint g(void);\n",
+            "int f(void);\nint h(void);\n",
+            "int f(void);\nint g(void);\nint h(void);\n",
+        ),
+        (
+            "kernel.cpp",
+            "kernel.cpp.declarations.v1",
+            "cpp",
+            "class A {\n  int f();\n};\n",
+            "class A {\n  int f();\n  int g();\n};\n",
+            "class A {\n  int f();\n  int f(int a);\n};\n",
+            "class A {\n  int f();\n  int g();\n  int f(int a);\n};\n",
+        ),
+        (
+            "kernel.csharp",
+            "kernel.csharp.declarations.v1",
+            "csharp",
+            "class A {\n  int f;\n}\n",
+            "class A {\n  int f;\n  int g;\n}\n",
+            "class A {\n  int f;\n  int h;\n}\n",
+            "class A {\n  int f;\n  int g;\n  int h;\n}\n",
+        ),
+        (
+            "kernel.java",
+            "kernel.java.declarations.v1",
+            "java",
+            "class A {\n  int f;\n}\n",
+            "class A {\n  int f;\n  int g;\n}\n",
+            "class A {\n  int f;\n  int h;\n}\n",
+            "class A {\n  int f;\n  int g;\n  int h;\n}\n",
+        ),
+        (
+            "kernel.javascript",
+            "kernel.javascript.declarations.v1",
+            "javascript",
+            "class A {\n  f() {}\n}\n",
+            "class A {\n  f() {}\n  get v() {}\n}\n",
+            "class A {\n  f() {}\n  set v(a) {}\n}\n",
+            "class A {\n  f() {}\n  get v() {}\n  set v(a) {}\n}\n",
+        ),
+    ] {
+        let result = run(provider, profile, family, "merge3", &[base, mine, added]);
+        assert!(result.ok, "{family}: {:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some(merged), "{family}");
+        let result = run(provider, profile, family, "merge2", &[added, base]);
+        assert!(result.ok, "{family}: {:?}", result.diagnostics);
+        assert_eq!(result.output.as_deref(), Some(added), "{family}");
+    }
+}
+
+#[test]
+fn yaml_merges_by_the_grammar_tree() {
+    let (provider, profile) = ("kernel.yaml.document", "kernel.yaml.document.v1");
+    let result = run(
+        provider,
+        profile,
+        "yaml",
+        "merge3",
+        &["a:\n  x: 1\n  y: 1\n", "a:\n  x: 2\n  y: 1\n", "a:\n  x: 1\n  y: 2\n"],
+    );
+    assert_eq!(result.output.as_deref(), Some("a:\n  x: 2\n  y: 2\n"), "{:?}", result.diagnostics);
+    let result = run(provider, profile, "yaml", "merge2", &["a: 1\nb: 2\n", "a: 3 # mine\n"]);
+    assert_eq!(result.output.as_deref(), Some("a: 3 # mine\nb: 2\n"), "{:?}", result.diagnostics);
+}
+
+#[test]
+fn text_needs_no_grammar() {
+    let (provider, profile) = ("kernel.text", "kernel.text.lines.v1");
+    let result = run(
+        provider,
+        profile,
+        "text",
+        "merge3",
+        &["one two\n\nthree\n", "one 2\n\nthree\n", "one two\n\n3\n"],
+    );
+    assert_eq!(result.output.as_deref(), Some("one 2\n\n3\n"), "{:?}", result.diagnostics);
+    let result = run(provider, profile, "text", "merge3", &["a\n", "b\n", "c\n"]);
+    assert!(!result.ok);
+    assert_eq!(result.conflicts.len(), 1);
+    let result = run(provider, profile, "text", "merge2", &["", ""]);
+    assert_eq!(result.output.as_deref(), Some(""), "{:?}", result.diagnostics);
+}

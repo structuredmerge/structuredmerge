@@ -6,19 +6,20 @@
 
 ## 🌻 Synopsis
 
-`generic-merge` is the explicitly limited StructuredMerge provider for
-languages that have a TreeHaver-normalized parser but no dedicated language
-crate.
+`generic-merge` merges languages that need no crate of their own.
 
-It is not a claim that every tree-sitter grammar has correct merge semantics.
-The provider supports three-way merges only. No profile describes the
-language, so the recursive walk merges the file as text: its lines, then the
-words of a line. The grammar guards the result: a clean output reparses
-through the same TreeHaver language-pack provider, and an input the grammar
-rejects is merged as text with a warning.
+C, C++, C# and Java have a merge profile each. Their files merge by
+declaration: functions, types and members are matched by name (and parameter
+types, where the language has overloads), inside include guards, `#ifdef`
+branches, namespaces and classes. Function bodies merge as lines.
 
-Dedicated language crates supersede this provider because they can model
-imports, declarations, comments, gaps, nesting and language-specific identity.
+Any other language with a TreeHaver grammar merges as text: its lines, then
+the words of a line. It is not a claim that every tree-sitter grammar has
+correct merge semantics.
+
+The grammar guards every result. A clean output parses. An input the grammar
+rejects is refused by a two-way merge, and merged as text with a warning by a
+three-way one.
 
 ## 💡 Info you can shake a stick at
 
@@ -57,7 +58,7 @@ use generic_merge::{PROVIDER_ID, generic_tslp_capability};
 let capability = generic_tslp_capability("python", None);
 
 assert_eq!(capability.provider_id, PROVIDER_ID);
-assert_eq!(capability.operations, vec!["merge3"]);
+assert_eq!(capability.operations, vec!["merge2", "merge3"]);
 ```
 
 ## 🔧 Basic Usage

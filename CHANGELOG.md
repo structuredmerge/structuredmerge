@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- A file header keeps the blank line below it when a two-way merge adds a declaration above the destination's first one. The header used to become the added declaration's comment.
+
+- A TypeScript getter, setter and static method are different members. A template's setter was dropped when the destination had only the getter.
+
 - A three-way merge honors the caller's `conflict_marker_size` and labels in every family. Only the Git JSON profile did; the others refused the request.
 
 - A Ruby method keeps its visibility in a block that declares methods (`included do`, `class_methods do`, `X.class_eval do`), and a bare `module_function` applies only to the methods it was written for. A template's `private` is no longer added when none of the methods below it are.
@@ -56,6 +60,11 @@
 - A member a two-way merge adds from the template brings the blank line that followed it there, when the current member that now follows it has none above it. The template wrote that line to keep the addition apart from what follows, so it is the addition's. It was lost when the current file's first member had a comment above it (`gem "a"`, a blank line, `gem "b"` merged into `# mine` / `gem "b"` gave `gem "a"` directly above `# mine`), and when the member that follows is one only the current file has. A current member that has its own blank line keeps it, and none is added.
 
 ### Added
+
+- C, C++, C#, Java and JavaScript merge by the recursive walk: `kernel.c.declarations.v1`, `kernel.cpp.declarations.v1`, `kernel.csharp.declarations.v1`, `kernel.java.declarations.v1` and `kernel.javascript.declarations.v1` for `merge2` and `merge3`, and the same languages in `ast-merge-git` and the `smorg` driver. A declaration is found inside an include guard, an `#ifdef` branch, a namespace, `extern "C"` or a class. C++ members stay in their access section.
+- `kernel.yaml.document.v1` merges YAML over the tree-sitter tree, for hosts without Psych.
+- `kernel.text.lines.v1` merges any text. TreeHaver parses the language `text` itself, without a grammar.
+- `generic_merge::merge_generic_tslp` is the two-way merge of `merge_generic_tslp_three_way`.
 
 - Ruby's typed walk accepts the `gemfile` dialect. It pairs unqualified, non-block `source` and `gemspec` declarations by name, while source blocks still pair by their arguments.
 

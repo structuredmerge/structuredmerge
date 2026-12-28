@@ -24,6 +24,13 @@ pub(crate) fn validate(
                     | profiles::RUBY_STATEMENTS
                     | profiles::TOML_DOCUMENT
                     | profiles::TYPESCRIPT_OWNERS
+                    | profiles::C_DECLARATIONS
+                    | profiles::CPP_DECLARATIONS
+                    | profiles::CSHARP_DECLARATIONS
+                    | profiles::JAVA_DECLARATIONS
+                    | profiles::JAVASCRIPT_DECLARATIONS
+                    | profiles::TEXT_LINES
+                    | profiles::YAML_DOCUMENT
             )
         )
     {
