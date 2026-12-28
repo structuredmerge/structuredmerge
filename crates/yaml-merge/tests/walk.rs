@@ -75,3 +75,20 @@ fn the_walk_adds_what_a_yaml_template_brings() {
         Ok("# d\na:\n  x: 1\n  y: 5\n  z: 6\nq: 1\n")
     );
 }
+
+#[test]
+fn yaml_template_populates_empty_destination_and_aligns_mismatched_indentation() {
+    assert_eq!(merge_text_two_way(&tree, "a: 1\n", "").as_deref(), Ok("a: 1\n"));
+    assert_eq!(
+        merge_text_two_way(&tree, "a:\n  l:\n    - x\n", "a:\n    k: 1\n").as_deref(),
+        Ok("a:\n    l:\n      - x\n    k: 1\n")
+    );
+}
+
+#[test]
+fn yaml_three_way_merges_cleanly_when_ours_lacks_final_newline() {
+    let merged =
+        merge_text(&tree, "stable: true\n", "stable: true\nours: 1", "stable: true\ntheirs: 2\n");
+    assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{:?}", merged.conflicts);
+    assert_eq!(merged.output.as_deref(), Some("stable: true\nours: 1\ntheirs: 2\n"));
+}

@@ -713,6 +713,9 @@ struct Siblings {
     /// Whether the group's last member keeps a separator: the deciding
     /// side's last member has one.
     trailing: bool,
+    /// Shared non-empty leading indentation of `ours`'s keyed members, when
+    /// they all begin on their own lines at the same column.
+    indent: Option<String>,
 }
 
 impl Siblings {
@@ -865,7 +868,107 @@ impl<'a> Walk<'a> {
             self.decide(path, level, self.text(SourceRevision::Theirs, node), "already_defined");
         }
         for part in parts {
-            self.emit(SourceRevision::Theirs, part);
+            self.emit_theirs_aligned(part);
+        }
+    }
+
+    /// Leading horizontal whitespace of the first non-blank line in `range`,
+    /// when `range` begins at column 0 of its line.
+    fn line_indent<'s>(source: &'s str, range: &Range<usize>) -> Option<&'s str> {
+        if range.start != 0 && source.as_bytes()[range.start - 1] != b'\n' {
+            return None;
+        }
+        let text = &source[range.clone()];
+        for line in text.split('\n') {
+            let trimmed = line.trim_end_matches('\r');
+            if trimmed.trim_start_matches([' ', '\t']).is_empty() {
+                continue;
+            }
+            let indent_len = trimmed.len() - trimmed.trim_start_matches([' ', '\t']).len();
+            return Some(&trimmed[..indent_len]);
+        }
+        None
+    }
+
+    fn group_indent(source: &str, items: &[Item<'_>]) -> Option<String> {
+        let mut common: Option<&str> = None;
+        for item in items {
+            if item.id.is_none() || item.inline_edge.is_some() {
+                continue;
+            }
+            let indent = Self::line_indent(source, &item.node.range)?;
+            if indent.is_empty() {
+                return None;
+            }
+            match common {
+                None => common = Some(indent),
+                Some(prev) if prev == indent => {}
+                Some(_) => return None,
+            }
+        }
+        common.map(str::to_owned)
+    }
+
+    fn emit_theirs_aligned(&mut self, range: Range<usize>) {
+        let Some(target) = self.siblings.last().and_then(|group| group.indent.as_deref()) else {
+            self.emit(SourceRevision::Theirs, range);
+            return;
+        };
+        let source = self.sources.theirs;
+        let Some(current) = Self::line_indent(source, &range) else {
+            self.emit(SourceRevision::Theirs, range);
+            return;
+        };
+        if current.is_empty() || current == target {
+            self.emit(SourceRevision::Theirs, range);
+            return;
+        }
+        let text = &source[range.clone()];
+        let all_indented = text.split('\n').all(|line| {
+            let trimmed = line.trim_end_matches('\r');
+            trimmed.trim_start_matches([' ', '\t']).is_empty() || trimmed.starts_with(current)
+        });
+        if !all_indented {
+            self.emit(SourceRevision::Theirs, range);
+            return;
+        }
+        let target = target.to_owned();
+        let current_len = current.len();
+        let mut offset = range.start;
+        for segment in text.split_inclusive('\n') {
+            let trimmed = segment.trim_end_matches(['\r', '\n']);
+            if trimmed.trim_start_matches([' ', '\t']).is_empty() {
+                self.emit(SourceRevision::Theirs, offset..offset + segment.len());
+            } else {
+                self.emit_written_indent(offset, &target);
+                self.emit(SourceRevision::Theirs, (offset + current_len)..(offset + segment.len()));
+            }
+            offset += segment.len();
+        }
+    }
+
+    fn emit_written_indent(&mut self, at: usize, indent: &str) {
+        const SPACES: &str = "                                ";
+        const TABS: &str = "\t\t\t\t\t\t\t\t";
+        let mut rest = indent;
+        while !rest.is_empty() {
+            let chunk = if rest.starts_with(' ') {
+                let n = rest.bytes().take_while(|&b| b == b' ').count().min(SPACES.len());
+                rest = &rest[n..];
+                &SPACES[..n]
+            } else if rest.starts_with('\t') {
+                let n = rest.bytes().take_while(|&b| b == b'\t').count().min(TABS.len());
+                rest = &rest[n..];
+                &TABS[..n]
+            } else {
+                break;
+            };
+            self.outcome.pieces.push(MergePiece {
+                revision: SourceRevision::Theirs,
+                range: at..at,
+                written: Some(chunk),
+            });
+            self.length += chunk.len();
         }
     }
 
@@ -1636,6 +1739,7 @@ impl<'a> Walk<'a> {
                 .iter()
                 .find_map(|(_, items)| items.iter().rev().find(|item| item.node.tail.is_some()))
                 .is_some_and(|last| separator(last).is_some()),
+            indent: Self::group_indent(self.sources.ours, ours),
         });
         let ends = self.ends.take();
         self.members(path, level, order, base, ours, theirs);
@@ -2330,9 +2434,14 @@ impl<'a> Walk<'a> {
                 let item = parted.as_ref().unwrap_or(&ours[index]);
                 self.begin_line(SourceRevision::Ours, item.node.range.start);
                 let twin = pair[index].map(|at| &theirs[at]);
-                let below = added.take().and_then(|at| theirs.get(at + 1));
+                let was_added = added.take();
+                let below = was_added.and_then(|at| theirs.get(at + 1));
                 let gap = below.map_or(0, |below| blank_lines(below.text));
-                if parted.is_some() && gap == 0 {
+                let needs_block_gap = was_added.is_some()
+                    && level == "blocks"
+                    && blank_lines(item.text) == 0
+                    && !self.emitted_since(self.length.saturating_sub(2)).ends_with("\n\n");
+                if (parted.is_some() || needs_block_gap) && gap == 0 {
                     self.blank_line();
                     let twin = twin.map(|twin| twin.without_gap(blank_lines(twin.text)));
                     self.child(path, level, None, Some(item), twin.as_ref());
@@ -2382,13 +2491,13 @@ impl<'a> Walk<'a> {
                 let path = Self::child_path(path, item);
                 self.decide(&path, level, item.text, "preference_template");
                 let conflicts = self.outcome.conflicts.len();
-                self.emit(SourceRevision::Theirs, item.node.range.clone());
+                self.emit_theirs_aligned(item.node.range.clone());
                 let trail = Self::trail_of(SourceRevision::Theirs, item);
                 self.finish(trail, conflicts, [None, None, None]);
             } else {
                 self.child(path, level, None, None, Some(item));
             }
-            if members && self.length > before {
+            if (members || level == "blocks") && self.length > before {
                 added = Some(index);
             }
         }
