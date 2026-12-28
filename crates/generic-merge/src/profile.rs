@@ -82,7 +82,7 @@ fn typed_parameters(node: &ProfileNode<'_>) -> String {
         .filter(|parameter| parameter.node.named && parameter.node.kind.ends_with("parameter"))
         .map(|parameter| match parameter.field("type") {
             Some(kind) if parameter.node.kind == "spread_parameter" => {
-                format!("{}...", squeezed(kind.text()))
+                format!("{}[]", squeezed(kind.text()))
             }
             Some(kind) => squeezed(kind.text()),
             None => squeezed(parameter.text()),
@@ -137,7 +137,11 @@ pub const TEXT_PROFILE: MergeProfile = profile(&[]);
 // C and C++.
 
 const fn c(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
-    rule(kind, c_key, children, 2)
+    rule(kind, c_only_key, children, 2)
+}
+
+const fn cpp(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {
+    rule(kind, cpp_key, children, 2)
 }
 
 pub const C_PROFILE: MergeProfile = MergeProfile {
@@ -167,37 +171,37 @@ pub const C_PROFILE: MergeProfile = MergeProfile {
 };
 
 pub const CPP_PROFILE: MergeProfile = MergeProfile {
-    names: Some(c_names),
+    names: Some(cpp_names),
     group_filter: Some(c_group),
     member_layout: Some(access_layout),
     ..profile(&[
         file("translation_unit"),
-        c("preproc_include", None),
-        c("preproc_def", None),
-        c("preproc_function_def", None),
-        c("preproc_call", None),
-        c("preproc_ifdef", BRANCH),
-        c("preproc_if", BRANCH),
+        cpp("preproc_include", None),
+        cpp("preproc_def", None),
+        cpp("preproc_function_def", None),
+        cpp("preproc_call", None),
+        cpp("preproc_ifdef", BRANCH),
+        cpp("preproc_if", BRANCH),
         branch("preproc_elif"),
         branch("preproc_elifdef"),
         branch("preproc_else"),
-        c("function_definition", None),
-        c("declaration", None),
-        c("field_declaration", None),
-        c("type_definition", None),
-        c("alias_declaration", None),
-        c("using_declaration", None),
-        c("friend_declaration", None),
-        c("concept_definition", None),
-        c("access_specifier", None),
-        c("class_specifier", MEMBERS),
-        c("struct_specifier", MEMBERS),
-        c("union_specifier", MEMBERS),
-        c("enum_specifier", None),
-        c("linkage_specification", BODY_ITEMS),
-        c("namespace_definition", BODY_ITEMS),
+        cpp("function_definition", None),
+        cpp("declaration", None),
+        cpp("field_declaration", None),
+        cpp("type_definition", None),
+        cpp("alias_declaration", None),
+        cpp("using_declaration", None),
+        cpp("friend_declaration", None),
+        cpp("concept_definition", None),
+        cpp("access_specifier", None),
+        cpp("class_specifier", MEMBERS),
+        cpp("struct_specifier", MEMBERS),
+        cpp("union_specifier", MEMBERS),
+        cpp("enum_specifier", None),
+        cpp("linkage_specification", BODY_ITEMS),
+        cpp("namespace_definition", BODY_ITEMS),
         // A template is the declaration it wraps.
-        c(
+        cpp(
             "template_declaration",
             group("members", Unordered, &[], &["?>class_specifier", "?>struct_specifier"]),
         ),
@@ -274,7 +278,24 @@ fn c_parameter(parameter: &ProfileNode<'_>) -> String {
         }
         None => text[..until].to_owned(),
     };
-    squeezed(kind.trim_end().trim_end_matches('='))
+    normalize_cpp_type(&squeezed(kind.trim_end().trim_end_matches('=')))
+}
+
+/// Normalize `T const&` / `T const*` to `const T&` / `const T*` so east-const
+/// and west-const spellings produce the same overload signature.
+fn normalize_cpp_type(kind: &str) -> String {
+    let trimmed = kind.trim();
+    let suffix_start = trimmed
+        .rfind(|ch: char| !matches!(ch, '&' | '*' | ' '))
+        .map_or(trimmed.len(), |idx| idx + 1);
+    let base = trimmed[..suffix_start].trim_end();
+    let suffix = &trimmed[suffix_start..];
+    if let Some(rest) = base.strip_suffix(" const")
+        && !rest.starts_with("const ")
+    {
+        return format!("const {rest}{suffix}");
+    }
+    trimmed.to_owned()
 }
 
 fn c_function(function: &ProfileNode<'_>, name: &ProfileNode<'_>) -> String {
@@ -299,7 +320,15 @@ fn is_extern(node: &ProfileNode<'_>) -> bool {
         .any(|child| child.node.kind == "storage_class_specifier" && child.text() == "extern")
 }
 
-fn c_key(node: &ProfileNode<'_>) -> Option<String> {
+fn c_only_key(node: &ProfileNode<'_>) -> Option<String> {
+    c_key(node, false)
+}
+
+fn cpp_key(node: &ProfileNode<'_>) -> Option<String> {
+    c_key(node, true)
+}
+
+fn c_key(node: &ProfileNode<'_>, overloads: bool) -> Option<String> {
     let named =
         |label: &str| node.field("name").map(|name| format!("{label}:{}", squeezed(name.text())));
     match node.node.kind.as_str() {
@@ -329,26 +358,36 @@ fn c_key(node: &ProfileNode<'_>) -> Option<String> {
             if body.node.kind == "declaration_list" {
                 Some(format!("linkage:{}", node.field("value")?.text()))
             } else {
-                c_key(&body)
+                c_key(&body, overloads)
             }
         }
         "template_declaration" => {
             let wrapped = node.children().filter(|child| child.node.named).last()?;
-            c_key(&wrapped).map(|key| format!("template {key}"))
+            c_key(&wrapped, overloads).map(|key| format!("template {key}"))
         }
         "function_definition" => {
             let declared = declared(node.field("declarator")?)?;
-            Some(format!("function:{}", c_function(&declared.function?, &declared.name)))
+            let id = if overloads {
+                c_function(&declared.function?, &declared.name)
+            } else {
+                squeezed(declared.name.text())
+            };
+            Some(format!("function:{id}"))
         }
         "declaration" | "field_declaration" => {
             let first = declarators(node).into_iter().next();
             let Some(first) = first else {
                 // `struct S { ... };` as a member: the type it defines.
-                return node.field("type").and_then(|kind| c_key(&kind));
+                return node.field("type").and_then(|kind| c_key(&kind, overloads));
             };
             let label = match (&first.function, is_extern(node)) {
                 (Some(function), _) => {
-                    return Some(format!("prototype:{}", c_function(function, &first.name)));
+                    let id = if overloads {
+                        c_function(function, &first.name)
+                    } else {
+                        squeezed(first.name.text())
+                    };
+                    return Some(format!("prototype:{id}"));
                 }
                 (None, true) => "extern",
                 (None, false) => "variable",
@@ -359,19 +398,74 @@ fn c_key(node: &ProfileNode<'_>) -> Option<String> {
     }
 }
 
-/// The variables a declaration declares: `int a, b;` declares both.
-fn c_names(node: &ProfileNode<'_>) -> Vec<String> {
-    if !matches!(node.node.kind.as_str(), "declaration" | "field_declaration") || is_extern(node) {
-        return Vec::new();
+fn tag_claim(node: &ProfileNode<'_>, unified: bool) -> Option<String> {
+    if !matches!(
+        node.node.kind.as_str(),
+        "struct_specifier" | "union_specifier" | "class_specifier" | "enum_specifier"
+    ) || node.field("body").is_none()
+    {
+        return None;
     }
-    declarators(node)
-        .into_iter()
-        .filter(|declared| declared.function.is_none())
-        .map(|declared| format!("variable:{}", squeezed(declared.name.text())))
-        .collect()
+    let name = squeezed(node.field("name")?.text());
+    if unified {
+        Some(format!("tag:{name}"))
+    } else {
+        let label = node.node.kind.trim_end_matches("_specifier");
+        Some(format!("tag:{label}:{name}"))
+    }
+}
+
+/// The names a C declaration binds: variables, typedef aliases, and defined tags.
+fn c_names(node: &ProfileNode<'_>) -> Vec<String> {
+    c_or_cpp_names(node, false)
+}
+
+/// The names a C++ declaration binds: variables, aliases, and unified type tags.
+fn cpp_names(node: &ProfileNode<'_>) -> Vec<String> {
+    c_or_cpp_names(node, true)
+}
+
+fn c_or_cpp_names(node: &ProfileNode<'_>, cpp: bool) -> Vec<String> {
+    match node.node.kind.as_str() {
+        "struct_specifier" | "union_specifier" | "class_specifier" | "enum_specifier" => {
+            tag_claim(node, cpp).into_iter().collect()
+        }
+        "type_definition" => {
+            let mut names = Vec::new();
+            if let Some(kind) = node.field("type")
+                && let Some(claim) = tag_claim(&kind, cpp)
+            {
+                names.push(claim);
+            }
+            for declared in declarators(node) {
+                names.push(format!("type:{}", squeezed(declared.name.text())));
+            }
+            names
+        }
+        "declaration" | "field_declaration" => {
+            if let Some(kind) = node.field("type")
+                && declarators(node).is_empty()
+            {
+                return tag_claim(&kind, cpp).into_iter().collect();
+            }
+            if is_extern(node) {
+                return Vec::new();
+            }
+            declarators(node)
+                .into_iter()
+                .filter(|declared| declared.function.is_none())
+                .map(|declared| format!("variable:{}", squeezed(declared.name.text())))
+                .collect()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// A C++ member belongs to the access section it is written in.
+///
+/// The implicit initial section (private in a `class`, public in a `struct`)
+/// stays at rank 0 so an explicit access specifier added by a template lands
+/// after implicit members instead of capturing them.
 fn access_layout(container: &ProfileNode<'_>, level: &str, children: &mut [MergeNode]) {
     if level != "members" {
         return;
@@ -379,20 +473,26 @@ fn access_layout(container: &ProfileNode<'_>, level: &str, children: &mut [Merge
     let class = container.node.kind == "class_specifier"
         || container.child_of_kind("class_specifier").is_some();
     let mut access = if class { "private" } else { "public" }.to_owned();
+    let mut explicit = false;
     for child in children {
         let switch = child.key.as_deref().and_then(|key| key.strip_prefix("access:"));
         child.heads_section = switch.is_some();
         if let Some(switch) = switch {
             access = switch.to_owned();
+            explicit = true;
         } else if let Some(key) = child.key.take() {
             child.names.push(key.clone());
             child.key = Some(format!("{access} {key}"));
         }
-        child.rank = Some(match access.as_str() {
-            "public" => 0,
-            "protected" => 1,
-            "private" => 2,
-            _ => 3,
+        child.rank = Some(if !explicit {
+            0
+        } else {
+            match access.as_str() {
+                "public" => 1,
+                "protected" => 2,
+                "private" => 3,
+                _ => 4,
+            }
         });
     }
 }
@@ -472,7 +572,7 @@ fn csharp_key(node: &ProfileNode<'_>) -> Option<String> {
     })
 }
 
-/// The name a `using` alias binds, and the fields a declaration declares.
+/// The name a `using` alias binds, types, and the fields a declaration declares.
 fn csharp_names(node: &ProfileNode<'_>) -> Vec<String> {
     match node.node.kind.as_str() {
         "using_directive" => {
@@ -481,6 +581,16 @@ fn csharp_names(node: &ProfileNode<'_>) -> Vec<String> {
         "field_declaration" | "event_field_declaration" => {
             variables(node).into_iter().map(|name| format!("member:{name}")).collect()
         }
+        "class_declaration"
+        | "struct_declaration"
+        | "interface_declaration"
+        | "record_declaration"
+        | "enum_declaration"
+        | "delegate_declaration" => node
+            .field("name")
+            .map(|name| format!("type:{}{}", squeezed(name.text()), arity(node)))
+            .into_iter()
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -519,7 +629,8 @@ fn java_key(node: &ProfileNode<'_>) -> Option<String> {
     let label = kind.trim_end_matches("_declaration");
     let name = || node.field("name").map(|name| name.text());
     Some(match kind {
-        "package_declaration" | "static_initializer" | "block" => label.to_owned(),
+        "package_declaration" => label.to_owned(),
+        "static_initializer" | "block" => return whole(node),
         "import_declaration" => squeezed(node.text().trim_end_matches(';')),
         "field_declaration" | "constant_declaration" => {
             format!("field:{}", variables(node).first()?)
@@ -531,7 +642,7 @@ fn java_key(node: &ProfileNode<'_>) -> Option<String> {
     })
 }
 
-/// The simple name an import binds, and the fields a declaration declares.
+/// The simple name an import binds, types, and the fields a declaration declares.
 fn java_names(node: &ProfileNode<'_>) -> Vec<String> {
     match node.node.kind.as_str() {
         "import_declaration" => {
@@ -548,6 +659,13 @@ fn java_names(node: &ProfileNode<'_>) -> Vec<String> {
         }
         "field_declaration" | "constant_declaration" => {
             variables(node).into_iter().map(|name| format!("field:{name}")).collect()
+        }
+        "class_declaration"
+        | "interface_declaration"
+        | "record_declaration"
+        | "annotation_type_declaration"
+        | "enum_declaration" => {
+            node.field("name").map(|name| format!("type:{}", name.text())).into_iter().collect()
         }
         _ => Vec::new(),
     }
