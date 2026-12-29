@@ -137,8 +137,10 @@ pub(crate) fn execute(
         OperationPolicy::Merge2(policy)
             if !git
                 && policy.directional_merge == "template-into-current"
-                && policy.preference.is_none()
-                && policy.add_template_only_nodes.is_none()
+                && matches!(
+                    policy.preference.as_deref(),
+                    None | Some("destination" | "template")
+                )
                 && policy.render_policy == "source-preserving"
                 && policy.extra.is_empty()
                 && policy.fallback_policy.as_deref().is_none_or(|p| p == "none") =>
