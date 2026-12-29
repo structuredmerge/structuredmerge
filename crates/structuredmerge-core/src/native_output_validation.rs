@@ -182,7 +182,15 @@ fn validate_partition(
             let segments: Vec<directional_render::DirectionalByteSegment> =
                 serde_json::from_value(raw.clone()).map_err(|_| Invalid)?;
             let verify = if operation.prefers_template() {
-                if result.profile.profile_id.as_deref() != Some(profiles::RUBY_STATEMENTS) {
+                if !matches!(
+                    result.profile.profile_id.as_deref(),
+                    Some(
+                        profiles::RUBY_STATEMENTS
+                            | profiles::YAML_MAPPING
+                            | profiles::YAML_DOCUMENT
+                            | profiles::JSON_NESTED
+                    )
+                ) {
                     return Err(Invalid);
                 }
                 directional_render::verify_directional_partition
@@ -317,7 +325,9 @@ fn validate_written<'a>(
         }
         Some(profiles::RUBY_STATEMENTS) => ruby_merge::profile::RUBY_PROFILE.separators().collect(),
         Some(profiles::TOML_DOCUMENT) => toml_merge::profile::TOML_PROFILE.separators().collect(),
-        Some(profiles::YAML_MAPPING) => yaml_merge::profile::YAML_PROFILE.separators().collect(),
+        Some(profiles::YAML_MAPPING | profiles::YAML_DOCUMENT) => {
+            yaml_merge::profile::YAML_PROFILE.separators().collect()
+        }
         _ => Vec::new(),
     };
     if written.all(|text| declared.contains(&text)) {

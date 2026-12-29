@@ -460,7 +460,7 @@ pub(crate) fn execute_native_operation_with_service(
                 (policy.directional_merge == "template-into-current"
                     || (family == "go" && policy.directional_merge == "select-incoming-exact"))
                     && policy.render_policy == "source-preserving"
-                    && if family == "ruby" {
+                    && if matches!(family, "ruby" | "yaml") {
                         matches!(
                             policy.preference.as_deref(),
                             None | Some("destination" | "template")
