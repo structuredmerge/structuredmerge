@@ -810,7 +810,7 @@ impl<'a> Builder<'a> {
         if span.start_byte < range.start
             || span.end_byte > range.end
             || self.source[span.start_byte..span.end_byte].contains('\n')
-            || self.profile.pair_fields.is_some()
+            || (self.profile.pair_fields.is_some() && group.level == "entries")
         {
             return None;
         }

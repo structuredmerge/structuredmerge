@@ -317,6 +317,7 @@ fn validate_written<'a>(
         }
         Some(profiles::RUBY_STATEMENTS) => ruby_merge::profile::RUBY_PROFILE.separators().collect(),
         Some(profiles::TOML_DOCUMENT) => toml_merge::profile::TOML_PROFILE.separators().collect(),
+        Some(profiles::YAML_MAPPING) => yaml_merge::profile::YAML_PROFILE.separators().collect(),
         _ => Vec::new(),
     };
     if written.all(|text| declared.contains(&text)) {
