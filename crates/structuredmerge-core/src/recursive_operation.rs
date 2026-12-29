@@ -179,15 +179,28 @@ pub(crate) fn execute(
             .zip(&refused)
             .filter(|(item, refusal)| !item.document.output().ok || refusal.is_some())
         {
-            let (code, message) = refusal.unwrap_or((
-                "parse.rejected_merged_as_text",
-                "the parser rejected this input; the files were merged as text",
-            ));
+            let (code, message) = match refusal {
+                Some((code, message)) => (*code, (*message).to_string()),
+                None => {
+                    let role = match item.source.descriptor().role {
+                        SourceRole::Base => "base",
+                        SourceRole::Ours => "ours",
+                        SourceRole::Theirs => "theirs",
+                        SourceRole::Incoming => "incoming",
+                        SourceRole::Current => "current",
+                        _ => "input",
+                    };
+                    (
+                        "parse.rejected_merged_as_text",
+                        format!("the parser rejected {role}; the files were merged as text"),
+                    )
+                }
+            };
             diagnostic(
                 &mut result,
                 PortableCategory::ParseError,
                 code,
-                message,
+                &message,
                 DiagnosticLayer::Parser,
                 vec![DiagnosticSourceRef {
                     source_id: item.source.descriptor().source_id.clone(),
