@@ -168,3 +168,14 @@ fn different_top_level_titles_keep_a_blank_line_between_sections() {
         "# Template Name\n\nx\n\n## Install\n\ni\n\n# My Name\n\ny\n\n## Usage\n\nu\n"
     );
 }
+
+#[test]
+fn double_blank_line_above_next_section_stays_above_inserted_section() {
+    let template = "# Title\n\ntemplate body\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n# Last\n\ntemplate ending\n";
+    let destination = "# Title\n\ncurrent body\n\n\n# Last\n\ncurrent ending";
+    let merged = merge_text_two_way(&tree, template, destination).unwrap();
+    assert_eq!(
+        merged,
+        "# Title\n\ncurrent body\n\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n# Last\n\ncurrent ending"
+    );
+}

@@ -2420,11 +2420,16 @@ impl<'a> Walk<'a> {
             .map_or(0, |below| blank_lines(below.text));
         let mut moved = false;
         let mut kept = 0;
-        for (template, index) in order {
+        let mut lifted_gap: Option<(usize, usize)> = None;
+        for (pos, &(template, index)) in order.iter().enumerate() {
             if !template {
                 kept += 1;
-                let parted =
-                    (moved && index == first).then(|| ours[index].without_gap(heading_gap));
+                let lifted = lifted_gap.take_if(|(at, _)| *at == index).map(|(_, gap)| gap);
+                let parted = if let Some(gap) = lifted {
+                    Some(ours[index].without_gap(gap))
+                } else {
+                    (moved && index == first).then(|| ours[index].without_gap(heading_gap))
+                };
                 let item = parted.as_ref().unwrap_or(&ours[index]);
                 self.begin_line(SourceRevision::Ours, item.node.range.start);
                 let twin = pair[index].map(|at| &theirs[at]);
@@ -2479,6 +2484,24 @@ impl<'a> Walk<'a> {
                 let start = ours[first].node.range.start;
                 self.emit(SourceRevision::Ours, start..start + heading_gap);
             }
+            let stripped = if level == "blocks" && lifted_gap.is_none() {
+                let next_ours = order[pos + 1..].iter().find_map(|&(t, idx)| (!t).then_some(idx));
+                next_ours.and_then(|next_idx| {
+                    let ours_gap = blank_lines(ours[next_idx].text);
+                    let theirs_gap = blank_lines(item.text);
+                    let ours_lines = ours[next_idx].text[..ours_gap].matches('\n').count();
+                    let theirs_lines = item.text[..theirs_gap].matches('\n').count();
+                    (ours_lines > theirs_lines && theirs_lines > 0).then(|| {
+                        let start = ours[next_idx].node.range.start;
+                        self.emit(SourceRevision::Ours, start..start + ours_gap);
+                        lifted_gap = Some((next_idx, ours_gap));
+                        item.without_gap(theirs_gap)
+                    })
+                })
+            } else {
+                None
+            };
+            let item = stripped.as_ref().unwrap_or(item);
             self.begin_line(SourceRevision::Theirs, item.node.range.start);
             let before = self.length;
             if replaces[index] {
