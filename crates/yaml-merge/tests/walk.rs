@@ -92,3 +92,36 @@ fn yaml_three_way_merges_cleanly_when_ours_lacks_final_newline() {
     assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{:?}", merged.conflicts);
     assert_eq!(merged.output.as_deref(), Some("stable: true\nours: 1\ntheirs: 2\n"));
 }
+
+#[test]
+fn yaml_template_adds_missing_block_and_flow_sequence_items() {
+    assert_eq!(
+        merge_text_two_way(&tree, "l:\n  - x\n  - z\n", "l:\n  - x\n  - y\n").as_deref(),
+        Ok("l:\n  - x\n  - z\n  - y\n")
+    );
+    assert_eq!(merge_text_two_way(&tree, "l: [x, z]\n", "l: [x]\n").as_deref(), Ok("l: [x, z]\n"));
+}
+
+#[test]
+fn yaml_block_sequence_of_mappings_does_not_bleed_lines_across_items() {
+    let template = "\
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+";
+    let destination = "\
+updates:
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: daily
+";
+    let merged = merge_text_two_way(&tree, template, destination).unwrap();
+    assert!(merged.contains("package-ecosystem: github-actions"), "{merged}");
+    assert!(merged.contains("package-ecosystem: bundler"), "{merged}");
+    assert!(merged.contains("interval: weekly"), "{merged}");
+    assert!(merged.contains("interval: daily"), "{merged}");
+    assert_eq!(merged.matches("schedule:").count(), 2, "{merged}");
+}
