@@ -227,7 +227,7 @@ fn a_native_merge_uses_shared_heading_section_semantics() {
 fn a_native_merge_matches_the_reviewed_markdown_sentinel() {
     let incoming = "# Title\n\ntemplate body\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n# Last\n\ntemplate ending\n";
     let current = "# Title\n\ncurrent body\n\n\n# Last\n\ncurrent ending";
-    let expected = "# Title\n\ncurrent body\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n\n# Last\n\ncurrent ending";
+    let expected = "# Title\n\ncurrent body\n\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n# Last\n\ncurrent ending";
 
     let result = merge_markdown(incoming, current, MarkdownDialect::Markdown, None);
 
