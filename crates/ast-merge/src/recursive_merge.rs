@@ -2865,6 +2865,28 @@ fn claim_clashes(root: &MergeNode) -> HashSet<String> {
     clashes
 }
 
+/// `theirs` as a merge adds it: without the children that only define what
+/// ours already does. Leaving one out renumbers the siblings that share its
+/// key, so their identities are neither side's as written.
+fn without_held(theirs: &MergeNode, held: &Claimed) -> MergeNode {
+    fn all_held(node: &MergeNode, held: &Claimed) -> bool {
+        if node.claims.iter().any(|claim| held.refuses(claim, false)) {
+            return true;
+        }
+        let MergeShape::Group { children, .. } = &node.shape else { return false };
+        let mut keyed = children.iter().filter(|child| child.key.is_some()).peekable();
+        keyed.peek().is_some() && keyed.all(|child| all_held(child, held))
+    }
+    let mut node = theirs.clone();
+    if let MergeShape::Group { children, .. } = &mut node.shape {
+        children.retain(|child| !all_held(child, held));
+        for child in children {
+            *child = without_held(child, held);
+        }
+    }
+    node
+}
+
 /// Whether a merged tree holds only identities one of the merged sides has,
 /// and declares no name twice that neither side declares twice. A merge that
 /// repeats a keyed child, invents one, or brings together two children that
@@ -2872,7 +2894,9 @@ fn claim_clashes(root: &MergeNode) -> HashSet<String> {
 pub fn identities_kept(output: &MergeNode, ours: &MergeNode, theirs: &MergeNode) -> bool {
     let (clash_ours, clash_theirs) = (name_clashes(ours), name_clashes(theirs));
     let (claims_ours, claims_theirs) = (claim_clashes(ours), claim_clashes(theirs));
-    let (ours, theirs) = (identities(ours), identities(theirs));
+    let added = identities(&without_held(theirs, &Claimed::of(None, ours)));
+    let (ours, mut theirs) = (identities(ours), identities(theirs));
+    theirs.extend(added);
     identities(output).iter().all(|identity| ours.contains(identity) || theirs.contains(identity))
         && name_clashes(output)
             .iter()

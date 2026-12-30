@@ -100,11 +100,24 @@ pub const TYPESCRIPT_PROFILE: MergeProfile = MergeProfile {
             rank: None,
         },
         member("abstract_method_signature", "method"),
-        member("public_field_definition", "field"),
+        KindRule {
+            kind: "public_field_definition",
+            key: KeyRule::With(|node| {
+                let label =
+                    if node.child_of_kind("static").is_some() { "static field" } else { "field" };
+                Some(format!("{label}:{}", node.field("name")?.text()))
+            }),
+            children: None,
+            rank: None,
+        },
         // The JavaScript grammar's name for a class field.
         KindRule {
             kind: "field_definition",
-            key: KeyRule::Field { label: "field", field: "property" },
+            key: KeyRule::With(|node| {
+                let label =
+                    if node.child_of_kind("static").is_some() { "static field" } else { "field" };
+                Some(format!("{label}:{}", node.field("property")?.text()))
+            }),
             children: None,
             rank: None,
         },

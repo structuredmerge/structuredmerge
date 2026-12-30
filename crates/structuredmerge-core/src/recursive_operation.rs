@@ -378,6 +378,22 @@ pub(crate) fn execute(
             "output_parse".into(),
             serde_json::to_value(CoreParseResult::from(output_parse)).unwrap(),
         );
+        if merged.floor.is_some() {
+            // The destination's lines stand, but a template addition may be
+            // missing: the caller has to know.
+            diagnostic(
+                &mut result,
+                PortableCategory::FallbackApplied,
+                "merge2.merged_as_text",
+                "the structured merge was rejected; the files were merged as text and template additions may be missing",
+                DiagnosticLayer::Provider,
+                vec![],
+            );
+            if let Some(DiagnosticRecord::Canonical(record)) = result.diagnostics.last_mut() {
+                record.severity = DiagnosticSeverity::Warning;
+                record.blocking = false;
+            }
+        }
         result.ok = true;
         result.output = Some(merged.output);
         result.verification.output_reparsed = Some(true);

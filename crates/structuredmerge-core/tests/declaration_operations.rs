@@ -156,3 +156,18 @@ fn text_needs_no_grammar() {
     let result = run(provider, profile, "text", "merge2", &["", ""]);
     assert_eq!(result.output.as_deref(), Some(""), "{:?}", result.diagnostics);
 }
+
+#[test]
+fn a_two_way_merge_that_falls_back_to_text_says_so() {
+    // The template's key cannot stand beside an indented mapping.
+    let texts = ["b: 1\n", "  a: 1\n"];
+    let result = run("kernel.yaml.document", "kernel.yaml.document.v1", "yaml", "merge2", &texts);
+    assert!(result.ok);
+    assert_eq!(result.output.as_deref(), Some(texts[1]));
+    let [DiagnosticRecord::Canonical(diagnostic)] = result.diagnostics.as_slice() else {
+        panic!("{:?}", result.diagnostics)
+    };
+    assert_eq!(diagnostic.code, "merge2.merged_as_text");
+    assert_eq!(diagnostic.severity, DiagnosticSeverity::Warning);
+    assert!(!diagnostic.blocking);
+}

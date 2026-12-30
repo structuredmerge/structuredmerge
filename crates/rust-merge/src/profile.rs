@@ -157,8 +157,9 @@ fn macro_key(node: &ProfileNode<'_>) -> Option<String> {
 }
 
 /// The names a Rust item binds in its module scope: imported symbols from
-/// `use` declarations, and type-namespace items (`struct`, `enum`, `union`,
-/// `type`, `trait`, `trait_alias`).
+/// `use` declarations, types (`struct`, `enum`, `union`, `type`, `trait`,
+/// `trait_alias`) and values (`fn`, `const`, `static`). A type and a value may
+/// share a name.
 fn rust_names(node: &ProfileNode<'_>) -> Vec<String> {
     match node.node.kind.as_str() {
         "use_declaration" => {
@@ -171,8 +172,22 @@ fn rust_names(node: &ProfileNode<'_>) -> Vec<String> {
             collect_use_bindings(text, None, &mut names);
             names
         }
-        "struct_item" | "enum_item" | "union_item" | "type_item" | "trait_item"
-        | "trait_alias_item" => {
+        "struct_item" => {
+            let Some(name) = node.field("name").map(|name| name.text()) else { return Vec::new() };
+            // A unit or tuple struct is also a value: its constructor.
+            let braced =
+                node.field("body").is_some_and(|body| body.node.kind == "field_declaration_list");
+            let value = (!braced).then(|| format!("value:{name}"));
+            std::iter::once(format!("type:{name}")).chain(value).collect()
+        }
+        "function_item" | "const_item" | "static_item" => node
+            .field("name")
+            .map(|name| name.text())
+            .filter(|name| *name != "_")
+            .map(|name| format!("value:{name}"))
+            .into_iter()
+            .collect(),
+        "enum_item" | "union_item" | "type_item" | "trait_item" | "trait_alias_item" => {
             node.field("name").map(|name| format!("type:{}", name.text())).into_iter().collect()
         }
         _ => Vec::new(),
