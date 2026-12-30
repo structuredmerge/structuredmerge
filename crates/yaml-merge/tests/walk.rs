@@ -151,7 +151,7 @@ fn a_yaml_item_that_changed_is_not_added_beside_itself() {
         (
             "s:\n  - name: Checkout\n    uses: actions/checkout@v5\n",
             "s:\n  - uses: actions/checkout@v4\n",
-            "s:\n  - uses: actions/checkout@v4\n",
+            "s:\n  - uses: actions/checkout@v4\n    name: Checkout\n",
         ),
         // An action used twice does not tell the two steps apart.
         (
@@ -215,4 +215,83 @@ fn yaml_items_edited_on_both_sides_merge_entry_by_entry() {
         &base.replace("run: a", "run: c"),
     );
     assert_eq!(merged.outcome, ThreeWayMergeOutcome::Conflict);
+}
+
+#[test]
+fn a_renamed_yaml_step_is_merged_with_the_one_that_runs_its_action() {
+    for (template, destination, expected) in [
+        (
+            "s:\n  - name: Checkout\n    uses: co@v5\n    with:\n      depth: 0\n",
+            "s:\n  - name: Get code\n    uses: co@v4\n    env:\n      Q: 1\n",
+            "s:\n  - name: Get code\n    uses: co@v4\n    with:\n      depth: 0\n    env:\n      Q: 1\n",
+        ),
+        // The two open with different entries, and are indented differently.
+        (
+            "s:\n  - name: Checkout\n    uses: co@v5\n    with:\n      depth: 0\n",
+            "s:\n    -   uses: co@v4\n        env:\n          Q: 1\n",
+            "s:\n    -   uses: co@v4\n        name: Checkout\n        with:\n          depth: 0\n        env:\n          Q: 1\n",
+        ),
+        (
+            "s:\n  - with:\n      depth: 0\n    uses: co@v5\n",
+            "s:\n  - uses: co@v4",
+            "s:\n  - uses: co@v4\n    with:\n      depth: 0\n",
+        ),
+        (
+            "s:\n  - with:\n      depth: 0\n      ref: x\n    uses: co@v5\n",
+            "s:\n  - uses: co@v4\n    with:\n      depth: 1\n",
+            "s:\n  - uses: co@v4\n    with:\n      depth: 1\n      ref: x\n",
+        ),
+    ] {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+    }
+    // A blank line or a comment above an item is above its dash.
+    assert_eq!(
+        merge_text_two_way(
+            &tree,
+            "s:\n  - run: a\n\n  - name: C\n    uses: co@v5\n    env: 1\n",
+            "s:\n  - run: a\n\n  - uses: co@v4\n",
+        )
+        .as_deref(),
+        Ok("s:\n  - run: a\n\n  - uses: co@v4\n    name: C\n    env: 1\n")
+    );
+    assert_eq!(
+        merge_text_two_way(
+            &tree,
+            "s:\n  - run: a\n  # t\n  - name: C\n    uses: co@v5\n    env: 1\n",
+            "s:\n  - run: a\n  # d\n  - uses: co@v4\n",
+        )
+        .as_deref(),
+        Ok("s:\n  - run: a\n  # d\n  - uses: co@v4\n    name: C\n    env: 1\n")
+    );
+
+    // One side renames the step, the other changes what it runs.
+    let base = "s:\n  - name: A\n    uses: co@v1\n    env: 1\n";
+    let (renamed, bumped) = (base.replace("A", "B"), base.replace("@v1", "@v2"));
+    let expected = Some(renamed.replace("@v1", "@v2"));
+    for (ours, theirs) in [(&renamed, &bumped), (&bumped, &renamed)] {
+        let merged = merge_text(&tree, base, ours, theirs);
+        assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{:?}", merged.conflicts);
+        assert_eq!(merged.output, expected);
+    }
+}
+
+#[test]
+fn a_negative_yaml_flow_item_is_not_its_positive() {
+    assert_eq!(
+        merge_text_two_way(&tree, "l: [1, -1]\n", "l: [1]\n").as_deref(),
+        Ok("l: [1, -1]\n")
+    );
+    assert_eq!(
+        merge_text_two_way(&tree, "l:\n  - 1\n  - -1\n", "l:\n  - 1\n").as_deref(),
+        Ok("l:\n  - 1\n  - -1\n")
+    );
+}
+
+#[test]
+fn a_yaml_block_item_is_not_added_to_a_flow_sequence() {
+    for (template, destination) in
+        [("b:\n  - main\n  - dev\n", "b: [main]\n"), ("b: [main, dev]\n", "b:\n  - main\n")]
+    {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(destination));
+    }
 }

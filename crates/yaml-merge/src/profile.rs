@@ -13,16 +13,17 @@
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 use ast_merge::recursive_merge::{MergeNode, MergeShape};
+use ast_merge::sibling_identity::ALIAS;
 
 const fn entries(via: &'static [&'static str]) -> Option<ChildGroupRule> {
     Some(ChildGroupRule { level: "entries", order: Unordered, separator: None, opening: &[], via })
 }
 
-const fn elements(
-    via: &'static [&'static str],
-    separator: Option<&'static str>,
-) -> Option<ChildGroupRule> {
-    Some(ChildGroupRule { level: "elements", order: Ordered, separator, opening: &[], via })
+/// The items of a sequence. Those of a flow sequence cannot stand among those
+/// of a block sequence.
+const fn elements(separator: Option<&'static str>) -> Option<ChildGroupRule> {
+    let level = if separator.is_some() { "elements:flow" } else { "elements" };
+    Some(ChildGroupRule { level, order: Ordered, separator, opening: &[], via: &[] })
 }
 
 const fn container(kind: &'static str, via: &'static [&'static str]) -> KindRule {
@@ -48,7 +49,7 @@ pub const YAML_PROFILE: MergeProfile = MergeProfile {
         KindRule {
             kind: "Psych::Nodes::Sequence",
             key: KeyRule::Content,
-            children: elements(&[], None),
+            children: elements(None),
             rank: None,
         },
         // tree-sitter.
@@ -57,7 +58,7 @@ pub const YAML_PROFILE: MergeProfile = MergeProfile {
         KindRule {
             kind: "block_sequence",
             key: KeyRule::Content,
-            children: elements(&[], None),
+            children: elements(None),
             rank: None,
         },
         KindRule {
@@ -69,7 +70,7 @@ pub const YAML_PROFILE: MergeProfile = MergeProfile {
         KindRule {
             kind: "flow_sequence",
             key: KeyRule::Content,
-            children: elements(&[], Some(",")),
+            children: elements(Some(",")),
             rank: None,
         },
         KindRule {
@@ -116,7 +117,9 @@ fn action<'a>(mapping: &ProfileNode<'a>) -> Option<&'a str> {
 fn sequence_item_key(item: &ProfileNode<'_>) -> Option<String> {
     let Some(mapping) = item_mapping(item) else {
         let text = item.text().trim();
-        let text = text.strip_prefix('-').map_or(text, str::trim_start);
+        // In a flow sequence a leading `-` is part of the scalar.
+        let block = item.node.kind == "block_sequence_item";
+        let text = text.strip_prefix('-').filter(|_| block).map_or(text, str::trim_start);
         return (!text.is_empty()).then(|| format!("item:{}", unquoted(text)));
     };
     for name in ["id", "name"] {
@@ -139,7 +142,7 @@ fn item_names(node: &ProfileNode<'_>) -> Vec<String> {
         return Vec::new();
     }
     let action = item_mapping(node).and_then(|mapping| action(&mapping));
-    action.map(|action| format!("uses:{action}")).into_iter().collect()
+    action.map(|action| format!("{ALIAS}uses:{action}")).into_iter().collect()
 }
 
 fn resolve_items(_source: &str, root: &mut MergeNode) -> Result<(), String> {
@@ -161,8 +164,8 @@ fn settle_items(node: &mut MergeNode) {
                 item.shape = MergeShape::Text;
                 continue;
             }
-            // The dash belongs to the first entry. Two items that open with
-            // different entries cannot be matched entry by entry.
+            // The dash belongs to the first entry: two items that open with
+            // different entries are not written alike.
             let first = children.first().and_then(|first| first.key.as_deref()).unwrap_or("-");
             *level = format!("{level}:{first}");
         }

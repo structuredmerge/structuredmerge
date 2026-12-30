@@ -39,6 +39,7 @@ pub mod merge_profile;
 pub mod native_analysis;
 pub mod owner_diff;
 pub mod recursive_merge;
+pub mod sibling_identity;
 pub mod typed_diff;
 
 pub const PACKAGE_NAME: &str = "ast-merge";
