@@ -630,7 +630,9 @@ fn java_key(node: &ProfileNode<'_>) -> Option<String> {
     let name = || node.field("name").map(|name| name.text());
     Some(match kind {
         "package_declaration" => label.to_owned(),
-        "static_initializer" | "block" => return whole(node),
+        // An initializer has no name: it is matched by its text, and by its
+        // place when that changed.
+        "static_initializer" | "block" => return None,
         "import_declaration" => squeezed(node.text().trim_end_matches(';')),
         "field_declaration" | "constant_declaration" => {
             format!("field:{}", variables(node).first()?)
