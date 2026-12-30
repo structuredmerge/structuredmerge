@@ -105,12 +105,20 @@ fn yaml_template_adds_missing_items_where_the_destination_has_none() {
         // The same items, quoted and in another order.
         ("l: [\"x\", z]\n", "l: [z, 'x']\n", "l: [z, 'x']\n"),
         ("m:\n  - r: 1\n  - r: 2\n", "m:\n  - r: 2\n  - r: 1\n", "m:\n  - r: 2\n  - r: 1\n"),
-        // An item with a name is not a value: both stay.
+        // So does an item with a name.
         (
             "s:\n  - name: Lint\n    run: l\n",
             "s:\n  - name: Mine\n    run: m\n",
-            "s:\n  - name: Lint\n    run: l\n  - name: Mine\n    run: m\n",
+            "s:\n  - name: Mine\n    run: m\n",
         ),
+        (
+            "s:\n  - name: Test\n  - name: Lint\n",
+            "s:\n  - name: Mine\n  - name: Test\n",
+            "s:\n  - name: Mine\n  - name: Test\n  - name: Lint\n",
+        ),
+        // The line that opens a list is not an item, with or without a
+        // comment above it.
+        ("# c\np:\n  - k\nd: 1\nf: 1\n", "f: 1\np:\n  - k\n", "f: 1\n# c\np:\n  - k\nd: 1\n"),
     ] {
         assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
     }
@@ -132,12 +140,22 @@ updates:
     schedule:
       interval: daily
 ";
-    let merged = merge_text_two_way(&tree, template, destination).unwrap();
-    assert!(merged.contains("package-ecosystem: github-actions"), "{merged}");
-    assert!(merged.contains("package-ecosystem: bundler"), "{merged}");
-    assert!(merged.contains("interval: weekly"), "{merged}");
-    assert!(merged.contains("interval: daily"), "{merged}");
-    assert_eq!(merged.matches("schedule:").count(), 2, "{merged}");
+    // The destination's own entry stands.
+    assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(destination));
+
+    // Below an entry both hold, the template's is added whole.
+    let destination = "\
+updates:
+  - package-ecosystem: bundler
+    directory: /
+    schedule:
+      interval: daily
+";
+    let template = destination.replace("daily", "monthly")
+        + template.strip_prefix("updates:\n").expect("the list's first line");
+    let expected = destination.to_owned()
+        + template.split_once("monthly\n").expect("the first entry's last line").1;
+    assert_eq!(merge_text_two_way(&tree, &template, destination).as_deref(), Ok(&*expected));
 }
 
 fn steps(items: &str) -> String {
@@ -328,15 +346,13 @@ fn yaml_items_that_say_different_things_are_different_items() {
     let step = |id: &str| format!("  - id: {id}\n    uses: build@v1\n");
     let (a, b) = (step("a"), step("b"));
     assert_eq!(
-        merge_text_two_way(&tree, &format!("s:\n{a}"), &format!("s:\n{b}")).unwrap(),
+        merge_text_two_way(&tree, &format!("s:\n{a}{b}"), &format!("s:\n{b}")).unwrap(),
         format!("s:\n{a}{b}")
     );
-    // Two steps of one job that run one action are still told apart.
+    // Two steps of one job that run one action are still told apart: the
+    // destination's is neither of them, and stands.
     let named = "s:\n  - name: x\n    uses: build@v1\n";
-    assert_eq!(
-        merge_text_two_way(&tree, &format!("s:\n{a}{b}"), named).unwrap(),
-        format!("s:\n{a}{b}  - name: x\n    uses: build@v1\n")
-    );
+    assert_eq!(merge_text_two_way(&tree, &format!("s:\n{a}{b}"), named).as_deref(), Ok(named));
 
     for (template, destination, expected) in [
         ("v: [true, \"true\"]\n", "v: [true]\n", "v: [true, \"true\"]\n"),

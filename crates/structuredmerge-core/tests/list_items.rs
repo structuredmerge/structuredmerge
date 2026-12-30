@@ -153,3 +153,20 @@ fn every_family_adds_the_same_items_of_a_templates_list() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn an_added_item_takes_the_layout_of_the_destinations_list() {
+    for family in FAMILIES.iter().filter(|family| family.name != "yaml") {
+        let write = |items: &[&str], lines: bool| (family.write)(items, lines);
+        for lines in [false, true] {
+            let result =
+                merge(family, &write(&["a", "b"], !lines), &write(&["a"], lines), "destination");
+            let mut expected = write(&["a", "b"], lines);
+            if !lines {
+                // The separator is the template's, which no space follows.
+                expected = expected.replace(", ", ",");
+            }
+            assert_eq!(result.output.as_deref(), Some(expected.as_str()), "{}", family.name);
+        }
+    }
+}

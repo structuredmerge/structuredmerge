@@ -559,9 +559,70 @@ pub fn merge_trees(
 }
 
 /// Begins the key of a list's item that is known only by its value, such as a
-/// YAML scalar. A two-way merge does not add such an item where the preferred
-/// side has one of its own.
+/// YAML scalar. An item with any other key has a name.
 pub const VALUE: &str = "value:";
+
+/// What a child of a list is to a two-way merge.
+#[derive(Clone, Copy, PartialEq)]
+enum ListItem<'t> {
+    /// A comment, or a line that opens or closes the list.
+    NoItem,
+    /// An item known by its value, without the comment above it.
+    Value(&'t str),
+    /// An item with a name of its own, such as a workflow step.
+    Named(&'t str),
+}
+
+/// A text without the space around it and the comment lines above it.
+fn without_comments(text: &str) -> &str {
+    let mut text = text.trim();
+    while text.starts_with('#') || text.starts_with("//") {
+        text = text.split_once('\n').map_or("", |(_, below)| below.trim_start());
+    }
+    text
+}
+
+/// Whether each item of a separated list begins a line. `None` for any other
+/// list, and for one without items.
+fn on_lines(source: &str, items: &[Item<'_>]) -> Option<bool> {
+    let first = items.iter().find(|item| item.node.tail.is_some())?;
+    Some(source[..first.node.range.start].ends_with('\n'))
+}
+
+/// The first of `children` that is not blank, when it is no item: the line
+/// that opens the list, or closes it when read from the end.
+fn delimiter<'t, 'a: 't>(
+    mut children: impl Iterator<Item = (usize, &'t Item<'a>)>,
+    items: &[ListItem<'_>],
+) -> Option<usize> {
+    let (index, _) = children.find(|(_, child)| !child.text.trim().is_empty())?;
+    items.get(index).is_some_and(|item| *item == ListItem::NoItem).then_some(index)
+}
+
+/// What each child of a list is. The items of a separated list have a tail,
+/// but for those that share a line; those of a YAML block sequence have a
+/// dash.
+fn list_items<'t>(items: &'t [Item<'_>]) -> Vec<ListItem<'t>> {
+    let separated = items.iter().any(|item| item.node.tail.is_some());
+    let opener = items.iter().position(|item| !item.text.trim().is_empty());
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            if let Some(key) = item.node.key.as_deref() {
+                return key.strip_prefix(VALUE).map_or(ListItem::Named(key), ListItem::Value);
+            }
+            let text = without_comments(item.text);
+            let is_item = item.node.tail.is_some()
+                || if separated {
+                    Some(index) != opener && index + 1 != items.len() && !text.starts_with("/*")
+                } else {
+                    text.starts_with('-')
+                };
+            if is_item && !text.is_empty() { ListItem::Value(text) } else { ListItem::NoItem }
+        })
+        .collect()
+}
 
 /// Largest longest-common-subsequence table built for one child group.
 const MAX_LCS_CELLS: usize = 4_000_000;
@@ -600,33 +661,6 @@ impl Item<'_> {
         }
     }
 
-    /// Whether a two-way merge knows the item by its place among its
-    /// siblings when its counterpart is not found: it has no key, or its key
-    /// is only its value.
-    fn is_placed(&self) -> bool {
-        self.id.is_none() || self.node.key.as_deref().is_some_and(|key| key.starts_with(VALUE))
-    }
-
-    /// The value of a list's item: its text without the comment above it, or
-    /// the value its profile reads there. `None` for an item with a key of
-    /// its own, and for what is no item: a comment or a delimiter.
-    fn list_value(&self) -> Option<&str> {
-        if let Some(key) = &self.node.key {
-            return key.strip_prefix(VALUE);
-        }
-        let comment = |text: &str| ["#", "//", "/*"].iter().any(|mark| text.starts_with(mark));
-        let mut text = self.text.trim();
-        if self.node.tail.is_none()
-            && (text.is_empty() || comment(text) || text.starts_with(['[', ']']))
-        {
-            return None;
-        }
-        while text.starts_with('#') || text.starts_with("//") {
-            text = text.split_once('\n')?.1.trim_start();
-        }
-        Some(text)
-    }
-
     fn same_identity(&self, other: &Item<'_>) -> bool {
         self.identity() == other.identity()
     }
@@ -637,6 +671,25 @@ impl Item<'_> {
 }
 
 impl<'a> Item<'a> {
+    /// A list's item without its indentation, the comment above it and what
+    /// follows its separator: what is left can stand on a line of any list.
+    fn inline(&self) -> Item<'a> {
+        let mut item = self.clone();
+        let Some(tail) = &mut item.node.tail else { return item };
+        tail.end = tail.separator.end;
+        let text = without_comments(self.text);
+        let start = self.node.range.start + self.text.trim_end().len() - text.len();
+        item.node.range.start = start;
+        item.text = &self.text[start - self.node.range.start..];
+        if let MergeShape::Group { children, .. } = &mut item.node.shape {
+            children.retain(|child| child.range.end > start);
+            if let Some(first) = children.first_mut() {
+                first.range.start = first.range.start.max(start);
+            }
+        }
+        item
+    }
+
     /// The item without the `gap` bytes of blank lines it begins with.
     fn without_gap(&self, gap: usize) -> Item<'a> {
         let mut item = self.clone();
@@ -1135,6 +1188,15 @@ impl<'a> Walk<'a> {
             && let Some(at) = self.sources.ours.find('\n')
         {
             self.emit(SourceRevision::Ours, at..at + 1);
+        }
+    }
+
+    /// Write an indentation with spaces and tabs copied from the template.
+    fn copy_space(&mut self, indent: &str) {
+        for space in indent.chars() {
+            if let Some(at) = self.sources.theirs.find(space) {
+                self.emit(SourceRevision::Theirs, at..at + 1);
+            }
         }
     }
 
@@ -2398,6 +2460,30 @@ impl<'a> Walk<'a> {
         let MergeMode::TwoWay { prefer_template, add_template_only } = self.mode else {
             return;
         };
+        let list = plain_level(level) == "elements";
+        let lines = (on_lines(self.sources.ours, ours), on_lines(self.sources.theirs, theirs));
+        // One side writes the list on one line and the other on several, or
+        // the template's is empty: the destination's layout stands.
+        let relaid = list && lines.0.is_some() && lines.0 != lines.1;
+        let inline = relaid.then(|| theirs.iter().map(Item::inline).collect::<Vec<_>>());
+        let theirs = inline.as_deref().unwrap_or(theirs);
+        let indent = ours
+            .iter()
+            .find(|item| item.node.tail.is_some())
+            .filter(|_| relaid && lines.0 == Some(true))
+            .and_then(|item| Self::line_indent(self.sources.ours, &item.node.range))
+            .unwrap_or_default();
+        if relaid
+            && let Some(group) = self.siblings.last_mut()
+            && let Some((_, spare)) = &mut group.spare
+            && let Some(separator) = theirs
+                .iter()
+                .chain(ours)
+                .filter_map(|item| item.node.tail.as_ref())
+                .find(|tail| tail.separator.start == spare.start)
+        {
+            spare.end = separator.separator.end;
+        }
         let mut pair = matched(ours, theirs);
         let mut paired = vec![false; theirs.len()];
         for at in pair.iter().flatten() {
@@ -2408,16 +2494,33 @@ impl<'a> Walk<'a> {
         let mut dropped_theirs = vec![false; theirs.len()];
         let mut replaces = vec![false; theirs.len()];
         let (mut ours_at, mut theirs_at) = (0, 0);
-        let anchors = pair.clone();
         // A list's item is the same item wherever each side has it.
-        let list = plain_level(level) == "elements";
-        for index in if list { 0..ours.len() } else { 0..0 } {
-            let Some(value) = ours[index].list_value().filter(|_| pair[index].is_none()) else {
+        let (ours_items, theirs_items) =
+            if list { (list_items(ours), list_items(theirs)) } else { (Vec::new(), Vec::new()) };
+        // The lines that open the two lists are one line, as are those that
+        // close them.
+        for (index, at) in [
+            delimiter(ours.iter().enumerate(), &ours_items)
+                .zip(delimiter(theirs.iter().enumerate(), &theirs_items)),
+            delimiter(ours.iter().enumerate().rev(), &ours_items)
+                .zip(delimiter(theirs.iter().enumerate().rev(), &theirs_items)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if pair[index].is_none() && !paired[at] {
+                pair[index] = Some(at);
+                paired[at] = true;
+            }
+        }
+        let anchors = pair.clone();
+        for (index, item) in ours_items.iter().enumerate() {
+            if pair[index].is_some() || *item == ListItem::NoItem {
                 continue;
-            };
-            let found = (0..theirs.len())
-                .find(|at| !paired[*at] && theirs[*at].list_value() == Some(value));
-            if let Some(at) = found {
+            }
+            if let Some(at) =
+                (0..theirs.len()).find(|at| !paired[*at] && theirs_items[*at] == *item)
+            {
                 pair[index] = Some(at);
                 paired[at] = true;
             }
@@ -2428,24 +2531,23 @@ impl<'a> Walk<'a> {
             let (ours_to, theirs_to) = stable.unwrap_or((ours.len(), theirs.len()));
             // In a list, items are compared with items, and the comments and
             // delimiters between them with each other.
-            for of_items in if list { &[true, false][..] } else { &[false][..] } {
-                let run =
-                    |items: &[Item<'a>], range: Range<usize>, taken: &dyn Fn(usize) -> bool| {
-                        range
-                            .filter(|index| {
-                                let item = &items[*index];
-                                if list {
-                                    !taken(*index)
-                                        && item.is_placed()
-                                        && item.list_value().is_some() == *of_items
-                                } else {
-                                    item.id.is_none()
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                    };
-                let ours_run = run(ours, ours_at..ours_to, &|index| pair[index].is_some());
-                let theirs_run = run(theirs, theirs_at..theirs_to, &|at| paired[at]);
+            for values in if list { &[true, false][..] } else { &[false][..] } {
+                let run = |items: &[Item<'a>], kinds: &[ListItem<'_>], range: Range<usize>| {
+                    range
+                        .filter(|index| match kinds.get(*index) {
+                            Some(ListItem::Value(_)) => *values,
+                            Some(ListItem::NoItem) => !*values,
+                            Some(ListItem::Named(_)) => false,
+                            None => items[*index].id.is_none(),
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let mut ours_run = run(ours, &ours_items, ours_at..ours_to);
+                let mut theirs_run = run(theirs, &theirs_items, theirs_at..theirs_to);
+                if list {
+                    ours_run.retain(|index| pair[*index].is_none());
+                    theirs_run.retain(|at| !paired[*at]);
+                }
                 if ours_run.len() == theirs_run.len() {
                     for (index, at) in ours_run.into_iter().zip(theirs_run) {
                         pair[index] = Some(at);
@@ -2460,8 +2562,34 @@ impl<'a> Walk<'a> {
                     }
                 }
             }
+            // Where the destination has an item of its own, named or not, the
+            // template's are not added beside it.
+            let own = |items: &[ListItem<'_>],
+                       range: Range<usize>,
+                       taken: &dyn Fn(usize) -> bool| {
+                range
+                    .filter(|index| !taken(*index))
+                    .filter(|index| items.get(*index).is_some_and(|item| *item != ListItem::NoItem))
+                    .collect::<Vec<_>>()
+            };
+            if !prefer_template
+                && !own(&ours_items, ours_at..ours_to, &|index| pair[index].is_some()).is_empty()
+            {
+                own(&theirs_items, theirs_at..theirs_to, &|at| paired[at])
+                    .into_iter()
+                    .for_each(|at| dropped_theirs[at] = true);
+            }
             let Some((ours_to, theirs_to)) = stable else { break };
             (ours_at, theirs_at) = (ours_to + 1, theirs_to + 1);
+        }
+        if relaid {
+            for at in (0..theirs.len()).filter(|at| theirs_items[*at] == ListItem::NoItem) {
+                dropped_theirs[at] = true;
+                replaces[at] = false;
+            }
+            for (index, dropped) in dropped_ours.iter_mut().enumerate() {
+                *dropped &= ours_items[index] != ListItem::NoItem;
+            }
         }
         // A keyed child that moved is still the same child.
         for (index, item) in ours.iter().enumerate() {
@@ -2667,7 +2795,9 @@ impl<'a> Walk<'a> {
                 };
                 let item = parted.as_ref().unwrap_or(&ours[index]);
                 self.begin_line(SourceRevision::Ours, item.node.range.start);
-                let twin = pair[index].map(|at| &theirs[at]);
+                let twin = pair[index]
+                    .filter(|at| !relaid || ours_items[index] != theirs_items[*at])
+                    .map(|at| &theirs[at]);
                 let was_added = added.take();
                 let below = was_added.and_then(|at| theirs.get(at + 1));
                 let gap = below.map_or(0, |below| blank_lines(below.text));
@@ -2751,6 +2881,12 @@ impl<'a> Walk<'a> {
             let item = stripped.as_ref().unwrap_or(item);
             self.begin_line(SourceRevision::Theirs, item.node.range.start);
             let before = self.length;
+            if !indent.is_empty()
+                && self.length > 0
+                && self.emitted_since(self.length - 1).ends_with('\n')
+            {
+                self.copy_space(indent);
+            }
             if replaces[index] {
                 let path = Self::child_path(path, item);
                 self.decide(&path, level, item.text, "preference_template");
