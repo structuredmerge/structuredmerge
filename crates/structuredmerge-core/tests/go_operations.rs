@@ -183,10 +183,7 @@ fn a_conflict_is_scoped_to_its_line_and_the_rest_of_the_file_is_merged() {
 
     assert!(!result.ok);
     assert_eq!(result.output, None);
-    assert_eq!(
-        result.conflicted_output.as_deref(),
-        fixture["expected_conflicted_output"]["rust_host"].as_str()
-    );
+    assert_eq!(result.conflicted_output.as_deref(), fixture["expected_conflicted_output"].as_str());
     assert_eq!(result.render_report["strategy"], "scoped-conflict-review");
     assert_eq!(result.render_report["artifact_kind"], "unresolved-conflict-review");
     assert_eq!(result.render_report["outside_conflicts"], "merged");
@@ -249,7 +246,7 @@ fn a_deletion_merges_with_an_edit_elsewhere() {
     let (result, request) = run(request("merge3", &[base, ours, theirs]));
 
     assert!(result.ok, "{:?}", result.diagnostics);
-    assert_eq!(result.output.as_deref(), fixture["rust_host_expected"]["output"].as_str());
+    assert_eq!(result.output.as_deref(), fixture["expected"]["output"].as_str());
     assert_eq!(result.verification.output_reparsed, Some(true));
     assert!(!result.verification.retained_source_regions.as_ref().unwrap().is_empty());
     result.validate_against(&request).unwrap();

@@ -10,9 +10,5 @@
   "expected": {
     "outcome": "clean",
     "output": "// docs b\nfn b() {}\n// docs a\nfn a() {}\n// docs c\nfn c() {}\n// docs x\nfn x() {}\n"
-  },
-  "ruby_native_expected": {
-    "outcome": "render_failure",
-    "diagnostic_category": "render_failure"
   }
 }

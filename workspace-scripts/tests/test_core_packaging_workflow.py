@@ -7,7 +7,7 @@ import subprocess
 import unittest
 
 
-REVIEWED_FIXTURES_REVISION = "eceb67097f9f80343102118e4df219538861a007"
+REVIEWED_FIXTURES_REVISION = "76026a37edeb66a3965cb6ce5a74eb6f93c7ae28"
 
 
 class CorePackagingWorkflowTest(unittest.TestCase):

@@ -158,7 +158,7 @@ fn documented_owner_deletion_with_independent_edit_merges_cleanly_on_both_backen
         "../../../fixtures/polyglot/typed-core/typescript_merge3_delete_documented_owner_with_independent_edit.json",
     );
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let expected = fixture["rust_host_expected"]["output"].as_str().unwrap();
+    let expected = fixture["expected"]["output"].as_str().unwrap();
     let call = json!({"call": "typescript_common_merge3", "input": {
         "dialect": "typescript",
         "base": fixture["input"]["base"], "ours": fixture["input"]["ours"],

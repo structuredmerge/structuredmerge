@@ -9,7 +9,7 @@
   },
   "expected": {
     "outcome": "clean",
-    "output": "// middle\nfn middle() {}\n\n",
+    "output": "// middle\nfn middle() {}\n",
     "surviving_owner_path": "/function:middle"
   }
 }

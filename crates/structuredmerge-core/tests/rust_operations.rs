@@ -841,7 +841,7 @@ fn common_rust_syn_operation_rehomes_comment_and_preserves_separator() {
     operation.parser_selection.backend = Some("rust.syn.core-test".into());
     let (result, request) = run(operation);
 
-    let expected = &fixture["rust_host_expected"]["rust_syn"];
+    let expected = &fixture["expected"];
     assert!(result.ok, "{:?}", result.diagnostics);
     assert_eq!(result.output.as_deref(), expected["output"].as_str());
     assert!(result.conflicts.is_empty());
@@ -1053,10 +1053,7 @@ fn rust_syn_conflict_review_uses_native_owner_ranges() {
     let (result, _) = run(operation);
 
     assert!(!result.ok);
-    assert_eq!(
-        result.conflicted_output.as_deref(),
-        fixture["expected_conflicted_output"]["rust_syn"].as_str()
-    );
+    assert_eq!(result.conflicted_output.as_deref(), fixture["expected_conflicted_output"].as_str());
     assert_eq!(result.render_report.get("strategy"), Some(&json!("scoped-conflict-review")));
 }
 

@@ -10,10 +10,5 @@
   "expected": {
     "outcome": "clean",
     "output": "//! Updated crate docs\n\n// docs b\nfn b() {}\n// docs a\nfn a() {}\n"
-  },
-  "ruby_native_expected": {
-    "outcome": "conflict",
-    "diagnostic_category": "merge_conflict",
-    "conflict_category": "unmanaged_source_change"
   }
 }

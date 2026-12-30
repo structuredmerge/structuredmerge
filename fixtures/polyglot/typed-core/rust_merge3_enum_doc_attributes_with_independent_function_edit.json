@@ -10,9 +10,5 @@
   "expected": {
     "outcome": "clean",
     "output": "/// State for the worker.\n#[non_exhaustive]\nenum State {\n    /// Ready to work.\n    Ready,\n    /// Actively working.\n    Running,\n    Waiting,\n}\n\nfn helper() -> usize { 2 }\n"
-  },
-  "ruby_native_expected": {
-    "outcome": "clean",
-    "output": "/// State for the worker.\n#[non_exhaustive]\nenum State {\n    /// Ready to work.\n    Ready,\n    /// Actively working.\n    Running,\n    Waiting,\n}\n\nfn helper() -> usize { 2 }\n"
   }
 }

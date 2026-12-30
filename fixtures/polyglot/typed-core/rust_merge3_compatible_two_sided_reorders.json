@@ -9,7 +9,6 @@
   },
   "expected": {
     "outcome": "clean",
-    "output": "// docs for b\nfn b() { 2 }\n// docs for a\nfn a() { 1 }\n// docs for d\nfn d() { 2 }\n// docs for c\nfn c() { 1 }\n",
-    "ruby_native_output": "// docs for b\nfn b() { 2 }\n// docs for a\nfn a() { 1 }\n// docs for c\nfn c() { 1 }\n// docs for d\nfn d() { 2 }\n"
+    "output": "// docs for b\nfn b() { 2 }\n// docs for a\nfn a() { 1 }\n// docs for d\nfn d() { 2 }\n// docs for c\nfn c() { 1 }\n"
   }
 }

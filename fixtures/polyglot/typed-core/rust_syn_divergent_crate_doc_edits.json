@@ -11,9 +11,5 @@
     "outcome": "conflict",
     "diagnostic_category": "merge_conflict",
     "conflict_category": "edit_edit"
-  },
-  "ruby_native_expected": {
-    "outcome": "conflict",
-    "diagnostic_category": "merge_conflict"
   }
 }

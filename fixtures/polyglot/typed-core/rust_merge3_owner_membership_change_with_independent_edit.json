@@ -10,22 +10,5 @@
   "expected": {
     "outcome": "clean",
     "output": "/// Alpha owner.\nfn alpha() { 2 }\n\n/// Beta owner.\nfn beta() { 1 }\n\n// New owner.\nfn added() { 1 }\n"
-  },
-  "ruby_native_expected": {
-    "outcome": "conflict",
-    "diagnostic_category": "merge_conflict",
-    "conflict_category": "unmanaged_source_change"
-  },
-  "rust_host_expected": {
-    "rust_tslp": {
-      "outcome": "conflict",
-      "diagnostic_category": "merge_conflict",
-      "diagnostic_code": "rust.membership_with_owner_edit",
-      "conflict_category": "ownership"
-    },
-    "rust_syn": {
-      "outcome": "clean",
-      "output": "/// Alpha owner.\nfn alpha() { 2 }\n\n/// Beta owner.\nfn beta() { 1 }\n\n// New owner.\nfn added() { 1 }\n\n"
-    }
   }
 }
