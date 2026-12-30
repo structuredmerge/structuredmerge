@@ -318,6 +318,12 @@ fn a_toml_list_item_moves_with_its_comment_and_is_not_repeated() {
             "x = [\n  1,\n  # mine\n]\n",
             "x = [\n  1,\n  2,\n  # mine\n]\n",
         ),
+        // An item with a comment above it still divides the list.
+        (
+            "x = [\n  1,\n  2,\n  3,\n  4,\n]\n",
+            "x = [\n  1,\n  9,\n  # three\n  3,\n]\n",
+            "x = [\n  1,\n  9,\n  # three\n  3,\n  4,\n]\n",
+        ),
     ] {
         assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
     }

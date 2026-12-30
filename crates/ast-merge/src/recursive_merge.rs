@@ -564,22 +564,29 @@ pub const VALUE: &str = "value:";
 
 /// What a child of a list is to a two-way merge.
 #[derive(Clone, Copy, PartialEq)]
-enum ListItem<'t> {
+enum ListItem {
     /// A comment, or a line that opens or closes the list.
     NoItem,
     /// An item known by its value, without the comment above it.
-    Value(&'t str),
+    Value,
     /// An item with a name of its own, such as a workflow step.
-    Named(&'t str),
+    Named,
 }
 
-/// A text without the space around it and the comment lines above it.
+/// A text without the space around it and the comments above it. Empty when
+/// there is nothing else.
 fn without_comments(text: &str) -> &str {
     let mut text = text.trim();
-    while text.starts_with('#') || text.starts_with("//") {
-        text = text.split_once('\n').map_or("", |(_, below)| below.trim_start());
+    loop {
+        let below = if text.starts_with('#') || text.starts_with("//") {
+            text.split_once('\n').map_or("", |(_, below)| below)
+        } else if text.starts_with("/*") {
+            text.split_once("*/").map_or("", |(_, below)| below)
+        } else {
+            return text;
+        };
+        text = below.trim_start();
     }
-    text
 }
 
 /// Whether each item of a separated list begins a line. `None` for any other
@@ -593,35 +600,49 @@ fn on_lines(source: &str, items: &[Item<'_>]) -> Option<bool> {
 /// that opens the list, or closes it when read from the end.
 fn delimiter<'t, 'a: 't>(
     mut children: impl Iterator<Item = (usize, &'t Item<'a>)>,
-    items: &[ListItem<'_>],
+    items: &[ListItem],
 ) -> Option<usize> {
     let (index, _) = children.find(|(_, child)| !child.text.trim().is_empty())?;
     items.get(index).is_some_and(|item| *item == ListItem::NoItem).then_some(index)
 }
 
-/// What each child of a list is. The items of a separated list have a tail,
-/// but for those that share a line; those of a YAML block sequence have a
-/// dash.
-fn list_items<'t>(items: &'t [Item<'_>]) -> Vec<ListItem<'t>> {
+/// What each child of a list is, with the identity of its value given to an
+/// item that has no key. The items of a separated list have a tail, but for
+/// those that share a line; those of a YAML block sequence have a dash.
+fn list_items<'a>(items: &[Item<'a>]) -> (Vec<Item<'a>>, Vec<ListItem>) {
     let separated = items.iter().any(|item| item.node.tail.is_some());
     let opener = items.iter().position(|item| !item.text.trim().is_empty());
+    let mut seen = HashMap::<&str, usize>::new();
     items
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            if let Some(key) = item.node.key.as_deref() {
-                return key.strip_prefix(VALUE).map_or(ListItem::Named(key), ListItem::Value);
+            if let Some(key) = &item.node.key {
+                let value = key.starts_with(VALUE);
+                return (item.clone(), if value { ListItem::Value } else { ListItem::Named });
             }
-            let text = without_comments(item.text);
-            let is_item = item.node.tail.is_some()
-                || if separated {
-                    Some(index) != opener && index + 1 != items.len() && !text.starts_with("/*")
-                } else {
-                    text.starts_with('-')
-                };
-            if is_item && !text.is_empty() { ListItem::Value(text) } else { ListItem::NoItem }
+            let mut text = without_comments(item.text);
+            if text.is_empty() && item.node.tail.is_some() {
+                // Ruby's `//` is a regular expression.
+                text = item.text.trim();
+            }
+            let is_item = !text.is_empty()
+                && (item.node.tail.is_some()
+                    || if separated {
+                        Some(index) != opener && index + 1 != items.len()
+                    } else {
+                        text.starts_with('-')
+                    });
+            let mut item = item.clone();
+            if !is_item {
+                return (item, ListItem::NoItem);
+            }
+            let occurrence = seen.entry(text).or_default();
+            *occurrence += 1;
+            item.id = Some(format!("{VALUE}{text}#{occurrence}"));
+            (item, ListItem::Value)
         })
-        .collect()
+        .unzip()
 }
 
 /// Largest longest-common-subsequence table built for one child group.
@@ -2484,6 +2505,11 @@ impl<'a> Walk<'a> {
         {
             spare.end = separator.separator.end;
         }
+        let known = list.then(|| (list_items(ours), list_items(theirs)));
+        let (ours, ours_items, theirs, theirs_items) = match &known {
+            Some((ours, theirs)) => (&*ours.0, &*ours.1, &*theirs.0, &*theirs.1),
+            None => (ours, &[][..], theirs, &[][..]),
+        };
         let mut pair = matched(ours, theirs);
         let mut paired = vec![false; theirs.len()];
         for at in pair.iter().flatten() {
@@ -2494,16 +2520,13 @@ impl<'a> Walk<'a> {
         let mut dropped_theirs = vec![false; theirs.len()];
         let mut replaces = vec![false; theirs.len()];
         let (mut ours_at, mut theirs_at) = (0, 0);
-        // A list's item is the same item wherever each side has it.
-        let (ours_items, theirs_items) =
-            if list { (list_items(ours), list_items(theirs)) } else { (Vec::new(), Vec::new()) };
         // The lines that open the two lists are one line, as are those that
         // close them.
         for (index, at) in [
-            delimiter(ours.iter().enumerate(), &ours_items)
-                .zip(delimiter(theirs.iter().enumerate(), &theirs_items)),
-            delimiter(ours.iter().enumerate().rev(), &ours_items)
-                .zip(delimiter(theirs.iter().enumerate().rev(), &theirs_items)),
+            delimiter(ours.iter().enumerate(), ours_items)
+                .zip(delimiter(theirs.iter().enumerate(), theirs_items)),
+            delimiter(ours.iter().enumerate().rev(), ours_items)
+                .zip(delimiter(theirs.iter().enumerate().rev(), theirs_items)),
         ]
         .into_iter()
         .flatten()
@@ -2514,13 +2537,13 @@ impl<'a> Walk<'a> {
             }
         }
         let anchors = pair.clone();
-        for (index, item) in ours_items.iter().enumerate() {
-            if pair[index].is_some() || *item == ListItem::NoItem {
-                continue;
-            }
-            if let Some(at) =
-                (0..theirs.len()).find(|at| !paired[*at] && theirs_items[*at] == *item)
-            {
+        // A list's item is the same item wherever each side has it.
+        let mut elsewhere = (0..theirs_items.len())
+            .filter(|at| !paired[*at])
+            .filter_map(|at| Some((theirs[at].id.as_deref()?, at)))
+            .collect::<HashMap<_, _>>();
+        for index in (0..ours_items.len()).filter(|index| anchors[*index].is_none()) {
+            if let Some(at) = ours[index].id.as_deref().and_then(|id| elsewhere.remove(id)) {
                 pair[index] = Some(at);
                 paired[at] = true;
             }
@@ -2532,18 +2555,18 @@ impl<'a> Walk<'a> {
             // In a list, items are compared with items, and the comments and
             // delimiters between them with each other.
             for values in if list { &[true, false][..] } else { &[false][..] } {
-                let run = |items: &[Item<'a>], kinds: &[ListItem<'_>], range: Range<usize>| {
+                let run = |items: &[Item<'a>], kinds: &[ListItem], range: Range<usize>| {
                     range
                         .filter(|index| match kinds.get(*index) {
-                            Some(ListItem::Value(_)) => *values,
+                            Some(ListItem::Value) => *values,
                             Some(ListItem::NoItem) => !*values,
-                            Some(ListItem::Named(_)) => false,
+                            Some(ListItem::Named) => false,
                             None => items[*index].id.is_none(),
                         })
                         .collect::<Vec<_>>()
                 };
-                let mut ours_run = run(ours, &ours_items, ours_at..ours_to);
-                let mut theirs_run = run(theirs, &theirs_items, theirs_at..theirs_to);
+                let mut ours_run = run(ours, ours_items, ours_at..ours_to);
+                let mut theirs_run = run(theirs, theirs_items, theirs_at..theirs_to);
                 if list {
                     ours_run.retain(|index| pair[*index].is_none());
                     theirs_run.retain(|at| !paired[*at]);
@@ -2564,18 +2587,16 @@ impl<'a> Walk<'a> {
             }
             // Where the destination has an item of its own, named or not, the
             // template's are not added beside it.
-            let own = |items: &[ListItem<'_>],
-                       range: Range<usize>,
-                       taken: &dyn Fn(usize) -> bool| {
+            let own = |items: &[ListItem], range: Range<usize>, taken: &dyn Fn(usize) -> bool| {
                 range
                     .filter(|index| !taken(*index))
                     .filter(|index| items.get(*index).is_some_and(|item| *item != ListItem::NoItem))
                     .collect::<Vec<_>>()
             };
             if !prefer_template
-                && !own(&ours_items, ours_at..ours_to, &|index| pair[index].is_some()).is_empty()
+                && !own(ours_items, ours_at..ours_to, &|index| pair[index].is_some()).is_empty()
             {
-                own(&theirs_items, theirs_at..theirs_to, &|at| paired[at])
+                own(theirs_items, theirs_at..theirs_to, &|at| paired[at])
                     .into_iter()
                     .for_each(|at| dropped_theirs[at] = true);
             }
@@ -2796,7 +2817,7 @@ impl<'a> Walk<'a> {
                 let item = parted.as_ref().unwrap_or(&ours[index]);
                 self.begin_line(SourceRevision::Ours, item.node.range.start);
                 let twin = pair[index]
-                    .filter(|at| !relaid || ours_items[index] != theirs_items[*at])
+                    .filter(|at| !relaid || ours[index].id != theirs[*at].id)
                     .map(|at| &theirs[at]);
                 let was_added = added.take();
                 let below = was_added.and_then(|at| theirs.get(at + 1));

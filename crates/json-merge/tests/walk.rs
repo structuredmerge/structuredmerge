@@ -285,3 +285,12 @@ fn a_json_template_adds_members_to_an_object_on_one_line() {
         Ok("{\"b\": 5, \"a\": 7, \"c\": 3}\n")
     );
 }
+
+#[test]
+fn a_json5_item_is_the_same_item_below_a_block_comment() {
+    let destination = "{\n  k: [\n    /* why */\n    2,\n    1\n  ]\n}\n";
+    assert_eq!(
+        merge_text_two_way(&json5, "{\n  k: [1, 2]\n}\n", destination).as_deref(),
+        Ok(destination)
+    );
+}

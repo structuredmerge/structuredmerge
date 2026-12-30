@@ -105,6 +105,12 @@ fn yaml_template_adds_missing_items_where_the_destination_has_none() {
         // The same items, quoted and in another order.
         ("l: [\"x\", z]\n", "l: [z, 'x']\n", "l: [z, 'x']\n"),
         ("m:\n  - r: 1\n  - r: 2\n", "m:\n  - r: 2\n  - r: 1\n", "m:\n  - r: 2\n  - r: 1\n"),
+        // An item that is a mapping without a name, with a comment above it.
+        (
+            "m:\n  # one\n  - r: 1\n    s: 1\n  - r: 2\n",
+            "m:\n  # mine\n  - r: 3\n",
+            "m:\n  # mine\n  - r: 3\n",
+        ),
         // So does an item with a name.
         (
             "s:\n  - name: Lint\n    run: l\n",
