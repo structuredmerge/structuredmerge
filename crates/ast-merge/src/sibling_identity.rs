@@ -48,7 +48,7 @@ pub fn under_condition(name: &str, alternatives: &[Vec<Setting>]) -> String {
 }
 
 /// A name or key without the condition it is under.
-pub(crate) fn unconditioned(name: &str) -> &str {
+pub fn unconditioned(name: &str) -> &str {
     name.split(CONDITION).next().unwrap_or(name)
 }
 
@@ -159,7 +159,9 @@ fn join_aliases(first: &[MergeNode], other: &mut [MergeNode]) {
             continue;
         }
         let twin = first.iter().find(|child| {
-            let shared = |name: &String| name.starts_with(ALIAS) && other[at].names.contains(name);
+            let shared = |name: &String| {
+                name.starts_with(ALIAS) && other[at].names.iter().any(|held| same_name(held, name))
+            };
             child.key.is_some() && child.names.iter().any(shared) && !holds(other, &child.key)
         });
         if let Some(twin) = twin {

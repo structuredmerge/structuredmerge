@@ -295,3 +295,41 @@ fn a_yaml_block_item_is_not_added_to_a_flow_sequence() {
         assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(destination));
     }
 }
+
+#[test]
+fn yaml_items_that_say_different_things_are_different_items() {
+    let update = |paths: &str| {
+        format!("  - package-ecosystem: npm\n    directories: {paths}\n    open: 1\n")
+    };
+    let (web, api) = (update("[\"/web\"]"), update("[\"/api\"]"));
+    assert_eq!(
+        merge_text_two_way(&tree, &format!("u:\n{web}{api}"), &format!("u:\n{api}")).unwrap(),
+        format!("u:\n{web}{api}")
+    );
+    // One list of directories in either style.
+    let block = "u:\n  - package-ecosystem: npm\n    directories:\n      - /web\n    open: 2\n";
+    assert_eq!(merge_text_two_way(&tree, &format!("u:\n{web}"), block).as_deref(), Ok(block));
+
+    // Another step reads each `id`: neither stands for the other.
+    let step = |id: &str| format!("  - id: {id}\n    uses: build@v1\n");
+    let (a, b) = (step("a"), step("b"));
+    assert_eq!(
+        merge_text_two_way(&tree, &format!("s:\n{a}"), &format!("s:\n{b}")).unwrap(),
+        format!("s:\n{a}{b}")
+    );
+    // Two steps of one job that run one action are still told apart.
+    let named = "s:\n  - name: x\n    uses: build@v1\n";
+    assert_eq!(
+        merge_text_two_way(&tree, &format!("s:\n{a}{b}"), named).unwrap(),
+        format!("s:\n{a}{b}  - name: x\n    uses: build@v1\n")
+    );
+
+    for (template, destination, expected) in [
+        ("v: [true, \"true\"]\n", "v: [true]\n", "v: [true, \"true\"]\n"),
+        ("v:\n  - 1.0\n  - '1.0'\n", "v:\n  - 1.0\n", "v:\n  - 1.0\n  - '1.0'\n"),
+        ("v: ['1.0']\n", "v: [\"1.0\"]\n", "v: [\"1.0\"]\n"),
+        ("v: ['main']\n", "v: [main]\n", "v: [main]\n"),
+    ] {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+    }
+}
