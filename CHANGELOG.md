@@ -8,6 +8,8 @@
 
 - A YAML step that runs the one action of its name on both sides is one step under any name: its entries are merged when it was renamed, or opens with another entry. A block sequence's items are no longer written into a flow sequence.
 
+- YAML sequence items that say different things stay different items: Dependabot updates with different `directories`, steps with different `id`s that run one action, and a quoted `"true"` or `"1.0"` beside the plain one.
+
 - Two sides that change one Java `static` or instance initializer differently conflict, as do a change and a removal. The merge used to keep both blocks or the changed one without a word.
 
 - A Markdown section a template adds keeps its text when the destination already has every link definition in it. The whole section was dropped.

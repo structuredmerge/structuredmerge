@@ -13,7 +13,7 @@
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
 use ast_merge::recursive_merge::{MergeNode, MergeShape};
-use ast_merge::sibling_identity::ALIAS;
+use ast_merge::sibling_identity::{ALIAS, Setting, unconditioned, under_condition};
 
 const fn entries(via: &'static [&'static str]) -> Option<ChildGroupRule> {
     Some(ChildGroupRule { level: "entries", order: Unordered, separator: None, opening: &[], via })
@@ -107,6 +107,25 @@ fn scalar<'a>(mapping: &ProfileNode<'a>, name: &str) -> Option<&'a str> {
     (!value.is_empty()).then_some(value)
 }
 
+/// The words a mapping holds under `name`, sorted, whatever style their list
+/// is written in.
+fn words<'a>(mapping: &ProfileNode<'a>, name: &str) -> Option<Vec<&'a str>> {
+    let pair = mapping
+        .children()
+        .find(|pair| pair.field("key").is_some_and(|key| unquoted(key.text()) == name))?;
+    let mut words = pair
+        .field("value")?
+        .text()
+        .lines()
+        .flat_map(|line| line.split(" #").next())
+        .flat_map(|line| line.split(|ch: char| ch.is_whitespace() || "[],".contains(ch)))
+        .map(unquoted)
+        .filter(|word| !word.is_empty() && *word != "-")
+        .collect::<Vec<_>>();
+    words.sort_unstable();
+    Some(words)
+}
+
 /// What a step runs, without the version: `actions/checkout@v5` is
 /// `actions/checkout`.
 fn action<'a>(mapping: &ProfileNode<'a>) -> Option<&'a str> {
@@ -120,7 +139,7 @@ fn sequence_item_key(item: &ProfileNode<'_>) -> Option<String> {
         // In a flow sequence a leading `-` is part of the scalar.
         let block = item.node.kind == "block_sequence_item";
         let text = text.strip_prefix('-').filter(|_| block).map_or(text, str::trim_start);
-        return (!text.is_empty()).then(|| format!("item:{}", unquoted(text)));
+        return (!text.is_empty()).then(|| format!("item:{}", value(text)));
     };
     for name in ["id", "name"] {
         if let Some(value) = scalar(&mapping, name) {
@@ -130,19 +149,32 @@ fn sequence_item_key(item: &ProfileNode<'_>) -> Option<String> {
     if let Some(action) = action(&mapping) {
         return Some(format!("item:uses:{action}"));
     }
-    // Dependabot has one entry for each ecosystem and directory.
+    // Dependabot has one entry for each ecosystem and directory, or list of
+    // directories.
     let ecosystem = scalar(&mapping, "package-ecosystem")?;
+    if let Some(directories) = words(&mapping, "directories") {
+        return Some(format!("item:package-ecosystem:{ecosystem}:{directories:?}"));
+    }
     let directory = scalar(&mapping, "directory").unwrap_or_default();
     Some(format!("item:package-ecosystem:{ecosystem}:{directory}"))
 }
 
-/// The action an item uses, whatever the item is called.
+/// The action an item uses, whatever the item is called. Other steps refer to
+/// an `id`: two items with different ones are different whatever they use.
 fn item_names(node: &ProfileNode<'_>) -> Vec<String> {
     if node.node.kind != "block_sequence_item" {
         return Vec::new();
     }
-    let action = item_mapping(node).and_then(|mapping| action(&mapping));
-    action.map(|action| format!("{ALIAS}uses:{action}")).into_iter().collect()
+    let Some(mapping) = item_mapping(node) else { return Vec::new() };
+    let Some(action) = action(&mapping) else { return Vec::new() };
+    let name = format!("{ALIAS}uses:{action}");
+    vec![match scalar(&mapping, "id") {
+        Some(id) => {
+            let id = Setting { name: "id".to_owned(), value: id.to_owned(), holds: true };
+            under_condition(&name, &[vec![id]])
+        }
+        None => name,
+    }]
 }
 
 fn resolve_items(_source: &str, root: &mut MergeNode) -> Result<(), String> {
@@ -158,7 +190,10 @@ fn settle_items(node: &mut MergeNode) {
         // sequence uses once tells which step it is.
         let used = children.iter().flat_map(|item| item.names.clone()).collect::<Vec<_>>();
         for item in children.iter_mut() {
-            item.names.retain(|name| used.iter().filter(|other| *other == name).count() == 1);
+            item.names.retain(|name| {
+                let same = |other: &&String| unconditioned(other) == unconditioned(name);
+                used.iter().filter(same).count() == 1
+            });
             let MergeShape::Group { level, children, .. } = &mut item.shape else { continue };
             if item.key.is_none() {
                 item.shape = MergeShape::Text;
@@ -196,7 +231,25 @@ fn pair_key(node: &ProfileNode<'_>) -> Option<String> {
     Some(format!("key:{}", unquoted(node.field("key")?.text())))
 }
 
-/// A scalar's text without the quotes that change nothing about it.
+/// A scalar's text without the quotes that change nothing about it. Quotes
+/// that make a string of a number, a boolean or a null are kept, in one style.
+fn value(raw: &str) -> String {
+    let text = unquoted(raw);
+    let digits = text.contains(|ch: char| ch.is_ascii_digit());
+    let number =
+        digits && (text.parse::<f64>().is_ok() || text.starts_with("0x") || text.starts_with("0o"));
+    let word = matches!(
+        text.to_ascii_lowercase().as_str(),
+        "" | "~" | "null" | "true" | "false" | "yes" | "no" | "on" | "off"
+    );
+    if text.len() < raw.trim().len() && (number || word) {
+        format!("\"{text}\"")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// A scalar's text without its quotes.
 fn unquoted(raw: &str) -> &str {
     let raw = raw.trim();
     if let Some(inner) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
