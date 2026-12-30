@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Every family with lists (YAML, JSON, TOML, Ruby) adds the same items of a template's list in a two-way merge. A missing item is added, unless the destination has an item of its own in that spot: then the destination's stands, or the template's with `preference: template`. An item the destination has elsewhere in the list is not added again. YAML used to add a template's `MIT` beside a project's own `AGPL-3.0-only`; JSON, TOML and Ruby used to repeat an item the destination had moved. An item with a name of its own, such as a workflow step, is still added beside the others.
+
 - A YAML merge no longer adds a changed sequence item beside itself. An item that is a mapping is known by its `id`, `name`, `uses` without the version, or `package-ecosystem` with its directory, and its entries are merged, two-way and three-way. An item with none of these is matched by its place, and the destination's stands.
 
 - A YAML step that runs the one action of its name on both sides is one step under any name: its entries are merged when it was renamed, or opens with another entry. A block sequence's items are no longer written into a flow sequence.

@@ -558,6 +558,11 @@ pub fn merge_trees(
     walk.outcome
 }
 
+/// Begins the key of a list's item that is known only by its value, such as a
+/// YAML scalar. A two-way merge does not add such an item where the preferred
+/// side has one of its own.
+pub const VALUE: &str = "value:";
+
 /// Largest longest-common-subsequence table built for one child group.
 const MAX_LCS_CELLS: usize = 4_000_000;
 
@@ -593,6 +598,33 @@ impl Item<'_> {
             (None, Some(edge)) => ItemIdentity::InlineEdge(edge),
             (None, None) => ItemIdentity::Text(self.text),
         }
+    }
+
+    /// Whether a two-way merge knows the item by its place among its
+    /// siblings when its counterpart is not found: it has no key, or its key
+    /// is only its value.
+    fn is_placed(&self) -> bool {
+        self.id.is_none() || self.node.key.as_deref().is_some_and(|key| key.starts_with(VALUE))
+    }
+
+    /// The value of a list's item: its text without the comment above it, or
+    /// the value its profile reads there. `None` for an item with a key of
+    /// its own, and for what is no item: a comment or a delimiter.
+    fn list_value(&self) -> Option<&str> {
+        if let Some(key) = &self.node.key {
+            return key.strip_prefix(VALUE);
+        }
+        let comment = |text: &str| ["#", "//", "/*"].iter().any(|mark| text.starts_with(mark));
+        let mut text = self.text.trim();
+        if self.node.tail.is_none()
+            && (text.is_empty() || comment(text) || text.starts_with(['[', ']']))
+        {
+            return None;
+        }
+        while text.starts_with('#') || text.starts_with("//") {
+            text = text.split_once('\n')?.1.trim_start();
+        }
+        Some(text)
     }
 
     fn same_identity(&self, other: &Item<'_>) -> bool {
@@ -2358,7 +2390,8 @@ impl<'a> Walk<'a> {
     /// child of the same identity wherever the other side has it. Between
     /// two children both sides hold, unkeyed children that differ are the
     /// same children changed when there are as many on each side, and are
-    /// otherwise the preferred side's alone. A template-only child follows
+    /// otherwise the preferred side's alone. An item of a list pairs by its
+    /// value wherever it is. A template-only child follows
     /// the paired template sibling before it, once the destination has
     /// reached that sibling and every paired sibling before it.
     fn two_way(&mut self, path: &str, level: &str, ours: &[Item<'a>], theirs: &[Item<'a>]) {
@@ -2376,26 +2409,55 @@ impl<'a> Walk<'a> {
         let mut replaces = vec![false; theirs.len()];
         let (mut ours_at, mut theirs_at) = (0, 0);
         let anchors = pair.clone();
+        // A list's item is the same item wherever each side has it.
+        let list = plain_level(level) == "elements";
+        for index in if list { 0..ours.len() } else { 0..0 } {
+            let Some(value) = ours[index].list_value().filter(|_| pair[index].is_none()) else {
+                continue;
+            };
+            let found = (0..theirs.len())
+                .find(|at| !paired[*at] && theirs[*at].list_value() == Some(value));
+            if let Some(at) = found {
+                pair[index] = Some(at);
+                paired[at] = true;
+            }
+        }
         loop {
             let stable = (ours_at..ours.len())
                 .find_map(|index| Some((index, anchors[index].filter(|at| *at >= theirs_at)?)));
             let (ours_to, theirs_to) = stable.unwrap_or((ours.len(), theirs.len()));
-            let unkeyed = |items: &[Item<'a>], range: Range<usize>| {
-                range.filter(|index| items[*index].id.is_none()).collect::<Vec<_>>()
-            };
-            let ours_run = unkeyed(ours, ours_at..ours_to);
-            let theirs_run = unkeyed(theirs, theirs_at..theirs_to);
-            if ours_run.len() == theirs_run.len() {
-                for (index, at) in ours_run.into_iter().zip(theirs_run) {
-                    pair[index] = Some(at);
-                    paired[at] = true;
-                }
-            } else if !ours_run.is_empty() && !theirs_run.is_empty() {
-                if prefer_template {
-                    ours_run.into_iter().for_each(|index| dropped_ours[index] = true);
-                    theirs_run.into_iter().for_each(|at| replaces[at] = true);
-                } else {
-                    theirs_run.into_iter().for_each(|at| dropped_theirs[at] = true);
+            // In a list, items are compared with items, and the comments and
+            // delimiters between them with each other.
+            for of_items in if list { &[true, false][..] } else { &[false][..] } {
+                let run =
+                    |items: &[Item<'a>], range: Range<usize>, taken: &dyn Fn(usize) -> bool| {
+                        range
+                            .filter(|index| {
+                                let item = &items[*index];
+                                if list {
+                                    !taken(*index)
+                                        && item.is_placed()
+                                        && item.list_value().is_some() == *of_items
+                                } else {
+                                    item.id.is_none()
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                let ours_run = run(ours, ours_at..ours_to, &|index| pair[index].is_some());
+                let theirs_run = run(theirs, theirs_at..theirs_to, &|at| paired[at]);
+                if ours_run.len() == theirs_run.len() {
+                    for (index, at) in ours_run.into_iter().zip(theirs_run) {
+                        pair[index] = Some(at);
+                        paired[at] = true;
+                    }
+                } else if !ours_run.is_empty() && !theirs_run.is_empty() {
+                    if prefer_template {
+                        ours_run.into_iter().for_each(|index| dropped_ours[index] = true);
+                        theirs_run.into_iter().for_each(|at| replaces[at] = true);
+                    } else {
+                        theirs_run.into_iter().for_each(|at| dropped_theirs[at] = true);
+                    }
                 }
             }
             let Some((ours_to, theirs_to)) = stable else { break };

@@ -94,12 +94,26 @@ fn yaml_three_way_merges_cleanly_when_ours_lacks_final_newline() {
 }
 
 #[test]
-fn yaml_template_adds_missing_block_and_flow_sequence_items() {
-    assert_eq!(
-        merge_text_two_way(&tree, "l:\n  - x\n  - z\n", "l:\n  - x\n  - y\n").as_deref(),
-        Ok("l:\n  - x\n  - z\n  - y\n")
-    );
-    assert_eq!(merge_text_two_way(&tree, "l: [x, z]\n", "l: [x]\n").as_deref(), Ok("l: [x, z]\n"));
+fn yaml_template_adds_missing_items_where_the_destination_has_none() {
+    for (template, destination, expected) in [
+        ("l: [x, z]\n", "l: [x]\n", "l: [x, z]\n"),
+        // The destination's own item stands, with the comment above it.
+        ("l:\n  - x\n  - z\n", "l:\n  - x\n  - y\n", "l:\n  - x\n  - y\n"),
+        ("l:\n  - x\n  - z\n", "l:\n  - x\n  # y\n  - y\n", "l:\n  - x\n  # y\n  - y\n"),
+        // A comment is not an item.
+        ("l:\n  - x\n  - z\n", "l:\n  - x\n  # end\n", "l:\n  - x\n  - z\n  # end\n"),
+        // The same items, quoted and in another order.
+        ("l: [\"x\", z]\n", "l: [z, 'x']\n", "l: [z, 'x']\n"),
+        ("m:\n  - r: 1\n  - r: 2\n", "m:\n  - r: 2\n  - r: 1\n", "m:\n  - r: 2\n  - r: 1\n"),
+        // An item with a name is not a value: both stay.
+        (
+            "s:\n  - name: Lint\n    run: l\n",
+            "s:\n  - name: Mine\n    run: m\n",
+            "s:\n  - name: Lint\n    run: l\n  - name: Mine\n    run: m\n",
+        ),
+    ] {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+    }
 }
 
 #[test]

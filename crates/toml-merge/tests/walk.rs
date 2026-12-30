@@ -304,3 +304,21 @@ fn three_way_merges_cleanly_when_only_ours_lacks_final_newline() {
     assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{:?}", merged.conflicts);
     assert_eq!(merged.output.as_deref(), Some("stable = true\nours = 1\ntheirs = 2\n"));
 }
+
+#[test]
+fn a_toml_list_item_moves_with_its_comment_and_is_not_repeated() {
+    for (template, destination, expected) in [
+        (
+            "x = [\n  1,\n  2,\n]\n",
+            "x = [\n  # why\n  2,\n  1, # one\n]\n",
+            "x = [\n  # why\n  2,\n  1, # one\n]\n",
+        ),
+        (
+            "x = [\n  1,\n  2,\n]\n",
+            "x = [\n  1,\n  # mine\n]\n",
+            "x = [\n  1,\n  2,\n  # mine\n]\n",
+        ),
+    ] {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+    }
+}
