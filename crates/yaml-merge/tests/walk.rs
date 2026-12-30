@@ -125,3 +125,94 @@ updates:
     assert!(merged.contains("interval: daily"), "{merged}");
     assert_eq!(merged.matches("schedule:").count(), 2, "{merged}");
 }
+
+fn steps(items: &str) -> String {
+    format!("jobs:\n  t:\n    steps:\n{items}")
+}
+
+#[test]
+fn a_yaml_item_that_changed_is_not_added_beside_itself() {
+    // Known by name, or by the action without its version; the template's
+    // entries are added inside the item.
+    let template = steps(
+        "      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n      - name: Test\n        run: rake\n        shell: bash\n",
+    );
+    let destination =
+        steps("      - uses: actions/checkout@v4\n      - name: Test\n        run: rake spec\n");
+    assert_eq!(
+        merge_text_two_way(&tree, &template, &destination).unwrap(),
+        steps(
+            "      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n      - name: Test\n        run: rake spec\n        shell: bash\n"
+        )
+    );
+
+    for (template, destination, expected) in [
+        // The one step that uses an action is that step under any name.
+        (
+            "s:\n  - name: Checkout\n    uses: actions/checkout@v5\n",
+            "s:\n  - uses: actions/checkout@v4\n",
+            "s:\n  - uses: actions/checkout@v4\n",
+        ),
+        // An action used twice does not tell the two steps apart.
+        (
+            "s:\n  - name: a\n    uses: up@v5\n  - name: b\n    uses: up@v5\n",
+            "s:\n  - name: a\n    uses: up@v4\n",
+            "s:\n  - name: a\n    uses: up@v4\n  - name: b\n    uses: up@v5\n",
+        ),
+        (
+            "u:\n  - package-ecosystem: npm\n    directory: /\n    open: 1\n  - package-ecosystem: npm\n    directory: /web\n",
+            "u:\n  - package-ecosystem: \"npm\"\n    directory: \"/\"\n",
+            "u:\n  - package-ecosystem: \"npm\"\n    directory: \"/\"\n    open: 1\n  - package-ecosystem: npm\n    directory: /web\n",
+        ),
+        // Nothing identifies the item: the destination's stands.
+        (
+            "m:\n  - ruby: '3.4'\n    exp: false\n    new: 1\n",
+            "m:\n  - ruby: '3.4'\n    exp: true\n",
+            "m:\n  - ruby: '3.4'\n    exp: true\n",
+        ),
+        // Items that open with different entries.
+        (
+            "s:\n  - id: x\n    name: n\n    run: a\n",
+            "s:\n  - name: n\n    id: x\n    run: b\n",
+            "s:\n  - name: n\n    id: x\n    run: b\n",
+        ),
+        // The item's own indentation holds for what is added to it.
+        (
+            "s:\n    - name: x\n      env:\n        Q: 1\n",
+            "s:\n- name: x\n  run: b\n",
+            "s:\n- name: x\n  env:\n    Q: 1\n  run: b\n",
+        ),
+        ("b:\n  - 'main'\n  - dev\n", "b:\n  - main\n", "b:\n  - main\n  - dev\n"),
+    ] {
+        assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
+    }
+}
+
+#[test]
+fn yaml_items_edited_on_both_sides_merge_entry_by_entry() {
+    let base = "s:\n  - name: Setup\n    uses: ruby/setup@v1\n    with:\n      bundler: latest\n      cache: true\n";
+    let bumped = base.replace("@v1", "@v2");
+    let uncached = base.replace("cache: true", "cache: false");
+    let merged = merge_text(&tree, base, &bumped, &uncached);
+    assert_eq!(merged.outcome, ThreeWayMergeOutcome::Clean, "{:?}", merged.conflicts);
+    assert_eq!(merged.output, Some(bumped.replace("cache: true", "cache: false")));
+
+    // A new first entry does not hide the edits below it.
+    let opened = base.replace("- name: Setup", "- id: s\n    name: Setup");
+    let merged = merge_text(&tree, base, &opened, &uncached);
+    assert_eq!(merged.output, Some(opened.replace("cache: true", "cache: false")));
+
+    // Without an identity the item is merged by line.
+    let base = "s:\n  - run: a\n    x: 1\n    y: 1\n";
+    let merged =
+        merge_text(&tree, base, &base.replace("run: a", "run: b"), &base.replace("y: 1", "y: 2"));
+    assert_eq!(merged.output.as_deref(), Some("s:\n  - run: b\n    x: 1\n    y: 2\n"));
+
+    let merged = merge_text(
+        &tree,
+        base,
+        &base.replace("run: a", "run: b"),
+        &base.replace("run: a", "run: c"),
+    );
+    assert_eq!(merged.outcome, ThreeWayMergeOutcome::Conflict);
+}

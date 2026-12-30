@@ -4,6 +4,14 @@
 
 ### Fixed
 
+- A YAML merge no longer adds a changed sequence item beside itself. An item that is a mapping is known by its `id`, `name`, `uses` without the version, or `package-ecosystem` with its directory, and its entries are merged, two-way and three-way. An item with none of these is matched by its place, and the destination's stands.
+
+- Two sides that change one Java `static` or instance initializer differently conflict, as do a change and a removal. The merge used to keep both blocks or the changed one without a word.
+
+- A Markdown section a template adds keeps its text when the destination already has every link definition in it. The whole section was dropped.
+
+- A Rust template's grouped `use` is added without the names the destination already imports. It was dropped with all its other imports. Items under different `#[cfg]` conditions may declare one name.
+
 - A two-way merge through `execute_operation` that falls back to a text merge reports a `merge2.merged_as_text` warning. It used to return a clean result without a word, even when template additions were missing.
 
 - A Go template keeps its other declarations when the destination already holds everything in one of its `var`, `type` or `import` blocks. Such a merge fell back to text and dropped them.

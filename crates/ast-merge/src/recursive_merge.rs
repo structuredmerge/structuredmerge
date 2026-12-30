@@ -58,6 +58,9 @@ pub struct MergeNode {
     /// that is a line several keyed members share holds each member's key
     /// here, behind [`HELD_KEY`].
     pub names: Vec<String>,
+    /// The parts of the node a merge can add it without, such as one import
+    /// of a grouped `use`. See [`Part`].
+    pub parts: Vec<Part>,
     /// What the node defines for the whole document, whatever group it sits
     /// in. See [`Claim`].
     pub claims: Vec<Claim>,
@@ -69,6 +72,15 @@ pub struct MergeNode {
     /// a group whose members a separator divides.
     pub tail: Option<Tail>,
     pub shape: MergeShape,
+}
+
+/// A part of a node that declares some of its names, and the bytes to leave
+/// out so that the node no longer declares them. A template's node that
+/// declares names the destination has is added without the parts that do.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Part {
+    pub names: Vec<String>,
+    pub range: Range<usize>,
 }
 
 /// A definition that holds in the whole document, not only among siblings: a
@@ -130,6 +142,26 @@ pub struct LeadGap {
 /// Marks, in [`MergeNode::names`], the key of a member that shares its line.
 pub const HELD_KEY: &str = "\u{0}key:";
 
+/// In [`MergeNode::names`], divides a name from the condition it is declared
+/// under (`#[cfg(unix)]`). One name may be declared under two conditions.
+pub const NAME_CONDITION: char = '\u{1}';
+
+fn same_name(left: &str, right: &str) -> bool {
+    let split = |name| match str::split_once(name, NAME_CONDITION) {
+        Some((name, condition)) => (name, Some(condition)),
+        None => (name, None),
+    };
+    let ((left, under), (right, other)) = (split(left), split(right));
+    left == right && (under.is_none() || other.is_none() || under == other)
+}
+
+/// A group's level without what qualifies it: `entries` for `entries:key:a`.
+/// Two groups of one level with different qualifiers cannot be matched child
+/// by child.
+fn plain_level(level: &str) -> &str {
+    level.split(':').next().unwrap_or(level)
+}
+
 impl MergeNode {
     /// Whether this node and `other` are different children that hold one
     /// name: a name both declare, or the key of one on a line the other is.
@@ -138,7 +170,7 @@ impl MergeNode {
             return false;
         }
         let holds = |node: &MergeNode, name: &str| {
-            node.names.iter().any(|held| held == name)
+            node.names.iter().any(|held| same_name(held, name))
                 || name.strip_prefix(HELD_KEY).is_some_and(|key| node.key.as_deref() == Some(key))
         };
         self.names
@@ -156,6 +188,7 @@ impl MergeNode {
             rank: None,
             lead: None,
             names: Vec::new(),
+            parts: Vec::new(),
             claims: Vec::new(),
             heads_section: false,
             tail: None,
@@ -808,13 +841,13 @@ impl<'a> Walk<'a> {
         if refused(node) {
             return Vec::new();
         }
-        let members = match &node.shape {
-            MergeShape::Group { children, .. } => children.as_slice(),
-            _ => &[],
+        let (members, level) = match &node.shape {
+            MergeShape::Group { children, level, .. } => (children.as_slice(), level.as_str()),
+            _ => (&[][..], ""),
         };
         let prunable = matches!(
             &node.shape,
-            MergeShape::Group { order, inline: false, level, .. }
+            MergeShape::Group { order, inline: false, .. }
                 if *order == ChildOrder::Unordered || level == "blocks"
         ) && members.iter().all(|child| child.tail.is_none());
         if !prunable {
@@ -833,6 +866,7 @@ impl<'a> Walk<'a> {
         let mut parts: Vec<Range<usize>> = Vec::new();
         let mut kept = 0;
         let mut carried_gap: Option<Range<usize>> = None;
+        let mut headed = level != "blocks";
         for child in members {
             let mut child_parts = self.addable(child);
             if child_parts.is_empty() {
@@ -844,7 +878,13 @@ impl<'a> Walk<'a> {
                 }
                 continue;
             }
-            kept += usize::from(child.key.is_some());
+            // Prose has no key. What a section holds below its heading is
+            // reason enough to add the section.
+            let written =
+                level == "blocks" && !self.text(SourceRevision::Theirs, child).trim().is_empty();
+            let prose = headed && written;
+            headed |= written;
+            kept += usize::from(child.key.is_some() || prose);
             child_parts[0].start = child.span().start;
             if let Some(gap) = carried_gap.take()
                 && blank_lines(&self.sources.theirs[child_parts[0].clone()]) == 0
@@ -890,23 +930,40 @@ impl<'a> Walk<'a> {
         None
     }
 
+    /// The column of the text after the `-` that opens the first non-blank,
+    /// non-comment line of `range`, when one does.
+    fn after_dash(source: &str, range: &Range<usize>, indent: &str) -> Option<usize> {
+        let line = source[range.clone()].lines().find(|line| {
+            let text = line.trim_start();
+            !text.is_empty() && !text.starts_with('#')
+        })?;
+        let rest = line.strip_prefix(indent)?.strip_prefix('-')?;
+        let text = rest.trim_start_matches(' ');
+        (text.len() < rest.len()).then(|| indent.len() + 1 + rest.len() - text.len())
+    }
+
     fn group_indent(source: &str, items: &[Item<'_>]) -> Option<String> {
-        let mut common: Option<&str> = None;
+        let mut common: Option<String> = None;
         for item in items {
             if item.id.is_none() || item.inline_edge.is_some() {
                 continue;
             }
             let indent = Self::line_indent(source, &item.node.range)?;
+            // The first entry of a YAML sequence item follows its dash.
+            let indent = match Self::after_dash(source, &item.node.range, indent) {
+                Some(width) => " ".repeat(width),
+                None => indent.to_owned(),
+            };
             if indent.is_empty() {
                 return None;
             }
-            match common {
+            match &common {
                 None => common = Some(indent),
-                Some(prev) if prev == indent => {}
+                Some(prev) if *prev == indent => {}
                 Some(_) => return None,
             }
         }
-        common.map(str::to_owned)
+        common
     }
 
     fn emit_theirs_aligned(&mut self, range: Range<usize>) {
@@ -1196,6 +1253,7 @@ impl<'a> Walk<'a> {
                 for line in source[node.range.clone()].split_inclusive('\n') {
                     nodes.push(MergeNode {
                         names: Vec::new(),
+                        parts: Vec::new(),
                         claims: Vec::new(),
                         heads_section: false,
                         range: at..at + line.len(),
@@ -1229,6 +1287,7 @@ impl<'a> Walk<'a> {
                     .into_iter()
                     .map(|range| MergeNode {
                         names: Vec::new(),
+                        parts: Vec::new(),
                         claims: Vec::new(),
                         heads_section: false,
                         range: node.range.start + range.start..node.range.start + range.end,
@@ -1389,7 +1448,7 @@ impl<'a> Walk<'a> {
                         let base_items = base_group.map(|group| group.items).unwrap_or_default();
                         self.group(
                             path,
-                            &ours_group.level,
+                            plain_level(&ours_group.level),
                             ours_group.order,
                             &base_items,
                             &ours_group.items,
@@ -1445,6 +1504,23 @@ impl<'a> Walk<'a> {
                     }
                     _ if two_way => {
                         self.prefer(path, level, ours, theirs);
+                    }
+                    (Some(Some(base_group)), Some(ours_group), Some(theirs_group))
+                        if plain_level(&base_group.level) == plain_level(&ours_group.level)
+                            && plain_level(&base_group.level)
+                                == plain_level(&theirs_group.level) =>
+                    {
+                        // One group written in ways that cannot be matched
+                        // child by child: its lines still can.
+                        let lines = |node: &MergeNode| MergeNode::text(node.range.clone());
+                        let base = base.map(lines);
+                        self.node(
+                            path,
+                            level,
+                            base.as_ref(),
+                            Some(&lines(ours)),
+                            Some(&lines(theirs)),
+                        );
                     }
                     _ => self.conflict(
                         path,
@@ -1646,6 +1722,7 @@ impl<'a> Walk<'a> {
             // with it inside the conflict when the other side changed it.
             let whole = |item: &Item<'a>| MergeNode {
                 names: Vec::new(),
+                parts: Vec::new(),
                 claims: Vec::new(),
                 heads_section: false,
                 range: item.node.span(),
@@ -2470,6 +2547,18 @@ impl<'a> Walk<'a> {
             // The destination already declares the name under another key:
             // adding the template's child would declare it twice.
             if !replaces[index] && ours.iter().any(|kept| kept.node.clashes_with(&item.node)) {
+                let left = Self::without_declared(&item.node, ours);
+                if !left.is_empty() {
+                    let path = Self::child_path(path, item);
+                    self.begin_line(SourceRevision::Theirs, item.node.range.start);
+                    self.decide(&path, level, item.text, "template_only_added");
+                    let conflicts = self.outcome.conflicts.len();
+                    left.into_iter().for_each(|part| self.emit(SourceRevision::Theirs, part));
+                    let trail = Self::trail_of(SourceRevision::Theirs, item);
+                    self.finish(trail, conflicts, [None, None, None]);
+                    added = Some(index);
+                    continue;
+                }
                 let path = Self::child_path(path, item);
                 self.decide(&path, level, item.text, "template_only_name_declared");
                 continue;
@@ -2518,6 +2607,36 @@ impl<'a> Walk<'a> {
                 added = Some(index);
             }
         }
+    }
+
+    /// What is left of a template's child without the parts whose every name
+    /// a destination child declares. Empty when nothing new is left, or when
+    /// the child cannot go without a name it shares.
+    fn without_declared(node: &MergeNode, ours: &[Item<'a>]) -> Vec<Range<usize>> {
+        let declared = |name: &String| {
+            ours.iter().any(|kept| kept.node.names.iter().any(|held| same_name(held, name)))
+        };
+        let (held, kept): (Vec<&Part>, Vec<&Part>) =
+            node.parts.iter().partition(|part| part.names.iter().all(declared));
+        let covered =
+            |name: &String| !declared(name) || held.iter().any(|part| part.names.contains(name));
+        if held.is_empty() || kept.is_empty() || !node.names.iter().all(covered) {
+            return Vec::new();
+        }
+        let mut out = held.iter().map(|part| part.range.clone()).collect::<Vec<_>>();
+        out.sort_by_key(|range| range.start);
+        let mut left = Vec::new();
+        let mut at = node.range.start;
+        for range in out {
+            if range.start > at {
+                left.push(at..range.start);
+            }
+            at = at.max(range.end);
+        }
+        if at < node.range.end {
+            left.push(at..node.range.end);
+        }
+        left
     }
 
     /// Apply the profile's order of kinds to where template-only children
@@ -2809,6 +2928,13 @@ pub fn identities(root: &MergeNode) -> HashSet<String> {
         let mut seen = HashMap::<&str, usize>::new();
         for child in children {
             let Some(key) = child.key.as_deref() else { continue };
+            if !child.parts.is_empty() {
+                // It may be added without some of its parts: it is known by
+                // what is left of it.
+                let names = child.parts.iter().flat_map(|part| &part.names);
+                found.extend(names.map(|name| format!("{path}/{name}")));
+                continue;
+            }
             let occurrence = seen.entry(key).or_default();
             *occurrence += 1;
             let path = format!("{path}/{key}#{occurrence}");

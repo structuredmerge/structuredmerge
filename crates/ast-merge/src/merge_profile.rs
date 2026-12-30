@@ -460,6 +460,7 @@ impl<'a> Builder<'a> {
             rank: rule.and_then(|rule| rule.rank),
             lead: None,
             names,
+            parts: Vec::new(),
             claims: Vec::new(),
             heads_section: false,
             tail: None,
@@ -650,8 +651,11 @@ impl<'a> Builder<'a> {
                 }
             }
             // A byte order mark begins the file, not the member's line.
+            // The dash of a YAML sequence item opens the line of the item's
+            // first entry, and goes with that entry.
             let before = self.source[line_start..span.start_byte].trim_start_matches('\u{feff}');
-            if line_start < cursor || !before.trim().is_empty() {
+            let dash = members.is_empty() && group.level == "entries" && before.trim() == "-";
+            if line_start < cursor || !(before.trim().is_empty() || dash) {
                 return None;
             }
             // What a member owns above its own lines: the comment lines
@@ -898,6 +902,7 @@ impl<'a> Builder<'a> {
                 .filter(|line| line.end <= docs_end)
                 .map(|range| MergeNode {
                     names: Vec::new(),
+                    parts: Vec::new(),
                     claims: Vec::new(),
                     heads_section: false,
                     range,
@@ -910,6 +915,7 @@ impl<'a> Builder<'a> {
                 .collect();
             nodes.push(MergeNode {
                 names: Vec::new(),
+                parts: Vec::new(),
                 claims: Vec::new(),
                 heads_section: false,
                 range: range.start..docs_end,

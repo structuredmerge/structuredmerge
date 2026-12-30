@@ -375,3 +375,19 @@ fn conforms_to_the_shared_merge_fixtures() {
     }
     assert!(cases >= 16);
 }
+
+#[test]
+fn java_initializers_changed_on_both_sides_conflict() {
+    let class = |body: &str| format!("class A {{\n{body}  int k;\n}}\n");
+    let base = class("  static { a(); }\n");
+    let ours = class("  static { b(); }\n");
+    for theirs in [class("  static { c(); }\n"), class("")] {
+        let result = merge_generic_tslp_three_way(&base, &ours, &theirs, "java", None);
+        assert!(!result.conflicts.is_empty(), "{:?}", result.output);
+    }
+    let theirs = base.replace("int k;", "int k;\n  int z;");
+    assert_eq!(
+        three_way("java", &base, &ours, &theirs),
+        ours.replace("int k;", "int k;\n  int z;")
+    );
+}

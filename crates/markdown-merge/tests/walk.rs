@@ -179,3 +179,23 @@ fn double_blank_line_above_next_section_stays_above_inserted_section() {
         "# Title\n\ncurrent body\n\n\n# Added\n\n<!-- retained incoming comment -->\nnew section\n\n# Last\n\ncurrent ending"
     );
 }
+
+#[test]
+fn a_new_section_is_added_without_the_link_definition_the_destination_has() {
+    let destination = "# A\n\n## K\n\nk [foo]\n\n[foo]: http://b\n";
+    assert_eq!(
+        merge_text_two_way(
+            &tree,
+            "# A\n\n## L\n\nintro\n\n[foo]: http://a\n\n## K\n\nk\n",
+            destination
+        )
+        .as_deref(),
+        Ok("# A\n\n## L\n\nintro\n\n## K\n\nk [foo]\n\n[foo]: http://b\n")
+    );
+    // A heading alone brings nothing.
+    assert_eq!(
+        merge_text_two_way(&tree, "# A\n\n## L\n\n[foo]: http://a\n\n## K\n\nk\n", destination)
+            .as_deref(),
+        Ok(destination)
+    );
+}

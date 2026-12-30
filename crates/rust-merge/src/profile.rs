@@ -6,6 +6,7 @@
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
+use ast_merge::recursive_merge::{MergeNode, MergeShape, NAME_CONDITION, Part};
 
 const ITEMS: ChildGroupRule =
     ChildGroupRule { level: "items", order: Unordered, separator: None, opening: &[], via: &[] };
@@ -45,7 +46,7 @@ pub const RUST_PROFILE: MergeProfile = MergeProfile {
     group_filter: None,
     trailing_member: None,
     continuations: &[],
-    resolve: None,
+    resolve: Some(resolve_items),
     pair_fields: None,
     rules: &[
         KindRule { kind: "source_file", key: KeyRule::Content, children: Some(ITEMS), rank: None },
@@ -191,6 +192,94 @@ fn rust_names(node: &ProfileNode<'_>) -> Vec<String> {
             node.field("name").map(|name| format!("type:{}", name.text())).into_iter().collect()
         }
         _ => Vec::new(),
+    }
+}
+
+/// Settle what an item declares once the lines it owns are known: a name is
+/// declared under the item's `#[cfg]`, and a grouped `use` can go without any
+/// one of its imports.
+fn resolve_items(source: &str, node: &mut MergeNode) -> Result<(), String> {
+    let MergeShape::Group { children, .. } = &mut node.shape else { return Ok(()) };
+    for child in children {
+        resolve_items(source, child)?;
+        if child.names.is_empty() {
+            continue;
+        }
+        let text = &source[child.range.clone()];
+        if child.key.as_deref().is_some_and(|key| key.starts_with("use:")) {
+            child.parts = use_parts(text, child.range.start);
+        }
+        let conditions = text
+            .lines()
+            .map(str::trim)
+            .take_while(|line| line.is_empty() || line.starts_with("//") || line.starts_with("#["))
+            .filter(|line| line.starts_with("#[cfg("))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !conditions.is_empty() {
+            let parts = child.parts.iter_mut().flat_map(|part| &mut part.names);
+            for name in child.names.iter_mut().chain(parts) {
+                name.push(NAME_CONDITION);
+                name.push_str(&conditions);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The imports of a grouped `use` in `text`, which begins at `offset`. None
+/// when a comment sits in the declaration: it may be about any of them.
+fn use_parts(text: &str, offset: usize) -> Vec<Part> {
+    let Some(end) = text.rfind(';') else { return Vec::new() };
+    let Some(open) = text[..end].find('{') else { return Vec::new() };
+    let Some(close) = text[..end].rfind('}') else { return Vec::new() };
+    if close < open || text[open..end].contains("//") || text[open..end].contains("/*") {
+        return Vec::new();
+    }
+    let line = text[..open].rfind('\n').map_or(0, |at| at + 1);
+    let mut parts = Vec::new();
+    collect_parts(text, line..open, open + 1..close, offset, &mut parts);
+    parts
+}
+
+fn collect_parts(
+    text: &str,
+    head: std::ops::Range<usize>,
+    list: std::ops::Range<usize>,
+    offset: usize,
+    parts: &mut Vec<Part>,
+) {
+    let head = text[head].trim().trim_end_matches("::");
+    let parent = head.rsplit("::").next().map(str::trim).filter(|name| !name.is_empty());
+    let mut members = Vec::new();
+    let mut at = list.start;
+    for member in split_top_level_commas(&text[list]) {
+        let start = at + member.len() - member.trim_start().len();
+        if !member.trim().is_empty() {
+            members.push(start..at + member.trim_end().len());
+        }
+        at += member.len() + 1;
+    }
+    for (index, member) in members.iter().enumerate() {
+        let mut names = Vec::new();
+        collect_use_bindings(&text[member.clone()], parent, &mut names);
+        if names.is_empty() {
+            // `*` and `as _` bind no name another import can.
+            names.push(format!("use:{}", &text[member.clone()]));
+        }
+        // An import goes with the comma after it; the last with the one
+        // before it.
+        let range = match (members.get(index + 1), index.checked_sub(1)) {
+            (Some(next), _) => member.start..next.start,
+            (None, Some(above)) => members[above].end..member.end,
+            (None, None) => member.clone(),
+        };
+        parts.push(Part { names, range: offset + range.start..offset + range.end });
+        let nested = &text[member.clone()];
+        if let (Some(open), Some(close)) = (nested.find('{'), nested.rfind('}')) {
+            let (open, close) = (member.start + open, member.start + close);
+            collect_parts(text, member.start..open, open + 1..close, offset, parts);
+        }
     }
 }
 

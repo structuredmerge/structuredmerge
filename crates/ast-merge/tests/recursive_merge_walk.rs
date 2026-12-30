@@ -18,6 +18,7 @@ fn lines(source: &str, level: &str, key: fn(&str) -> Option<String>) -> MergeNod
         start = range.end;
         children.push(MergeNode {
             names: Vec::new(),
+            parts: Vec::new(),
             claims: Vec::new(),
             heads_section: false,
             range,
@@ -30,6 +31,7 @@ fn lines(source: &str, level: &str, key: fn(&str) -> Option<String>) -> MergeNod
     }
     MergeNode {
         names: Vec::new(),
+        parts: Vec::new(),
         claims: Vec::new(),
         heads_section: false,
         range: 0..source.len(),
@@ -106,6 +108,7 @@ fn a_run_that_cannot_be_paired_child_by_child_is_merged_as_lines() {
                 Some(last) if open => last.range.end = range.end,
                 _ => children.push(MergeNode {
                     names: Vec::new(),
+                    parts: Vec::new(),
                     claims: Vec::new(),
                     heads_section: false,
                     range,
@@ -120,6 +123,7 @@ fn a_run_that_cannot_be_paired_child_by_child_is_merged_as_lines() {
         }
         MergeNode {
             names: Vec::new(),
+            parts: Vec::new(),
             claims: Vec::new(),
             heads_section: false,
             range: 0..source.len(),
