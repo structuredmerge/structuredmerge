@@ -1065,3 +1065,19 @@ fn compact_jsonc_keeps_the_last_members_comment_when_it_gains_a_sibling() {
     );
     assert_eq!(result.verification.output_reparsed, Some(true));
 }
+
+#[test]
+fn common_directional_json_honors_preference_and_add_template_only_nodes() {
+    let mut prefer = request(
+        "merge2",
+        "json",
+        &["{\n  \"a\": 1,\n  \"b\": 2\n}\n", "{\n  \"a\": 5,\n  \"c\": 3\n}\n"],
+    );
+    if let OperationPolicy::Merge2(ref mut policy) = prefer.operation {
+        policy.preference = Some("template".into());
+        policy.add_template_only_nodes = Some(false);
+    }
+    let (result, _) = run(prefer);
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some("{\n  \"a\": 1,\n  \"c\": 3\n}\n"));
+}

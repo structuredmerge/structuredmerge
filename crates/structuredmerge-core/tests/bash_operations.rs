@@ -386,3 +386,26 @@ fn shared_fixture_assertions_hold_for_merges() {
     }
     assert!(checked >= 10, "only checked {checked} fixtures");
 }
+
+#[test]
+fn bash_merge3_accepts_emptying_a_file_when_all_nodes_are_deleted() {
+    let (result, _) = run(request("merge3", &["x=1\n", "", "x=1\n"]));
+    assert!(result.ok, "expected ok, got: {:?}", result.diagnostics);
+    assert!(result.conflicts.is_empty());
+    assert_eq!(result.output.as_deref(), Some(""));
+}
+
+#[test]
+fn bash_merge3_parse_fallback_warning_names_the_rejected_role() {
+    let (result, _) = run(request("merge3", &["x=1\n", "if then\n", "x=1\n"]));
+    assert!(result.ok, "{:?}", result.diagnostics);
+    let warning = result
+        .diagnostics
+        .iter()
+        .find_map(|d| match d {
+            DiagnosticRecord::Canonical(c) if c.code == "parse.rejected_merged_as_text" => Some(c),
+            _ => None,
+        })
+        .expect("expected parse fallback warning");
+    assert!(warning.message.contains("ours"), "unexpected message: {}", warning.message);
+}

@@ -348,7 +348,7 @@ fn merge_uses_the_supplied_parser_for_both_inputs_and_the_output() {
     assert_eq!(calls.get(), 3);
     assert_eq!(
         result.output.as_deref(),
-        Some("# Template\n\nrequired\n# Destination\n\nretained\n")
+        Some("# Template\n\nrequired\n\n# Destination\n\nretained\n")
     );
 }
 
