@@ -107,23 +107,23 @@ fn scalar<'a>(mapping: &ProfileNode<'a>, name: &str) -> Option<&'a str> {
     (!value.is_empty()).then_some(value)
 }
 
-/// The words a mapping holds under `name`, sorted, whatever style their list
-/// is written in.
-fn words<'a>(mapping: &ProfileNode<'a>, name: &str) -> Option<Vec<&'a str>> {
+/// The scalars a mapping holds under `name`, sorted, whatever style their
+/// list is written in.
+fn scalars<'a>(mapping: &ProfileNode<'a>, name: &str) -> Option<Vec<&'a str>> {
+    fn collect<'a>(node: &ProfileNode<'a>, found: &mut Vec<&'a str>) {
+        if node.node.kind == "flow_node" && node.child_of_kind("flow_sequence").is_none() {
+            found.push(unquoted(node.text()));
+        } else {
+            node.children().for_each(|child| collect(&child, found));
+        }
+    }
     let pair = mapping
         .children()
         .find(|pair| pair.field("key").is_some_and(|key| unquoted(key.text()) == name))?;
-    let mut words = pair
-        .field("value")?
-        .text()
-        .lines()
-        .flat_map(|line| line.split(" #").next())
-        .flat_map(|line| line.split(|ch: char| ch.is_whitespace() || "[],".contains(ch)))
-        .map(unquoted)
-        .filter(|word| !word.is_empty() && *word != "-")
-        .collect::<Vec<_>>();
-    words.sort_unstable();
-    Some(words)
+    let mut found = Vec::new();
+    collect(&pair.field("value")?, &mut found);
+    found.sort_unstable();
+    Some(found)
 }
 
 /// What a step runs, without the version: `actions/checkout@v5` is
@@ -152,7 +152,7 @@ fn sequence_item_key(item: &ProfileNode<'_>) -> Option<String> {
     // Dependabot has one entry for each ecosystem and directory, or list of
     // directories.
     let ecosystem = scalar(&mapping, "package-ecosystem")?;
-    if let Some(directories) = words(&mapping, "directories") {
+    if let Some(directories) = scalars(&mapping, "directories") {
         return Some(format!("item:package-ecosystem:{ecosystem}:{directories:?}"));
     }
     let directory = scalar(&mapping, "directory").unwrap_or_default();
@@ -235,18 +235,32 @@ fn pair_key(node: &ProfileNode<'_>) -> Option<String> {
 /// that make a string of a number, a boolean or a null are kept, in one style.
 fn value(raw: &str) -> String {
     let text = unquoted(raw);
-    let digits = text.contains(|ch: char| ch.is_ascii_digit());
-    let number =
-        digits && (text.parse::<f64>().is_ok() || text.starts_with("0x") || text.starts_with("0o"));
     let word = matches!(
         text.to_ascii_lowercase().as_str(),
         "" | "~" | "null" | "true" | "false" | "yes" | "no" | "on" | "off"
     );
-    if text.len() < raw.trim().len() && (number || word) {
+    if text.len() < raw.trim().len() && (is_number(text) || word) {
         format!("\"{text}\"")
     } else {
         text.to_owned()
     }
+}
+
+/// Whether a plain scalar is an integer or a float in the YAML core schema.
+fn is_number(text: &str) -> bool {
+    let all =
+        |digits: &str, radix| !digits.is_empty() && digits.chars().all(|ch| ch.is_digit(radix));
+    if let Some(digits) = text.strip_prefix("0x") {
+        return all(digits, 16);
+    }
+    if let Some(digits) = text.strip_prefix("0o") {
+        return all(digits, 8);
+    }
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    matches!(unsigned, ".inf" | ".Inf" | ".INF")
+        || matches!(text, ".nan" | ".NaN" | ".NAN")
+        // Rust also reads `inf` and `nan`, which are strings in YAML.
+        || (text.contains(|ch: char| ch.is_ascii_digit()) && text.parse::<f64>().is_ok())
 }
 
 /// A scalar's text without its quotes.
