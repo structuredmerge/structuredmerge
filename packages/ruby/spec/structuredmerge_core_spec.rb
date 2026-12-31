@@ -750,6 +750,7 @@ RSpec.describe StructuredmergeCore do
       when "kernel.c",
            "kernel.cpp",
            "kernel.csharp",
+           "kernel.dotenv",
            "kernel.java",
            "kernel.javascript",
            "kernel.markdown",

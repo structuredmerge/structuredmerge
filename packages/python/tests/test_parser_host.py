@@ -694,6 +694,7 @@ class TypedParserHostTest(unittest.TestCase):
                     "kernel.c",
                     "kernel.cpp",
                     "kernel.csharp",
+                    "kernel.dotenv",
                     "kernel.java",
                     "kernel.javascript",
                     "kernel.markdown",
