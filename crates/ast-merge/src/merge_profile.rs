@@ -398,7 +398,8 @@ fn merge_two_way_from_trees_with_floor(
     let sources = MergeSources { base: "", ours: destination, theirs: template };
     let accepted =
         |text: &str| tree(text).is_ok_and(|output| identities_kept(&output, ours, theirs));
-    let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
+    let mode =
+        MergeMode::TwoWay { prefer_template: false, add_template_only: true, add_items: true };
     let merged = merge_with_floor(sources, Some((None, ours, theirs)), mode, &accepted);
     if !merged.outcome.is_clean() {
         return Err("two-way merge left a conflict".into());

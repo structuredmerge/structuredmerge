@@ -468,13 +468,13 @@ pub(crate) fn execute_native_operation_with_service(
                     } else {
                         policy.preference.is_none() && policy.add_template_only_nodes.is_none()
                     }
+                    && (policy.add_template_only_items.is_none()
+                        || policy.directional_merge == "template-into-current")
                     && policy.extra.is_empty()
                     && policy.fallback_policy.as_deref().is_none_or(|p| p == "none")
             }
             OperationPolicy::Analyze(policy) => crate::native_analysis_projection::supports(policy),
-            OperationPolicy::Merge3(policy) => {
-                markers.is_some() && policy.concurrent_additions_known()
-            }
+            OperationPolicy::Merge3(policy) => markers.is_some() && policy.choices_known(),
             OperationPolicy::Diff2(policy) => {
                 policy.extra.is_empty()
                     && policy

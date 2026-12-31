@@ -193,7 +193,7 @@ fn two_way_addition_stays_below_the_shebang() {
         None,
         &destination,
         &template,
-        MergeMode::TwoWay { prefer_template: false, add_template_only: true },
+        MergeMode::TwoWay { prefer_template: false, add_template_only: true, add_items: true },
         &|text| Some(parser.parse(text, SourceRole::Output)),
     )
     .unwrap();

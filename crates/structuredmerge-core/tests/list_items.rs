@@ -69,6 +69,27 @@ const FAMILIES: [Family; 4] = [
 ];
 
 fn merge(family: &Family, template: &str, destination: &str, preference: &str) -> OperationResult {
+    let mut policy = json!({"directional_merge": "template-into-current"});
+    if family.prefers {
+        policy["preference"] = json!(preference);
+    }
+    execute(family, "merge2", &[("incoming", template), ("current", destination)], policy)
+}
+
+/// Merge what a template became since it was last applied (`base`) into a
+/// destination that may have changed too.
+fn apply(family: &Family, base: &str, destination: &str, template: &str) -> OperationResult {
+    let policy = json!({"concurrent_additions": "keep_both", "conflict_resolution": "ours"});
+    let sources = [("base", base), ("ours", destination), ("theirs", template)];
+    execute(family, "merge3", &sources, policy)
+}
+
+fn execute(
+    family: &Family,
+    operation: &str,
+    sources: &[(&str, &str)],
+    mut policy: Value,
+) -> OperationResult {
     let source = |role: &str, content: &str| {
         let role_value = serde_json::from_value(json!(role)).unwrap();
         let bytes = content.as_bytes().to_vec();
@@ -76,19 +97,17 @@ fn merge(family: &Family, template: &str, destination: &str, preference: &str) -
         json!({"source_id": role, "role": role, "content": content, "encoding": "utf-8",
             "byte_length": input.descriptor.byte_length, "sha256": input.descriptor.sha256})
     };
-    let mut policy = json!({
-        "render_policy": "source-preserving",
-        "directional_merge": "template-into-current",
-    });
-    if family.prefers {
-        policy["preference"] = json!(preference);
-    }
+    policy["render_policy"] = json!("source-preserving");
+    let sources = sources
+        .iter()
+        .map(|(role, content)| (role.to_string(), source(role, content)))
+        .collect::<serde_json::Map<_, _>>();
     let request: OperationRequest = serde_json::from_value(json!({
-        "schema": OPERATION_SCHEMA, "request_id": "list-items", "operation": "merge2",
-        "sources": {"incoming": source("incoming", template), "current": source("current", destination)},
+        "schema": OPERATION_SCHEMA, "request_id": "list-items", "operation": operation,
+        "sources": sources,
         "extensions": [], "metadata": {},
         "provider_selection": {"provider_id": family.provider, "family": family.name,
-            "dialect": family.name, "profile_id": family.profile, "required_capabilities": ["merge2"]},
+            "dialect": family.name, "profile_id": family.profile, "required_capabilities": [operation]},
         "parser_selection": {"backend": "lists", "preference": [], "required_capabilities": []},
         "policy": policy,
     }))
@@ -169,4 +188,92 @@ fn an_added_item_takes_the_layout_of_the_destinations_list() {
             assert_eq!(result.output.as_deref(), Some(expected.as_str()), "{}", family.name);
         }
     }
+}
+
+#[test]
+fn a_list_can_be_left_to_the_destination() {
+    for family in &FAMILIES {
+        for lines in [false, true] {
+            let write = |items: &[&str]| (family.write)(items, lines);
+            for (template, destination) in
+                [(&["a", "b"][..], &["a"][..]), (&["b"], &["a"]), (&["a", "b", "c"], &["c", "d"])]
+            {
+                for preference in ["destination", "template"] {
+                    let mut policy = json!({
+                        "directional_merge": "template-into-current",
+                        "add_template_only_items": false,
+                    });
+                    if family.prefers {
+                        policy["preference"] = json!(preference);
+                    }
+                    let (template, destination) = (write(template), write(destination));
+                    let sources =
+                        [("incoming", template.as_str()), ("current", destination.as_str())];
+                    let result = execute(family, "merge2", &sources, policy);
+                    assert_eq!(
+                        result.output.as_deref(),
+                        Some(destination.as_str()),
+                        "{} {:?}",
+                        family.name,
+                        result.diagnostics
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_remembered_template_brings_only_what_is_new_in_it() {
+    // base, destination, template, merged
+    let cases: [[&[&str]; 4]; 11] = [
+        [&["a", "b"], &["a"], &["a", "b"], &["a"]],
+        [&["a", "b"], &["a"], &["a", "b", "c"], &["a", "c"]],
+        [&["a", "b"], &["a", "b", "x"], &["a", "b", "c"], &["a", "b", "x", "c"]],
+        [&["a", "b", "c"], &["a", "b", "c", "x"], &["a", "c"], &["a", "c", "x"]],
+        [&["a"], &["x"], &["a"], &["x"]],
+        [&["a"], &["x"], &["b"], &["x"]],
+        [&["a"], &["b"], &["a", "b"], &["b"]],
+        [&["a", "b", "c"], &["c", "a"], &["a", "b", "c"], &["c", "a"]],
+        [&["a", "b", "c"], &["c"], &["a", "b", "c", "d"], &["c", "d"]],
+        [&["a", "b"], &["a"], &["a", "c"], &["a", "c"]],
+        [&["a", "b", "c"], &["x"], &["d"], &["x"]],
+    ];
+    let mut wrong = Vec::new();
+    for family in &FAMILIES {
+        for lines in [false, true] {
+            for case in &cases {
+                let [base, destination, template, expected] =
+                    case.map(|items| (family.write)(items, lines));
+                let result = apply(family, &base, &destination, &template);
+                let spaced = |text: &str| text.replace(", ", ",");
+                if result.output.as_deref().map(spaced) != Some(spaced(&expected)) {
+                    wrong.push(format!(
+                        "{} lines={lines} {case:?}: {:?} {:?}",
+                        family.name, result.output, result.diagnostics
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_destinations_own_change_stands_where_the_template_changed_too() {
+    let yaml = &FAMILIES[0];
+    let merged = |base: &str, destination: &str, template: &str| {
+        let result = apply(yaml, base, destination, template);
+        assert!(result.ok && result.conflicts.is_empty(), "{:?}", result.diagnostics);
+        result.output.unwrap()
+    };
+    // A value both changed, beside one only the template did.
+    assert_eq!(merged("a: 1\nb: 1\n", "a: 2\nb: 1\n", "a: 3\nb: 3\n"), "a: 2\nb: 3\n");
+    // A key the destination deleted and the template edited.
+    assert_eq!(merged("a: 1\nb: 1\n", "b: 1\n", "a: 3\nb: 1\nc: 1\n"), "b: 1\nc: 1\n");
+    assert_eq!(merged("a:\n  x: 1\nb: 1\n", "b: 1\n", "a:\n  x: 2\nb: 1\n"), "b: 1\n");
+    // A key the destination edited and the template deleted.
+    assert_eq!(merged("a: 1\nb: 1\n", "a: 2\nb: 1\n", "b: 1\n"), "a: 2\nb: 1\n");
+    // Text the parser rejects is merged by its lines, to the same rule.
+    assert_eq!(merged("a: 1\n\nb: [\n", "a: 2\n\nb: [\n", "a: 3\n\nb: [\n"), "a: 2\n\nb: [\n");
 }

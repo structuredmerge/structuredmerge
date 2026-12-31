@@ -635,6 +635,7 @@ class DirectionalMergePolicy:
     fallback_policy: str | None
     preference: str | None
     add_template_only_nodes: bool | None
+    add_template_only_items: bool | None
     extra: dict[str, str]
     def __init__(
         self,
@@ -644,6 +645,7 @@ class DirectionalMergePolicy:
         fallback_policy: str | None = None,
         preference: str | None = None,
         add_template_only_nodes: bool | None = None,
+        add_template_only_items: bool | None = None,
     ) -> None: ...
     @staticmethod
     def from_json(json_str: str) -> DirectionalMergePolicy: ...
@@ -2400,6 +2402,7 @@ class ThreeWayMergePolicy:
     conflict_marker_size: int | None
     labels: dict[str, str] | None
     concurrent_additions: str | None
+    conflict_resolution: str | None
     extra: dict[str, str]
     def __init__(
         self,
@@ -2409,6 +2412,7 @@ class ThreeWayMergePolicy:
         conflict_marker_size: int | None = None,
         labels: dict[str, str] | None = None,
         concurrent_additions: str | None = None,
+        conflict_resolution: str | None = None,
     ) -> None: ...
     @staticmethod
     def from_json(json_str: str) -> ThreeWayMergePolicy: ...

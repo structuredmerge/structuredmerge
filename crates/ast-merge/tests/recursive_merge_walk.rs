@@ -186,7 +186,7 @@ fn two_way(template: &str, destination: &str, prefer_template: bool, add: bool) 
         })
     };
     let sources = MergeSources { base: "", ours: destination, theirs: template };
-    let mode = MergeMode::TwoWay { prefer_template, add_template_only: add };
+    let mode = MergeMode::TwoWay { prefer_template, add_template_only: add, add_items: true };
     let outcome = merge_trees(sources, None, &keyed(destination), &keyed(template), mode);
     assert!(outcome.is_clean(), "{:?}", outcome.conflicts);
     outcome.render(&sources)
@@ -234,7 +234,7 @@ fn unkeyed_children_that_differ_follow_the_preference() {
 fn a_line_is_never_mixed_from_two_sides_without_a_base() {
     let merge = |template: &str, destination: &str, prefer_template| {
         let sources = MergeSources { base: "", ours: destination, theirs: template };
-        let mode = MergeMode::TwoWay { prefer_template, add_template_only: true };
+        let mode = MergeMode::TwoWay { prefer_template, add_template_only: true, add_items: true };
         merge_trees(sources, None, &text(destination), &text(template), mode).render(&sources)
     };
     // Token for token the preference decides; the template's extra words are
@@ -265,7 +265,8 @@ fn a_profiles_order_of_kinds_bounds_where_a_template_only_child_goes() {
     };
     let merge = |template: &str, destination: &str| {
         let sources = MergeSources { base: "", ours: destination, theirs: template };
-        let mode = MergeMode::TwoWay { prefer_template: false, add_template_only: true };
+        let mode =
+            MergeMode::TwoWay { prefer_template: false, add_template_only: true, add_items: true };
         merge_trees(sources, None, &ranked(destination), &ranked(template), mode).render(&sources)
     };
     // `f1` follows `i1` in the template, but the destination has another

@@ -214,7 +214,8 @@ pub(crate) fn execute(
                 record.blocking = false;
             }
         }
-        let merged = merge_with_floor(sources, None, MergeMode::three_way(), &|_| true);
+        let mode = input.operation.three_way_mode();
+        let merged = merge_with_floor(sources, None, mode, &|_| true);
         result.verification.classification_reached = Some(true);
         result.verification.extra.insert("merge_decisions".into(), decisions(&merged.outcome));
         result.verification.extra.insert("floor".into(), serde_json::json!(merged.floor));
@@ -270,9 +271,11 @@ pub(crate) fn execute(
     };
     let prefer_template = input.operation.prefers_template();
     let merged = if let OperationPolicy::Merge2(policy) = &input.operation {
+        let add_template_only = policy.add_template_only_nodes.unwrap_or(true);
         let mode = MergeMode::TwoWay {
             prefer_template,
-            add_template_only: policy.add_template_only_nodes.unwrap_or(true),
+            add_template_only,
+            add_items: policy.add_template_only_items.unwrap_or(true),
         };
         walk(None, &parsed[1], &parsed[0], mode, &reparse)
     } else {

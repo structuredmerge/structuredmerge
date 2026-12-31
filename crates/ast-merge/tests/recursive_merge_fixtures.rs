@@ -24,6 +24,7 @@ fn merge(case: &Value) -> (RecursiveMergeOutcome, String) {
             MergeMode::TwoWay {
                 prefer_template: options["preference"] == "template",
                 add_template_only: options["add_template_only_nodes"] == true,
+                add_items: true,
             },
         )
     } else {

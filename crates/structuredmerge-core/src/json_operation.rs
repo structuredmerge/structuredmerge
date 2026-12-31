@@ -150,7 +150,7 @@ pub(crate) fn execute(
         OperationPolicy::Merge3(policy)
             if policy.render_policy == "source-preserving"
                 && markers.is_some()
-                && policy.concurrent_additions_known()
+                && policy.choices_known()
                 && policy.extra.is_empty()
                 && policy.fallback_policy.as_deref().is_none_or(|p| p == "none") =>
         {

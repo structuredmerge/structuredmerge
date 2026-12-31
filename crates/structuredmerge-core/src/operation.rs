@@ -81,6 +81,11 @@ pub struct DirectionalMergePolicy {
     /// Whether to add nodes found only in the template. Defaults to true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_template_only_nodes: Option<bool>,
+    /// Whether the template may add or replace items of a list both sides
+    /// hold. Defaults to true. When false, the current source's items are the
+    /// list's items; an item both sides hold is still merged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_template_only_items: Option<bool>,
     #[serde(flatten)]
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
@@ -99,14 +104,19 @@ pub struct ThreeWayMergePolicy {
     /// first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub concurrent_additions: Option<String>,
+    /// What becomes of a place both sides changed differently: `conflict`
+    /// (the default), or `ours`, where ours stands and the merge is clean.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict_resolution: Option<String>,
     #[serde(flatten)]
     pub extra: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 impl ThreeWayMergePolicy {
-    /// Whether `concurrent_additions` names a policy.
-    pub fn concurrent_additions_known(&self) -> bool {
+    /// Whether `concurrent_additions` and `conflict_resolution` name policies.
+    pub(crate) fn choices_known(&self) -> bool {
         matches!(self.concurrent_additions.as_deref(), None | Some("conflict" | "keep_both"))
+            && matches!(self.conflict_resolution.as_deref(), None | Some("conflict" | "ours"))
     }
 }
 
@@ -149,6 +159,8 @@ impl OperationPolicy {
             if policy.concurrent_additions.as_deref() == Some("keep_both"));
         MergeMode::ThreeWay {
             additions: if keep_both { Additions::KeepBoth } else { Additions::Conflict },
+            keep_ours: matches!(self, Self::Merge3(policy)
+                if policy.conflict_resolution.as_deref() == Some("ours")),
         }
     }
 
