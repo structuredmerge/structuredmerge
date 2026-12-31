@@ -4,7 +4,7 @@
   "review_reason": "Optional conflict_resolution and add_template_only_items policy fields; existing calls are unchanged",
   "files": {
     "structuredmerge_core/__init__.py": "043b84d8bf37331443aa99d302524e84870305df27a790fa61e787de83daca1f",
-    "structuredmerge_core/_native.pyi": "43c56268a66b1415785c434bc94278ca1f4ac05b7c747bb90f98314bdc9451d7",
+    "structuredmerge_core/_native.pyi": "7d3dd54454c102a1d28bb329faf81a5caa175266b11098a75fed0f6e4c475e59",
     "structuredmerge_core/api.py": "1a0a110e099160ea89a8c5fa2f03a0a6bdb5718628f4aeffbe19b985ae0d3c2c",
     "structuredmerge_core/exceptions.py": "25e61ce52e2e192df977a5f2ba7473dd6012e064c4bba38b05c15dc043201a29",
     "structuredmerge_core/options.py": "8c676972d8845c24f3ab83f531d67cd3c28bcc4903c7cdacf4fc04156eabcbeb",
