@@ -8,13 +8,10 @@ require './native_merge_fixture'
 require 'json'
 
 RSpec.describe 'capability_inventory' do
-
   it 'capability_inventory: An empty query list exposes declarations, not successful probes or default authority.' do
-    result = NativeMergeFixture.run_capability_inventory()
+    result = NativeMergeFixture.run_capability_inventory
     expect(result.schema.to_s).to eq('structuredmerge.typed-capability-manifest/v1')
     expect(result.profiles.profiles.length).to eq(20)
     expect(result.observations.length).to eq(0)
-
   end
-
 end
