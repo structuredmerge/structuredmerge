@@ -333,3 +333,35 @@ fn yaml_items_that_say_different_things_are_different_items() {
         assert_eq!(merge_text_two_way(&tree, template, destination).as_deref(), Ok(expected));
     }
 }
+
+#[test]
+fn yaml_identities_are_read_from_whole_scalars() {
+    let update =
+        |paths: &str| format!("  - package-ecosystem: npm\n    directories:{paths}\n    open: 1\n");
+    for (one, other) in [
+        (" [\"/web #one\"]", " [\"/web #two\"]"),
+        ("\n      - /web,/api", "\n      - /web\n      - /api"),
+    ] {
+        let (one, other) = (update(one), update(other));
+        assert_eq!(
+            merge_text_two_way(&tree, &format!("u:\n{one}{other}"), &format!("u:\n{other}")),
+            Ok(format!("u:\n{one}{other}"))
+        );
+    }
+    // Style, order and comments say nothing about which directories they are.
+    let block = format!("u:\n{}", update("\n      - /api # b\n      # a\n      - '/web'"));
+    let flow = format!("u:\n{}", update(" [\"/web\", /api]"));
+    assert_eq!(merge_text_two_way(&tree, &flow, &block).as_ref(), Ok(&block));
+
+    // Quotes make a string of these.
+    for plain in [".inf", "-.INF", ".nan", "0x1F", "0o17", "-1e3", "12"] {
+        let both = format!("v: [{plain}, \"{plain}\"]\n");
+        assert_eq!(merge_text_two_way(&tree, &both, &format!("v: [{plain}]\n")), Ok(both));
+    }
+    // These are strings already.
+    for plain in ["0xproject1", "0o9", "0x", "inf", "nan", "1.2.3"] {
+        let destination = format!("v: [{plain}]\n");
+        let template = format!("v: [\"{plain}\"]\n");
+        assert_eq!(merge_text_two_way(&tree, &template, &destination), Ok(destination));
+    }
+}
