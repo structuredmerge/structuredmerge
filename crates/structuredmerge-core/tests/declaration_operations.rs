@@ -219,6 +219,19 @@ fn dotenv_reads_unquoted_apostrophes_and_merges_by_key() {
         result.diagnostics
     );
 
+    // Duplicate variable names in one file are rejected rather than appended.
+    let result =
+        run(provider, profile, "dotenv", "merge2", &["FOO=1\nexport FOO=2\n", "FOO=custom\n"]);
+    assert!(!result.ok);
+    assert!(
+        result.diagnostics.iter().any(|d| matches!(
+            d,
+            DiagnosticRecord::Canonical(c) if c.code == "dotenv.duplicate_key"
+        )),
+        "{:?}",
+        result.diagnostics
+    );
+
     // Unclosed quotes and invalid lines fail closed with a parse error.
     let result = run(provider, profile, "dotenv", "merge2", &["A=1\n", "BROKEN=\"unclosed\n"]);
     assert!(!result.ok);

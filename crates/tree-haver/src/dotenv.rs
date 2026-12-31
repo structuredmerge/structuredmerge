@@ -125,7 +125,10 @@ fn parse_quoted_value(
     while tail < bytes.len() && is_hws(bytes[tail]) {
         tail += 1;
     }
-    if tail >= bytes.len() || bytes[tail] == b'\n' || bytes[tail] == b'\r' {
+    if tail >= bytes.len()
+        || bytes[tail] == b'\n'
+        || (bytes[tail] == b'\r' && (tail + 1 >= bytes.len() || bytes[tail + 1] == b'\n'))
+    {
         let eol = line_end(bytes, tail);
         return Ok((pos, consume_eol(bytes, eol)));
     }
@@ -168,13 +171,16 @@ fn scan_item(bytes: &[u8], mut pos: usize) -> Option<ParsedItem> {
         return Some(ParsedItem::Comment { start, end, next: consume_eol(bytes, eol) });
     }
 
-    // Optional `export` keyword followed by horizontal whitespace.
+    // Optional `export` keyword followed by horizontal whitespace and another key.
     let mut key_pos = pos;
     if bytes[key_pos..].starts_with(b"export") && bytes.get(key_pos + 6).is_some_and(|&b| is_hws(b))
     {
-        key_pos += 6;
-        while key_pos < bytes.len() && is_hws(bytes[key_pos]) {
-            key_pos += 1;
+        let mut after_export = key_pos + 6;
+        while after_export < bytes.len() && is_hws(bytes[after_export]) {
+            after_export += 1;
+        }
+        if after_export < bytes.len() && is_key_start(bytes[after_export]) {
+            key_pos = after_export;
         }
     }
 
@@ -269,7 +275,11 @@ pub(crate) fn parse_output(
 
     while let Some(item) = scan_item(bytes, pos) {
         context.check().map_err(|e| fault("execution.interrupted", format!("{e:?}")))?;
-        if nodes.len() + 2 > context.max_nodes {
+        let needed = match &item {
+            ParsedItem::Assignment { .. } => 2,
+            ParsedItem::Comment { .. } | ParsedItem::Error { .. } => 1,
+        };
+        if nodes.len() + needed > context.max_nodes {
             return Err(fault("resource.limit", "native node projection exceeds budget"));
         }
         match item {
@@ -465,10 +475,10 @@ mod tests {
 
     #[test]
     fn parses_unquoted_apostrophes_bom_crlf_and_exports() {
-        let src = "\u{feff}# header\r\nMSG=it's fine\r\nexport  FOO = bar\r\nexport=literal\r\nEMPTY=\r\nURL=https://a.test/#frag\r\n";
+        let src = "\u{feff}# header\r\nMSG=it's fine\r\nexport  FOO = bar\r\nexport=literal\r\nexport = spaced\r\nEMPTY=\r\nURL=https://a.test/#frag\r\n";
         let (keys, errors) = scan_all(src);
         assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(keys, vec!["MSG", "FOO", "export", "EMPTY", "URL"]);
+        assert_eq!(keys, vec!["MSG", "FOO", "export", "export", "EMPTY", "URL"]);
     }
 
     #[test]
@@ -478,8 +488,14 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(keys, vec!["A", "B", "C"]);
 
-        for bad in ["NO_EQUALS\n", "1BAD=x\n", "A=\"unclosed\n", "A='unclosed\n", "A=\"ok\" junk\n"]
-        {
+        for bad in [
+            "NO_EQUALS\n",
+            "1BAD=x\n",
+            "A=\"unclosed\n",
+            "A='unclosed\n",
+            "A=\"ok\" junk\n",
+            "A=\"ok\"\rjunk\nB=2\n",
+        ] {
             let (_keys, errors) = scan_all(bad);
             assert!(!errors.is_empty(), "expected parse error for {bad:?}");
         }

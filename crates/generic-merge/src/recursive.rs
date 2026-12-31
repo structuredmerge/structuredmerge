@@ -53,6 +53,23 @@ macro_rules! walks {
     )*};
 }
 
+/// Reject a `.env` file that defines the same variable more than once, so
+/// merging cannot append a second definition that overrides the project's value.
+pub fn validate_dotenv_input(parsed: &ParsedResult) -> Result<(), String> {
+    let source = std::str::from_utf8(parsed.source.bytes())
+        .map_err(|_| "dotenv source is not UTF-8".to_owned())?;
+    let mut seen = std::collections::HashSet::new();
+    for node in &parsed.document.output().nodes {
+        if node.kind == "key" {
+            let key = &source[node.span.range.start_byte..node.span.range.end_byte];
+            if !seen.insert(key) {
+                return Err(format!("duplicate dotenv key {key}"));
+            }
+        }
+    }
+    Ok(())
+}
+
 walks! {
     merge_c: C_PROFILE,
     merge_cpp: CPP_PROFILE,

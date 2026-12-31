@@ -782,11 +782,18 @@ pub(crate) fn execute_native_operation_with_service(
             .err()
             .map(|_| ("rbs.inline_mode_rejected", "RBS merge requires document syntax"))
     };
+    let dotenv_refuse = |parsed: &ParsedResult| {
+        generic_merge::recursive::validate_dotenv_input(parsed)
+            .err()
+            .map(|_| ("dotenv.duplicate_key", "dotenv defines the same variable more than once"))
+    };
     let mut policy = crate::recursive_operation::WalkPolicy { refuse: None, markers };
     if family == "toml" {
         policy.refuse = Some(&toml_refuse);
     } else if family == "rbs" {
         policy.refuse = Some(&rbs_refuse);
+    } else if family == "dotenv" {
+        policy.refuse = Some(&dotenv_refuse);
     }
     crate::recursive_operation::execute(
         result, request, parses, snapshot, context, service, provider, walk, &policy,
