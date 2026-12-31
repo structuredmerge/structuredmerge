@@ -12,7 +12,7 @@
 
 use ast_merge::merge_profile::{ChildGroupRule, KeyRule, KindRule, MergeProfile, ProfileNode};
 use ast_merge::recursive_merge::ChildOrder::{Ordered, Unordered};
-use ast_merge::recursive_merge::{MergeNode, MergeShape};
+use ast_merge::recursive_merge::{MergeNode, MergeShape, VALUE};
 use ast_merge::sibling_identity::{ALIAS, Setting, unconditioned, under_condition};
 
 const fn entries(via: &'static [&'static str]) -> Option<ChildGroupRule> {
@@ -139,7 +139,7 @@ fn sequence_item_key(item: &ProfileNode<'_>) -> Option<String> {
         // In a flow sequence a leading `-` is part of the scalar.
         let block = item.node.kind == "block_sequence_item";
         let text = text.strip_prefix('-').filter(|_| block).map_or(text, str::trim_start);
-        return (!text.is_empty()).then(|| format!("item:{}", value(text)));
+        return (!text.is_empty()).then(|| format!("{VALUE}{}", value(text)));
     };
     for name in ["id", "name"] {
         if let Some(value) = scalar(&mapping, name) {
