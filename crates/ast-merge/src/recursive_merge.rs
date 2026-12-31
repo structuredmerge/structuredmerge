@@ -331,16 +331,25 @@ pub enum MergeMode {
         /// What becomes of the different children two sides add at one
         /// place of an ordered group.
         additions: Additions,
+        /// Where the sides cannot both be had, ours stands and there is no
+        /// conflict. What ours deleted stays deleted.
+        keep_ours: bool,
     },
     /// No base. `Ours` is the destination and `Theirs` the template.
-    TwoWay { prefer_template: bool, add_template_only: bool },
+    TwoWay {
+        prefer_template: bool,
+        add_template_only: bool,
+        /// Whether a list both sides hold may change: without it the
+        /// destination's items are the list's items.
+        add_items: bool,
+    },
 }
 
 impl MergeMode {
     /// A three-way merge in which different additions at one place of an
     /// ordered group conflict.
     pub const fn three_way() -> Self {
-        Self::ThreeWay { additions: Additions::Conflict }
+        Self::ThreeWay { additions: Additions::Conflict, keep_ours: false }
     }
 
     pub const fn is_three_way(self) -> bool {
@@ -348,7 +357,11 @@ impl MergeMode {
     }
 
     fn keeps_both(self) -> bool {
-        matches!(self, Self::ThreeWay { additions: Additions::KeepBoth })
+        matches!(self, Self::ThreeWay { additions: Additions::KeepBoth, .. })
+    }
+
+    fn keeps_ours(self) -> bool {
+        matches!(self, Self::ThreeWay { keep_ours: true, .. })
     }
 }
 
@@ -375,6 +388,16 @@ pub struct RecursiveMergeOutcome {
 impl RecursiveMergeOutcome {
     pub fn is_clean(&self) -> bool {
         self.conflicts.is_empty()
+    }
+
+    /// Take what stands in for each conflict, ours' side, as its resolution.
+    fn settle_for_ours(&mut self) {
+        self.decisions.extend(self.conflicts.drain(..).map(|conflict| MergeDecision {
+            path: conflict.path,
+            level: conflict.level,
+            child: String::new(),
+            rule: "conflict_kept_ours",
+        }));
     }
 
     /// The merged text. With conflicts, each one holds ours' side.
@@ -555,7 +578,11 @@ pub fn merge_trees(
         .chain(base.map(|base| (SourceRevision::Base, base)))
         .find_map(|(revision, tree)| Some((revision, tree.first_separator()?)));
     walk.node("", "root", base, Some(ours), Some(theirs));
-    walk.outcome
+    let mut outcome = walk.outcome;
+    if mode.keeps_ours() {
+        outcome.settle_for_ours();
+    }
+    outcome
 }
 
 /// Begins the key of a list's item that is known only by its value, such as a
@@ -643,6 +670,28 @@ fn list_items<'a>(items: &[Item<'a>]) -> (Vec<Item<'a>>, Vec<ListItem>) {
             (item, ListItem::Value)
         })
         .unzip()
+}
+
+/// Whether `side` holds nothing in a run that `base` does not.
+fn only_removed(base: &[Item<'_>], side: &[Item<'_>]) -> bool {
+    side.iter().all(|item| base.iter().any(|old| old.same_identity(item)))
+}
+
+/// `items` with every one known by an identity: its key, or its value.
+fn known_by_value<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
+    let mut seen = HashMap::<&str, usize>::new();
+    let named = |item: &Item<'a>| {
+        let mut item = item.clone();
+        if item.id.is_none() {
+            let text = Some(without_comments(item.text)).filter(|text| !text.is_empty());
+            let text = text.unwrap_or(item.text.trim());
+            let occurrence = seen.entry(text).or_default();
+            *occurrence += 1;
+            item.id = Some(format!("{VALUE}{text}#{occurrence}"));
+        }
+        item
+    };
+    items.iter().map(named).collect()
 }
 
 /// Largest longest-common-subsequence table built for one child group.
@@ -1737,7 +1786,9 @@ impl<'a> Walk<'a> {
             }
             (Some(base), Some(kept), None) | (Some(base), None, Some(kept)) => {
                 let revision = if ours.is_some() { Ours } else { Theirs };
-                if self.text(Base, base) != self.text(revision, kept) {
+                if ours.is_none() && self.mode.keeps_ours() {
+                    self.decide(path, level, self.text(Base, base), "deleted_in_ours");
+                } else if self.text(Base, base) != self.text(revision, kept) {
                     let (ours, theirs) = (regions(ours), regions(theirs));
                     self.conflict(
                         path,
@@ -2271,7 +2322,19 @@ impl<'a> Walk<'a> {
         } else if [base, ours, theirs].iter().all(|side| side.iter().all(|item| item.id.is_some()))
         {
             self.keyed_run(path, level, order, base, ours, theirs);
-        } else if base.len() == ours.len()
+        } else if ours.is_empty()
+            && self.mode.keeps_ours()
+            && (matches!(level, "lines" | "tokens")
+                || (level != "elements"
+                    && theirs.len() <= base.len()
+                    && !theirs.iter().any(|item| base.iter().any(|old| old.same_identity(item)))))
+        {
+            // Theirs only reworded what ours removed.
+            self.changed(path, level, base, ours, "deleted_in_ours", "added_in_ours");
+        } else if !(self.mode.keeps_ours()
+            && level == "elements"
+            && base.iter().any(|item| !matches!(item.node.shape, MergeShape::Group { .. })))
+            && base.len() == ours.len()
             && base.len() == theirs.len()
             && (0..base.len())
                 .all(|index| base[index].id == ours[index].id && base[index].id == theirs[index].id)
@@ -2285,6 +2348,20 @@ impl<'a> Walk<'a> {
                     Some(&theirs[index]),
                 );
             }
+        } else if self.mode.keeps_ours()
+            && !matches!(level, "lines" | "tokens")
+            && (level == "elements" || only_removed(base, ours) || only_removed(base, theirs))
+        {
+            if level == "elements"
+                && list_items(base).1.iter().all(|item| *item == ListItem::NoItem)
+            {
+                // The brackets of a list that was empty.
+                return self.without_base(path, level, order, ours, theirs);
+            }
+            // A child one side removed says nothing about its neighbours. A
+            // side that added nothing here leaves no order to decide.
+            let [base, ours, theirs] = [base, ours, theirs].map(known_by_value);
+            self.keyed_run(path, level, order, &base, &ours, &theirs);
         } else if level != "lines" && level != "tokens" {
             // The run cannot be resolved child by child. Its children hide
             // the lines both sides kept, so the run is walked as text.
@@ -2438,6 +2515,19 @@ impl<'a> Walk<'a> {
                 None => theirs_only.push(item),
             }
         }
+        // Both sides put items of their own where a list's item stood: ours
+        // stand, as they do in a contested spot without a base.
+        if self.mode.keeps_ours()
+            && level == "elements"
+            && ours.iter().any(|item| added(item, theirs))
+            && base
+                .iter()
+                .any(|item| find(ours, &item.id).is_none() && find(theirs, &item.id).is_none())
+        {
+            for item in theirs_only.drain(..) {
+                self.decide(path, level, item.text, "conflict_kept_ours");
+            }
+        }
         if !undecided {
             for item in theirs_only {
                 self.child(path, level, None, None, Some(item));
@@ -2478,10 +2568,15 @@ impl<'a> Walk<'a> {
     /// the paired template sibling before it, once the destination has
     /// reached that sibling and every paired sibling before it.
     fn two_way(&mut self, path: &str, level: &str, ours: &[Item<'a>], theirs: &[Item<'a>]) {
-        let MergeMode::TwoWay { prefer_template, add_template_only } = self.mode else {
+        let MergeMode::TwoWay { prefer_template, add_template_only, add_items } = self.mode else {
             return;
         };
         let list = plain_level(level) == "elements";
+        // Without additions a list's items are the destination's, whichever
+        // side is preferred. An item both sides hold is still merged.
+        let settled = list && !add_items;
+        let (prefer_template, add_template_only) =
+            (prefer_template && !settled, add_template_only && !settled);
         let lines = (on_lines(self.sources.ours, ours), on_lines(self.sources.theirs, theirs));
         // One side writes the list on one line and the other on several, or
         // the template's is empty: the destination's layout stands.
@@ -2571,7 +2666,9 @@ impl<'a> Walk<'a> {
                     ours_run.retain(|index| pair[*index].is_none());
                     theirs_run.retain(|at| !paired[*at]);
                 }
-                if ours_run.len() == theirs_run.len() {
+                if settled {
+                    theirs_run.into_iter().for_each(|at| dropped_theirs[at] = true);
+                } else if ours_run.len() == theirs_run.len() {
                     for (index, at) in ours_run.into_iter().zip(theirs_run) {
                         pair[index] = Some(at);
                         paired[at] = true;
@@ -3426,6 +3523,19 @@ pub fn merge_with_floor(
             ours: whole(sources.ours),
             theirs: whole(sources.theirs),
         });
+        if mode.keeps_ours() {
+            outcome.pieces = vec![MergePiece {
+                revision: SourceRevision::Ours,
+                range: 0..sources.ours.len(),
+                written: None,
+            }];
+            outcome.settle_for_ours();
+            return FlooredMerge {
+                outcome,
+                output: sources.ours.to_owned(),
+                floor: Some("structured_output_rejected"),
+            };
+        }
         FlooredMerge { outcome, output, floor: None }
     } else {
         FlooredMerge { outcome, output, floor: None }

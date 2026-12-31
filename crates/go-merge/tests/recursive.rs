@@ -90,6 +90,7 @@ fn go_profile_conforms_to_the_recursive_merge_cases() {
                 MergeMode::TwoWay {
                     prefer_template: options["preference"] == "template",
                     add_template_only: options["add_template_only_nodes"] == true,
+                    add_items: true,
                 },
                 &reparses,
             )

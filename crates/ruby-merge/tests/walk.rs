@@ -443,7 +443,8 @@ fn a_visibility_switch_is_not_added_without_a_method() {
 
 #[test]
 fn a_preferred_template_replaces_a_method_of_another_visibility() {
-    let mode = MergeMode::TwoWay { prefer_template: true, add_template_only: true };
+    let mode =
+        MergeMode::TwoWay { prefer_template: true, add_template_only: true, add_items: true };
     for (parser, tree) in PARSERS {
         for (template, destination, expected) in [
             (
@@ -471,7 +472,8 @@ fn a_preferred_template_replaces_a_method_of_another_visibility() {
 
 #[test]
 fn a_preferred_template_keeps_private_when_add_template_only_is_false() {
-    let mode = MergeMode::TwoWay { prefer_template: true, add_template_only: false };
+    let mode =
+        MergeMode::TwoWay { prefer_template: true, add_template_only: false, add_items: true };
     let template = "class A\n  private\n\n  def moved = 2\n  def extra = 3\nend\n";
     let destination = "class A\n  def kept = 1\n\n  def moved = 1\nend\n";
     let expected = "class A\n  def kept = 1\n  private\n\n  def moved = 2\nend\n";
@@ -488,7 +490,8 @@ fn a_preferred_template_keeps_private_when_add_template_only_is_false() {
 
 #[test]
 fn a_preferred_template_replaces_attr_reader_and_define_method_visibility() {
-    let mode = MergeMode::TwoWay { prefer_template: true, add_template_only: true };
+    let mode =
+        MergeMode::TwoWay { prefer_template: true, add_template_only: true, add_items: true };
     let template = "class A\n  private\n\n  attr_reader :secret\nend\n";
     let destination = "class A\n  def kept = 1\n\n  attr_reader :secret\nend\n";
     let expected = "class A\n  def kept = 1\n  private\n\n  attr_reader :secret\nend\n";
