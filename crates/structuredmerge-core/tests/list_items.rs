@@ -226,7 +226,7 @@ fn a_list_can_be_left_to_the_destination() {
 #[test]
 fn a_remembered_template_brings_only_what_is_new_in_it() {
     // base, destination, template, merged
-    let cases: [[&[&str]; 4]; 11] = [
+    let cases: [[&[&str]; 4]; 13] = [
         [&["a", "b"], &["a"], &["a", "b"], &["a"]],
         [&["a", "b"], &["a"], &["a", "b", "c"], &["a", "c"]],
         [&["a", "b"], &["a", "b", "x"], &["a", "b", "c"], &["a", "b", "x", "c"]],
@@ -238,15 +238,21 @@ fn a_remembered_template_brings_only_what_is_new_in_it() {
         [&["a", "b", "c"], &["c"], &["a", "b", "c", "d"], &["c", "d"]],
         [&["a", "b"], &["a"], &["a", "c"], &["a", "c"]],
         [&["a", "b", "c"], &["x"], &["d"], &["x"]],
+        [&["a", "b"], &["x", "b"], &["c", "a"], &["x", "c"]],
+        [&[], &["x"], &["a"], &["x", "a"]],
     ];
     let mut wrong = Vec::new();
     for family in &FAMILIES {
         for lines in [false, true] {
             for case in &cases {
+                if family.name == "yaml" && lines && case[0].is_empty() {
+                    // `[]` and a block sequence share no line: ours stands.
+                    continue;
+                }
                 let [base, destination, template, expected] =
                     case.map(|items| (family.write)(items, lines));
                 let result = apply(family, &base, &destination, &template);
-                let spaced = |text: &str| text.replace(", ", ",");
+                let spaced = |text: &str| text.replace(", ", ",").replace(" ]", "]");
                 if result.output.as_deref().map(spaced) != Some(spaced(&expected)) {
                     wrong.push(format!(
                         "{} lines={lines} {case:?}: {:?} {:?}",

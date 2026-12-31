@@ -672,6 +672,11 @@ fn list_items<'a>(items: &[Item<'a>]) -> (Vec<Item<'a>>, Vec<ListItem>) {
         .unzip()
 }
 
+/// Whether `side` holds nothing in a run that `base` does not.
+fn only_removed(base: &[Item<'_>], side: &[Item<'_>]) -> bool {
+    side.iter().all(|item| base.iter().any(|old| old.same_identity(item)))
+}
+
 /// `items` with every one known by an identity: its key, or its value.
 fn known_by_value<'a>(items: &[Item<'a>]) -> Vec<Item<'a>> {
     let mut seen = HashMap::<&str, usize>::new();
@@ -2317,9 +2322,19 @@ impl<'a> Walk<'a> {
         } else if [base, ours, theirs].iter().all(|side| side.iter().all(|item| item.id.is_some()))
         {
             self.keyed_run(path, level, order, base, ours, theirs);
-        } else if ours.is_empty() && self.mode.keeps_ours() && level != "elements" {
+        } else if ours.is_empty()
+            && self.mode.keeps_ours()
+            && (matches!(level, "lines" | "tokens")
+                || (level != "elements"
+                    && theirs.len() <= base.len()
+                    && !theirs.iter().any(|item| base.iter().any(|old| old.same_identity(item)))))
+        {
+            // Theirs only reworded what ours removed.
             self.changed(path, level, base, ours, "deleted_in_ours", "added_in_ours");
-        } else if base.len() == ours.len()
+        } else if !(self.mode.keeps_ours()
+            && level == "elements"
+            && base.iter().any(|item| !matches!(item.node.shape, MergeShape::Group { .. })))
+            && base.len() == ours.len()
             && base.len() == theirs.len()
             && (0..base.len())
                 .all(|index| base[index].id == ours[index].id && base[index].id == theirs[index].id)
@@ -2333,8 +2348,18 @@ impl<'a> Walk<'a> {
                     Some(&theirs[index]),
                 );
             }
-        } else if self.mode.keeps_ours() && level == "elements" {
-            // An item one side removed says nothing about its neighbours.
+        } else if self.mode.keeps_ours()
+            && !matches!(level, "lines" | "tokens")
+            && (level == "elements" || only_removed(base, ours) || only_removed(base, theirs))
+        {
+            if level == "elements"
+                && list_items(base).1.iter().all(|item| *item == ListItem::NoItem)
+            {
+                // The brackets of a list that was empty.
+                return self.without_base(path, level, order, ours, theirs);
+            }
+            // A child one side removed says nothing about its neighbours. A
+            // side that added nothing here leaves no order to decide.
             let [base, ours, theirs] = [base, ours, theirs].map(known_by_value);
             self.keyed_run(path, level, order, &base, &ours, &theirs);
         } else if level != "lines" && level != "tokens" {

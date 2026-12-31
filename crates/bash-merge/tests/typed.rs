@@ -201,3 +201,27 @@ fn two_way_addition_stays_below_the_shebang() {
     assert!(merged.output.starts_with("#!/bin/bash\n"), "{}", merged.output);
     assert!(merged.output.contains("set -e\n"), "{}", merged.output);
 }
+
+/// With ours standing, a statement ours removed stays out, and what theirs
+/// adds beside it still comes in.
+#[test]
+fn a_removed_statement_does_not_hold_back_an_added_one() {
+    use ast_merge::recursive_merge::{Additions, MergeMode};
+    let parser = Parser::new("bash");
+    let mode = MergeMode::ThreeWay { additions: Additions::KeepBoth, keep_ours: true };
+    for (texts, expected) in [
+        (["a=1\necho one\n", "a=2\n", "a=1\necho one\n# New.\nb=1\n"], "a=2\n# New.\nb=1\n"),
+        (["a=1\necho one\n", "a=2\n", "a=1\necho one\necho two\n"], "a=2\necho two\n"),
+        (["a=1\necho one\nb=1\n", "a=1\nb=1\n", "a=1\necho 1\nb=2\n"], "a=1\nb=2\n"),
+        (["a=1\necho one\nb=1\n", "a=1\nb=1\n", "c=1\necho one\nb=1\n"], "c=1\nb=1\n"),
+        (["a=1\necho one\nb=1\n", "a=1\necho two\necho one\nb=1\n", "b=1\n"], "echo two\nb=1\n"),
+    ] {
+        let [base, ours, theirs] = parser.inputs(texts);
+        let merged = bash_merge::recursive::merge(Some(&base), &ours, &theirs, mode, &|text| {
+            Some(parser.parse(text, SourceRole::Output))
+        })
+        .unwrap();
+        assert!(merged.outcome.is_clean(), "{:?}", merged.outcome.conflicts);
+        assert_eq!(merged.output, expected);
+    }
+}
