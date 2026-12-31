@@ -394,6 +394,7 @@ pub(crate) fn execute_native_operation_with_service(
             ("javascript", "kernel.javascript", no_owners)
         }
         Some(crate::profiles::TEXT_LINES) => ("text", "kernel.text", no_owners),
+        Some(crate::profiles::DOTENV_DOCUMENT) => ("dotenv", "kernel.dotenv", no_owners),
         Some(crate::profiles::YAML_DOCUMENT) => ("yaml", "kernel.yaml.document", no_owners),
         Some(crate::profiles::TYPESCRIPT_OWNERS) => {
             ("typescript", "kernel.typescript", typescript_merge::typed::owners)
@@ -756,6 +757,7 @@ pub(crate) fn execute_native_operation_with_service(
         "java" => generic_merge::recursive::merge_java,
         "javascript" => typescript_merge::recursive::merge,
         "text" => generic_merge::recursive::merge_text,
+        "dotenv" => generic_merge::recursive::merge_dotenv,
         "go" => go_merge::recursive::merge,
         "markdown" => markdown_merge::recursive::merge,
         "python" => python_merge::recursive::merge,

@@ -6,7 +6,7 @@ fn common_operation_catalog_lists_scoped_support_without_availability_or_authori
     let catalog = operation_profile_catalog();
     assert_eq!(catalog.schema, "structuredmerge.operation-profile-catalog/v1");
     assert_eq!(catalog, operation_profile_catalog());
-    assert_eq!(catalog.profiles.len(), 19);
+    assert_eq!(catalog.profiles.len(), 20);
     assert!(catalog.profiles.windows(2).all(|pair| pair[0].id < pair[1].id));
     for profile in &catalog.profiles {
         assert_eq!(profile.semantic_runtime, "rust");
@@ -25,6 +25,7 @@ fn common_operation_catalog_lists_scoped_support_without_availability_or_authori
             "kernel.c"
             | "kernel.cpp"
             | "kernel.csharp"
+            | "kernel.dotenv"
             | "kernel.java"
             | "kernel.javascript"
             | "kernel.markdown"
