@@ -84,6 +84,10 @@ fn text_output(request: &ParseRequest, source: &SourceDocument, text: &str) -> P
 /// one node that covers the source.
 pub const TEXT_LANGUAGE: &str = "text";
 
+/// The language of a `.env` file. TreeHaver parses it itself so unquoted
+/// apostrophes and `export KEY=value` assignments work without a shell grammar.
+pub const DOTENV_LANGUAGE: &str = crate::dotenv::DOTENV_LANGUAGE;
+
 impl LanguagePackProvider {
     pub fn new(id: String, language: String) -> Result<Self, ProviderFault> {
         if id.trim().is_empty() || language.trim().is_empty() {
@@ -167,6 +171,9 @@ impl LanguagePackProvider {
             .map_err(|e| fault("source.invalid", e.to_string()))?;
         if request.language == TEXT_LANGUAGE {
             return Ok(text_output(&request, &source, text));
+        }
+        if request.language == DOTENV_LANGUAGE {
+            return crate::dotenv::parse_output(&request, &source, text, context);
         }
         let mut parser = self.parser(&request.language)?;
         let tree =
@@ -299,7 +306,7 @@ impl ParserProvider for LanguagePackProvider {
         if request.language != self.descriptor.languages[0] || request.dialect.is_some() {
             return Ok(ParserProbeResult { available: false, loadable: false });
         }
-        if request.language != TEXT_LANGUAGE {
+        if !matches!(request.language.as_str(), TEXT_LANGUAGE | DOTENV_LANGUAGE) {
             self.parser(&request.language)?;
         }
         Ok(ParserProbeResult { available: true, loadable: true })

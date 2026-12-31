@@ -134,6 +134,15 @@ const fn branch(kind: &'static str) -> KindRule {
 /// A text no grammar describes.
 pub const TEXT_PROFILE: MergeProfile = profile(&[]);
 
+fn dotenv_key(node: &ProfileNode<'_>) -> Option<String> {
+    node.field("key").map(|key| format!("env:{}", key.text()))
+}
+
+/// A `.env` file: unordered `KEY=value` (or `export KEY=value`) assignments
+/// identified by their variable name.
+pub const DOTENV_PROFILE: MergeProfile =
+    profile(&[file("document"), rule("assignment", dotenv_key, None, 0)]);
+
 // C and C++.
 
 const fn c(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {

@@ -158,6 +158,95 @@ fn text_needs_no_grammar() {
 }
 
 #[test]
+fn dotenv_reads_unquoted_apostrophes_and_merges_by_key() {
+    let (provider, profile) = ("kernel.dotenv", "kernel.dotenv.document.v1");
+    // Unquoted values like `it's` are valid in .env (rejected by a bash grammar).
+    let result = run(
+        provider,
+        profile,
+        "dotenv",
+        "merge2",
+        &["# Greeting\nMSG=it's fine\nNEW_KEY=1\n", "MSG=it's custom\n"],
+    );
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(
+        result.output.as_deref(),
+        Some("MSG=it's custom\nNEW_KEY=1\n"),
+        "{:?}",
+        result.diagnostics
+    );
+
+    // `export KEY=value` and `KEY=value` share the same key identity and never repeat.
+    let result =
+        run(provider, profile, "dotenv", "merge2", &["FOO=1\nBAR=2\n", "export FOO=custom\n"]);
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(
+        result.output.as_deref(),
+        Some("export FOO=custom\nBAR=2\n"),
+        "{:?}",
+        result.diagnostics
+    );
+
+    // Three-way merge keeps project removals and edits while adding new template keys.
+    let result = run(
+        provider,
+        profile,
+        "dotenv",
+        "merge3",
+        &["A=1\nB=1\nC=1\n", "A=mine\nC=1\n", "A=1\nB=1\nC=2\nD=it's new\n"],
+    );
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(
+        result.output.as_deref(),
+        Some("A=mine\nC=2\nD=it's new\n"),
+        "{:?}",
+        result.diagnostics
+    );
+
+    // Multi-line quoted values and inline comments parse cleanly.
+    let result = run(
+        provider,
+        profile,
+        "dotenv",
+        "merge2",
+        &["CERT=\"line1\nline2\" # inline\nNEXT=2\n", "CERT=\"mine1\nmine2\"\n"],
+    );
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(
+        result.output.as_deref(),
+        Some("CERT=\"mine1\nmine2\"\nNEXT=2\n"),
+        "{:?}",
+        result.diagnostics
+    );
+
+    // Duplicate variable names in one file are rejected rather than appended.
+    let result =
+        run(provider, profile, "dotenv", "merge2", &["FOO=1\nexport FOO=2\n", "FOO=custom\n"]);
+    assert!(!result.ok);
+    assert!(
+        result.diagnostics.iter().any(|d| matches!(
+            d,
+            DiagnosticRecord::Canonical(c) if c.code == "dotenv.duplicate_key"
+        )),
+        "{:?}",
+        result.diagnostics
+    );
+
+    // Unclosed quotes and invalid lines fail closed with a parse error.
+    let result = run(provider, profile, "dotenv", "merge2", &["A=1\n", "BROKEN=\"unclosed\n"]);
+    assert!(!result.ok);
+    assert!(
+        result.diagnostics.iter().any(|d| matches!(
+            d,
+            DiagnosticRecord::Canonical(c)
+                if c.category == structuredmerge_core::PortableCategory::ParseError
+        )),
+        "{:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
 fn a_two_way_merge_that_falls_back_to_text_says_so() {
     // The template's key cannot stand beside an indented mapping.
     let texts = ["b: 1\n", "  a: 1\n"];

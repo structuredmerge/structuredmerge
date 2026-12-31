@@ -394,6 +394,7 @@ pub(crate) fn execute_native_operation_with_service(
             ("javascript", "kernel.javascript", no_owners)
         }
         Some(crate::profiles::TEXT_LINES) => ("text", "kernel.text", no_owners),
+        Some(crate::profiles::DOTENV_DOCUMENT) => ("dotenv", "kernel.dotenv", no_owners),
         Some(crate::profiles::YAML_DOCUMENT) => ("yaml", "kernel.yaml.document", no_owners),
         Some(crate::profiles::TYPESCRIPT_OWNERS) => {
             ("typescript", "kernel.typescript", typescript_merge::typed::owners)
@@ -756,6 +757,7 @@ pub(crate) fn execute_native_operation_with_service(
         "java" => generic_merge::recursive::merge_java,
         "javascript" => typescript_merge::recursive::merge,
         "text" => generic_merge::recursive::merge_text,
+        "dotenv" => generic_merge::recursive::merge_dotenv,
         "go" => go_merge::recursive::merge,
         "markdown" => markdown_merge::recursive::merge,
         "python" => python_merge::recursive::merge,
@@ -780,11 +782,18 @@ pub(crate) fn execute_native_operation_with_service(
             .err()
             .map(|_| ("rbs.inline_mode_rejected", "RBS merge requires document syntax"))
     };
+    let dotenv_refuse = |parsed: &ParsedResult| {
+        generic_merge::recursive::validate_dotenv_input(parsed)
+            .err()
+            .map(|_| ("dotenv.duplicate_key", "dotenv defines the same variable more than once"))
+    };
     let mut policy = crate::recursive_operation::WalkPolicy { refuse: None, markers };
     if family == "toml" {
         policy.refuse = Some(&toml_refuse);
     } else if family == "rbs" {
         policy.refuse = Some(&rbs_refuse);
+    } else if family == "dotenv" {
+        policy.refuse = Some(&dotenv_refuse);
     }
     crate::recursive_operation::execute(
         result, request, parses, snapshot, context, service, provider, walk, &policy,

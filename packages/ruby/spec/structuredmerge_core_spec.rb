@@ -519,7 +519,7 @@ RSpec.describe StructuredmergeCore do
     inventory = described_class.capability_manifest([], merge_limits)
     expect(inventory).to(be_a(described_class::CapabilityManifest))
     expect(inventory.schema).to(eq("structuredmerge.typed-capability-manifest/v1"))
-    expect(inventory.profiles.profiles.length).to(eq(19))
+    expect(inventory.profiles.profiles.length).to(eq(20))
     expect(probes).to(be_empty)
     expect { described_class.capability_manifest([query.call, query.call("unknown")], merge_limits) }.to(
       raise_error(RuntimeError, /capability.unknown_profile/)
@@ -734,7 +734,7 @@ RSpec.describe StructuredmergeCore do
     catalog = described_class.operation_profile_catalog
     expect(catalog).to(be_a(described_class::OperationProfileCatalog))
     expect(catalog.schema).to(eq("structuredmerge.operation-profile-catalog/v1"))
-    expect(catalog.profiles.length).to(eq(19))
+    expect(catalog.profiles.length).to(eq(20))
     ids = catalog.profiles.map(&:id)
     expect(ids).to(eq(ids.sort))
     catalog.profiles.each do |profile|
@@ -750,6 +750,7 @@ RSpec.describe StructuredmergeCore do
       when "kernel.c",
            "kernel.cpp",
            "kernel.csharp",
+           "kernel.dotenv",
            "kernel.java",
            "kernel.javascript",
            "kernel.markdown",

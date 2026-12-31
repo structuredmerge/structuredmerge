@@ -11,6 +11,7 @@ use tree_sitter_language_pack::{Pack, PackConfig, ProcessConfig};
 
 pub const PACKAGE_NAME: &str = "tree-haver";
 
+pub mod dotenv;
 pub mod language_pack_provider;
 pub mod parsed;
 pub mod service;
