@@ -247,6 +247,41 @@ fn dotenv_reads_unquoted_apostrophes_and_merges_by_key() {
 }
 
 #[test]
+fn gitignore_merges_patterns_preserving_leading_and_escaped_spaces() {
+    let (provider, profile) = ("kernel.gitignore", "kernel.gitignore.document.v1");
+    // Two-way merge appends missing template rules and preserves leading/escaped spaces.
+    let result = run(
+        provider,
+        profile,
+        "gitignore",
+        "merge2",
+        &["# Build\n*.log\n/pkg/\n", "*.log\n Gemfile.lock\nfoo\\ \n"],
+    );
+    assert!(result.ok, "{:?}", result.diagnostics);
+    let out = result.output.as_deref().unwrap();
+    assert!(out.contains("*.log\n"), "{out:?}");
+    assert!(out.contains(" Gemfile.lock\n"), "{out:?}");
+    assert!(out.contains("foo\\ \n"), "{out:?}");
+    assert!(out.contains("/pkg/\n"), "{out:?}");
+
+    // Three-way merge keeps project removals out and drops retired template rules.
+    let result = run(
+        provider,
+        profile,
+        "gitignore",
+        "merge3",
+        &["*.log\n.env\n/pkg/\n", "*.log\n/pkg/\ncustom/\n", "*.log\n.env\n/tmp/\n"],
+    );
+    assert!(result.ok, "{:?}", result.diagnostics);
+    let out = result.output.as_deref().unwrap();
+    assert!(out.contains("*.log\n"), "{out:?}");
+    assert!(out.contains("custom/\n"), "{out:?}");
+    assert!(out.contains("/tmp/\n"), "{out:?}");
+    assert!(!out.contains(".env"), "{out:?}");
+    assert!(!out.contains("/pkg/"), "{out:?}");
+}
+
+#[test]
 fn a_two_way_merge_that_falls_back_to_text_says_so() {
     // The template's key cannot stand beside an indented mapping.
     let texts = ["b: 1\n", "  a: 1\n"];

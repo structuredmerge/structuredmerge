@@ -21,6 +21,7 @@ pub(crate) const JAVA_DECLARATIONS: &str = "kernel.java.declarations.v1";
 pub(crate) const JAVASCRIPT_DECLARATIONS: &str = "kernel.javascript.declarations.v1";
 pub(crate) const TEXT_LINES: &str = "kernel.text.lines.v1";
 pub(crate) const DOTENV_DOCUMENT: &str = "kernel.dotenv.document.v1";
+pub(crate) const GITIGNORE_DOCUMENT: &str = "kernel.gitignore.document.v1";
 pub(crate) const YAML_DOCUMENT: &str = "kernel.yaml.document.v1";
 
 const ALL_OPERATIONS: &[OperationKind] =
@@ -79,6 +80,7 @@ pub(crate) fn profile_operations(id: &str) -> &'static [OperationKind] {
         | JAVASCRIPT_DECLARATIONS
         | TEXT_LINES
         | DOTENV_DOCUMENT
+        | GITIGNORE_DOCUMENT
         | YAML_DOCUMENT => MERGE_OPERATIONS,
         JSON_NESTED | PYTHON_DECLARATIONS | BASH_OWNERS | GO_OWNERS | RUST_OWNERS
         | TYPESCRIPT_OWNERS => ALL_OPERATIONS,
@@ -254,6 +256,14 @@ pub fn operation_profile_catalog() -> OperationProfileCatalog {
             vec!["dotenv"],
             "merges by the recursive walk: .env assignments (KEY=value and export KEY=value) by variable name, with comments preserved",
             "merge2 and merge3 only; parsed by TreeHaver's built-in .env reader without a shell grammar; unclosed quotes and lines without KEY=value fail closed",
+        ),
+        (
+            GITIGNORE_DOCUMENT,
+            "kernel.gitignore",
+            "gitignore",
+            vec!["gitignore"],
+            "merges by the recursive walk: .gitignore pattern rules by exact pattern text (preserving leading spaces and escaped trailing spaces), with comments preserved",
+            "merge2 and merge3 only; parsed by tree-sitter-gitignore via TreeHaver; rule order is preserved for surviving rules and new rules are appended",
         ),
         (
             YAML_DOCUMENT,

@@ -6,7 +6,8 @@ use ast_merge::recursive_merge::{FlooredMerge, MergeMode, MergeNode};
 use tree_haver::service::ParsedResult;
 
 use crate::profile::{
-    C_PROFILE, CPP_PROFILE, CSHARP_PROFILE, DOTENV_PROFILE, JAVA_PROFILE, TEXT_PROFILE,
+    C_PROFILE, CPP_PROFILE, CSHARP_PROFILE, DOTENV_PROFILE, GITIGNORE_PROFILE, JAVA_PROFILE,
+    TEXT_PROFILE,
 };
 
 /// The profile of a language, or `None` when its files are merged as text.
@@ -75,6 +76,7 @@ walks! {
     merge_cpp: CPP_PROFILE,
     merge_csharp: CSHARP_PROFILE,
     merge_dotenv: DOTENV_PROFILE,
+    merge_gitignore: GITIGNORE_PROFILE,
     merge_java: JAVA_PROFILE,
     merge_text: TEXT_PROFILE,
 }

@@ -143,6 +143,16 @@ fn dotenv_key(node: &ProfileNode<'_>) -> Option<String> {
 pub const DOTENV_PROFILE: MergeProfile =
     profile(&[file("document"), rule("assignment", dotenv_key, None, 0)]);
 
+fn gitignore_key(node: &ProfileNode<'_>) -> Option<String> {
+    Some(format!("gitignore:{}", node.text()))
+}
+
+/// A `.gitignore` file: `pattern` rules parsed by tree-sitter-gitignore,
+/// identified by their exact pattern text (leading spaces and escaped trailing
+/// spaces are preserved by the grammar).
+pub const GITIGNORE_PROFILE: MergeProfile =
+    profile(&[file("document"), rule("pattern", gitignore_key, None, 0)]);
+
 // C and C++.
 
 const fn c(kind: &'static str, children: Option<ChildGroupRule>) -> KindRule {

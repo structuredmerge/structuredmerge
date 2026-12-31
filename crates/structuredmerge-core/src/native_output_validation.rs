@@ -31,6 +31,7 @@ pub(crate) fn validate(
                     | profiles::JAVASCRIPT_DECLARATIONS
                     | profiles::TEXT_LINES
                     | profiles::DOTENV_DOCUMENT
+                    | profiles::GITIGNORE_DOCUMENT
                     | profiles::YAML_DOCUMENT
             )
         )
