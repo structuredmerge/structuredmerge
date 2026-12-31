@@ -530,7 +530,7 @@ class TypedParserHostTest(unittest.TestCase):
         inventory = core.capability_manifest([], limits)
         assert isinstance(inventory, core.CapabilityManifest)
         assert inventory.schema == "structuredmerge.typed-capability-manifest/v1"
-        assert len(inventory.profiles.profiles) == 20
+        assert len(inventory.profiles.profiles) == 21
         assert probes == []
         with pytest.raises(RuntimeError, match="capability.unknown_profile"):
             core.capability_manifest([query(), query("unknown")], limits)
@@ -676,7 +676,7 @@ class TypedParserHostTest(unittest.TestCase):
         catalog = core.operation_profile_catalog()
         assert isinstance(catalog, core.OperationProfileCatalog)
         assert catalog.schema == "structuredmerge.operation-profile-catalog/v1"
-        assert len(catalog.profiles) == 20
+        assert len(catalog.profiles) == 21
         ids = [profile.id for profile in catalog.profiles]
         assert ids == sorted(ids)
         for profile in catalog.profiles:
@@ -695,6 +695,7 @@ class TypedParserHostTest(unittest.TestCase):
                     "kernel.cpp",
                     "kernel.csharp",
                     "kernel.dotenv",
+                    "kernel.gitignore",
                     "kernel.java",
                     "kernel.javascript",
                     "kernel.markdown",
