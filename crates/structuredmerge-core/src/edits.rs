@@ -52,11 +52,35 @@ pub fn apply_explicit_source_edits(
     }
     let source = SourceDocument::validate(request.source, limits.max_input_bytes)
         .map_err(|error| CoreError::from(crate::service::ServiceError::Source(error)))?;
+    let edits: Vec<_> = request
+        .edits
+        .into_iter()
+        .map(|edit| {
+            ast_merge::SourceEdit::replace(edit.start_byte, edit.end_byte, edit.replacement)
+        })
+        .collect();
+    let output = render_source_edits(&source, &edits, &limits)?;
+    Ok(SourceEditResult {
+        request_id: request.request_id,
+        source: source.descriptor().clone(),
+        output,
+        edit_count: edits.len(),
+    })
+}
+
+pub(crate) fn render_source_edits(
+    source: &SourceDocument,
+    edits: &[ast_merge::SourceEdit],
+    limits: &SourceEditLimits,
+) -> Result<String, CoreError> {
+    if edits.len() > limits.max_edits {
+        return Err(limit_error());
+    }
     // Check the exact projected output size before invoking the allocating
     // renderer. Range validity/overlap and UTF-8 boundaries remain renderer-owned.
     let mut removed = 0_u64;
     let mut added = 0_u64;
-    for edit in &request.edits {
+    for edit in edits {
         let width = edit.end_byte.checked_sub(edit.start_byte).ok_or_else(|| CoreError {
             code: "source_edit.rejected".into(),
             message: "reversed source edit range".into(),
@@ -77,22 +101,9 @@ pub fn apply_explicit_source_edits(
     }
     let text = std::str::from_utf8(source.bytes())
         .map_err(|error| CoreError { code: "source.invalid".into(), message: error.to_string() })?;
-    let edits: Vec<_> = request
-        .edits
-        .into_iter()
-        .map(|edit| {
-            ast_merge::SourceEdit::replace(edit.start_byte, edit.end_byte, edit.replacement)
-        })
-        .collect();
-    let output = ast_merge::apply_source_edits(text, &edits).map_err(|error| CoreError {
+    ast_merge::apply_source_edits(text, edits).map_err(|error| CoreError {
         code: "source_edit.rejected".into(),
         message: error.message().into(),
-    })?;
-    Ok(SourceEditResult {
-        request_id: request.request_id,
-        source: source.descriptor().clone(),
-        output,
-        edit_count: edits.len(),
     })
 }
 

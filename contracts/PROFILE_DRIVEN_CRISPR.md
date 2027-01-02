@@ -1,6 +1,6 @@
 # Profile-driven CRISPR execution
 
-**Status** Proposed. The first release slice is atomic delete by profile key for
+**Status** The first slice implements atomic delete by profile key for
 `kernel.gitignore.document.v1`. The same executor will support other document
 profiles as their edit boundaries are verified.
 
@@ -54,8 +54,9 @@ block, and removing attached comments each require a separately verified policy.
 ```text
 execute_structural_edits(
   request: { request_id, source: SourceInput, profile_id, dialect?,
-             operations: [Delete { keys: [String], constraints? }] },
-  limits: { source_edits: SourceEditLimits, max_operations, max_selectors,
+             operations: [{ action: "delete", keys: [String], limit?: { constraints: [...] } }] },
+  limits: { source_edits: SourceEditLimits, parse: ParseLimits,
+            max_operations, max_selectors,
             max_selector_bytes }
 ) -> Result<{
   request_id, source: SourceDescriptor, profile_id, parser_identity,
@@ -68,7 +69,7 @@ execute_structural_edits(
   does not multiply matches. Each matching source occurrence counts once.
   Empty key lists are invalid. Nested selectors can later name a parent via
   a sequence of typed group/key steps. An ambiguous parent fails selection.
-- An omitted constraint list means exactly one match. An explicit empty
+- An omitted limit means exactly one match. A supplied limit with an empty
   constraint list allows zero or more. Reuse
   `Limit::from_constraints` and evaluate each operation against all its matches
   on the original document. A permitted zero-match operation returns zero
@@ -92,7 +93,8 @@ execute_structural_edits(
 2. Resolve the declared profile, dialect and parser once. Bind the accepted
    parse to the input descriptor and retain the parser identity. Accept only
    a successful parse admitted by the profile. Honor the existing cached-only
-   policy for language-pack grammars.
+   policy for language-pack grammars. Register a cached gitignore parser with
+   `register_cached_language_pack_parser` before calling the operation.
 3. Check cardinality and resolve every precise edit range. Share the validated
    edit rendering path with `apply_explicit_source_edits` and render against
    the original snapshot once. The renderer checks UTF-8 boundaries and

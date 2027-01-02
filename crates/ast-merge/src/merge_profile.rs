@@ -191,6 +191,102 @@ pub fn parsed_merge_tree(
     build_merge_tree(source, &nodes, root, profile)
 }
 
+/// A keyed member of a document group with source coordinates independent
+/// of merge comment ownership and line coalescing.
+#[derive(Debug)]
+pub struct LineMember {
+    pub key: String,
+    pub body: Range<usize>,
+    pub whole_line: Option<Range<usize>>,
+}
+
+/// Project a direct, line-oriented document group from a validated parse.
+/// More complex layouts require their own verified edit geometry.
+pub fn project_line_members(
+    parsed: &ParsedResult,
+    profile: &MergeProfile,
+) -> Result<Vec<LineMember>, String> {
+    let source = std::str::from_utf8(parsed.source.bytes()).map_err(|error| error.to_string())?;
+    let nodes = parsed.normalized_nodes()?;
+    let by_id = nodes.iter().map(|node| (node.id.as_str(), node)).collect::<HashMap<_, _>>();
+    let root = parsed.document.output().root_id.as_deref().and_then(|id| by_id.get(id));
+    let root = root.ok_or("normalized tree has no root")?;
+    let rule = profile.rules.iter().find(|rule| rule.kind == root.kind);
+    let group = rule.and_then(|rule| rule.children).ok_or("profile has no document group")?;
+    if !group.via.is_empty()
+        || group.separator.is_some()
+        || profile.pair_fields.is_some()
+        || profile.member_layout.is_some()
+        || profile.group_filter.is_some()
+        || profile.trailing_member.is_some()
+        || profile.resolve.is_some()
+        || !profile.continuations.is_empty()
+    {
+        return Err("profile group requires another edit boundary policy".into());
+    }
+    let view = ProfileNode { node: root, source, nodes: &by_id };
+    let mut line_starts = vec![0];
+    line_starts.extend(source.match_indices('\n').map(|(index, _)| index + 1));
+    let mut members = Vec::new();
+    for member in view.children().filter(|member| is_group_member(member, &view, &view, &group)) {
+        let key =
+            profile_key(profile.rules.iter().find(|rule| rule.kind == member.node.kind), &member)
+                .ok_or("document group has a member without a profile key")?;
+        let range = &member.node.span.range;
+        let body = range.start_byte..range.end_byte;
+        let line_index = line_starts.partition_point(|start| *start <= body.start) - 1;
+        let mut line_start = line_starts[line_index];
+        let line_end = line_starts.get(line_index + 1).copied().unwrap_or(source.len());
+        if line_start == 0 && source.starts_with('\u{feff}') {
+            line_start = '\u{feff}'.len_utf8();
+        }
+        let horizontal_space = |text: &str| text.bytes().all(|byte| matches!(byte, b' ' | b'\t'));
+        let whole_line = (line_start <= body.start
+            && !body.is_empty()
+            && body.end <= line_end
+            && !source[body.clone()].contains(['\r', '\n'])
+            && horizontal_space(&source[line_start..body.start])
+            && horizontal_space(
+                source[body.end..line_end]
+                    .strip_suffix("\r\n")
+                    .or_else(|| source[body.end..line_end].strip_suffix('\n'))
+                    .unwrap_or(&source[body.end..line_end]),
+            ))
+        .then_some(line_start..line_end);
+        members.push(LineMember { key, body, whole_line });
+    }
+    members.sort_by_key(|member| member.body.start);
+    Ok(members)
+}
+
+fn profile_key(rule: Option<&KindRule>, view: &ProfileNode<'_>) -> Option<String> {
+    rule.and_then(|rule| match rule.key {
+        KeyRule::Content => None,
+        KeyRule::Fixed(key) => Some(key.to_string()),
+        KeyRule::Field { label, field } => {
+            view.field(field).map(|field| format!("{label}:{}", field.text()))
+        }
+        KeyRule::With(key) => key(view),
+    })
+}
+
+fn is_group_member(
+    member: &ProfileNode<'_>,
+    holder: &ProfileNode<'_>,
+    owner: &ProfileNode<'_>,
+    group: &ChildGroupRule,
+) -> bool {
+    member.node.named
+        && member.node.role != NodeRole::Comment
+        && !group.opening.contains(&member.node.kind.as_str())
+        && !(holder.node.id == owner.node.id
+            && member
+                .node
+                .field_name
+                .as_deref()
+                .is_some_and(|field| group.opening.contains(&field)))
+}
+
 /// Walk two or three parsed sources through `profile` and hold the result to
 /// the text baseline. In a two-way merge `ours` is the destination, `theirs`
 /// the template, and `base` is not read. `reparse` parses a merged text, or
@@ -439,14 +535,7 @@ impl<'a> Builder<'a> {
     fn node(&self, node: &'a NormalizedTreeNode, range: Range<usize>) -> MergeNode {
         let rule = self.profile.rules.iter().find(|rule| rule.kind == node.kind);
         let view = self.view(node);
-        let key = rule.and_then(|rule| match rule.key {
-            KeyRule::Content => None,
-            KeyRule::Fixed(key) => Some(key.to_string()),
-            KeyRule::Field { label, field } => {
-                view.field(field).map(|field| format!("{label}:{}", field.text()))
-            }
-            KeyRule::With(key) => key(&view),
-        });
+        let key = profile_key(rule, &view);
         let shape = rule
             .and_then(|rule| rule.children)
             .and_then(|group| self.group(&view, &range, &group))
@@ -545,12 +634,8 @@ impl<'a> Builder<'a> {
         let mut pair_keys: HashMap<&'a str, &'a str> = HashMap::new();
         for member in holder.children() {
             let field = member.node.field_name.as_deref();
-            if !member.node.named
-                || member.node.span.range.start_byte >= body_end
-                || member.node.role == NodeRole::Comment
-                || group.opening.contains(&member.node.kind.as_str())
-                || (holder.node.id == view.node.id
-                    && field.is_some_and(|field| group.opening.contains(&field)))
+            if member.node.span.range.start_byte >= body_end
+                || !is_group_member(&member, &holder, view, group)
             {
                 continue;
             }

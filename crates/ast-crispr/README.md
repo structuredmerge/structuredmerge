@@ -10,10 +10,13 @@
 one region of a document by structure, then replace, delete, insert or move it,
 and leave every other byte alone.
 
-This crate describes edits; it does not perform them. The splice engine lives
-in [`ast_merge::structural_edit`](https://github.com/structuredmerge/structuredmerge/tree/main/crates/ast-merge).
-What `ast-crispr` provides is the shared, serializable vocabulary that every
-StructuredMerge implementation (Go, Ruby, Rust, TypeScript) agrees on:
+`plan_line_edits` selects keyed document members and plans deletion ranges
+using the existing cardinality constraints. `structuredmerge-core` supplies
+verified parser output and renders and verifies those edits through the shared
+source-edit pipeline. The first core execution profile is gitignore.
+
+The crate also provides the shared, serializable vocabulary used across
+StructuredMerge implementations:
 
 - `MatchProfile`: how a region is bounded (start boundary, end boundary,
   payload kind).
