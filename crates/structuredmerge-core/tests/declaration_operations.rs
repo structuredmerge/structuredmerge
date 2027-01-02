@@ -282,6 +282,25 @@ fn gitignore_merges_patterns_preserving_leading_and_escaped_spaces() {
 }
 
 #[test]
+fn gitignore_walk_accepts_unterminated_rules_and_comments() {
+    let provider = "kernel.gitignore";
+    let profile = "kernel.gitignore.document.v1";
+    let current = "# preserved café\n/vendor/";
+    let result = run(provider, profile, "gitignore", "merge2", &[current, current]);
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some(current));
+
+    let result =
+        run(provider, profile, "gitignore", "merge2", &["/vendor/\n*.log", "# preserved café"]);
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert!(result.output.unwrap().contains("# preserved café\n"));
+
+    let result = run(provider, profile, "gitignore", "merge2", &["/vendor/", "# preserved café"]);
+    assert!(result.ok, "{:?}", result.diagnostics);
+    assert_eq!(result.output.as_deref(), Some("# preserved café\n/vendor/"));
+}
+
+#[test]
 fn a_two_way_merge_that_falls_back_to_text_says_so() {
     // The template's key cannot stand beside an indented mapping.
     let texts = ["b: 1\n", "  a: 1\n"];

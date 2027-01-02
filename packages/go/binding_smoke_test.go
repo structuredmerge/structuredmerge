@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"testing"
 )
 
@@ -69,5 +70,26 @@ func TestBindingSmokeRejectsInvalidCurrent(t *testing.T) {
 	diagnostic := result.Diagnostics[0].Canonical
 	if diagnostic == nil || diagnostic.Category != PortableCategoryParseError {
 		t.Fatalf("unexpected diagnostic: %+v", result.Diagnostics[0])
+	}
+}
+
+// An omitted limit defaults to exactly one. A present empty constraint list
+// lets callers delete duplicates or get a successful no-op.
+func TestStructuralDeleteLimitSerialization(t *testing.T) {
+	edit := StructuralEdit{Action: StructuralEditActionDelete, Keys: []string{"gitignore:Gemfile.lock"}}
+	encoded, err := json.Marshal(edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(encoded), `{"action":"delete","keys":["gitignore:Gemfile.lock"]}`; got != want {
+		t.Fatalf("omitted limit encoded as %s, want %s", got, want)
+	}
+	edit.Limit = &StructuralMatchLimit{}
+	encoded, err = json.Marshal(edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(encoded), `{"action":"delete","keys":["gitignore:Gemfile.lock"],"limit":{"constraints":[]}}`; got != want {
+		t.Fatalf("empty limit encoded as %s, want %s", got, want)
 	}
 }

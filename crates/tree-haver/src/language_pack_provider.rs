@@ -3,7 +3,7 @@
 //! configured cache/download behavior; `new_cached_only` forbids acquisition.
 //! Registration is not default selection or asset-provenance verification.
 use crate::{
-    ByteRange, NodeRole, SourcePoint, SourceSpan,
+    ByteRange, LanguagePackSource, NodeRole, SourcePoint, SourceSpan,
     parsed::{
         AttachmentHint, ChildEdge, NativeExtension, ParseComment, ParseDiagnostic, ParseNode,
         ParseOutput, ParseSeverity,
@@ -175,9 +175,11 @@ impl LanguagePackProvider {
         if request.language == DOTENV_LANGUAGE {
             return crate::dotenv::parse_output(&request, &source, text, context);
         }
+        let grammar_source = LanguagePackSource::new(&request.language, text);
         let mut parser = self.parser(&request.language)?;
-        let tree =
-            parser.parse(text).ok_or_else(|| fault("parser.failed", "parser returned no tree"))?;
+        let tree = parser
+            .parse(grammar_source.parser_text.as_ref())
+            .ok_or_else(|| fault("parser.failed", "parser returned no tree"))?;
         context.check().map_err(|e| fault("execution.interrupted", format!("{e:?}")))?;
         let root = tree.root_node();
         let ok = !root.has_error();
@@ -192,8 +194,9 @@ impl LanguagePackProvider {
             }
             let index = nodes.len();
             let id = format!("tslp:{}:{index}", request.language);
+            let span = grammar_source.span(&node);
             let fragment = text
-                .get(node.start_byte()..node.end_byte())
+                .get(span.range.start_byte..span.range.end_byte)
                 .ok_or_else(|| fault("parser.invalid_span", "native span cuts source bytes"))?;
             let mut role = crate::tree_sitter_node_role(&node, fragment);
             // Pieces of a comment (tree-sitter-rust's `doc_comment` payload inside a
@@ -203,8 +206,6 @@ impl LanguagePackProvider {
             {
                 role = NodeRole::Token;
             }
-            let start = node.start_position();
-            let end = node.end_position();
             // The parse contract requires every native Comment-role node to
             // have a comment record, even without optional comment enrichment.
             if role == NodeRole::Comment {
@@ -233,11 +234,7 @@ impl LanguagePackProvider {
                 named: node.is_named(),
                 missing: node.is_missing(),
                 has_error: node.has_error(),
-                span: SourceSpan {
-                    range: ByteRange { start_byte: node.start_byte(), end_byte: node.end_byte() },
-                    start_point: SourcePoint { row: start.row, column: start.column },
-                    end_point: SourcePoint { row: end.row, column: end.column },
-                },
+                span,
                 parent_id: parent.map(|p| nodes[p].id.clone()),
                 children: vec![],
                 semantic_roles: vec![],

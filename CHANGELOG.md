@@ -4,11 +4,15 @@
 
 ### Added
 
+- `execute_structural_edits` deletes keyed `.gitignore` rules in one verified batch. It preserves comments, blank lines, and bytes outside the selected lines. The operation requires a registered cached gitignore parser.
+
 - **A three-way merge can settle its own conflicts.** `ThreeWayMergePolicy.conflict_resolution` is `conflict` (the default, and the behaviour so far) or `ours`: where both sides changed one place differently, ours stands and the merge is clean. What ours deleted stays deleted, and an item of a list one side removed does not contest the items beside it. With the template a file was last merged with as the base, a tool can apply a new template without undoing what the file's owner changed.
 
 - `DirectionalMergePolicy.add_template_only_items: false` leaves the items of a list both sides hold as the current source has them, while the template's other nodes are still added.
 
 ### Fixed
+
+- Gitignore parsing now accepts a final pattern or comment without a newline. Merge and CRISPR use the original source offsets and never expose the temporary parser terminator.
 
 - Every family with lists (YAML, JSON, TOML, Ruby) adds the same items of a template's list in a two-way merge. A missing item is added, unless the destination has an item of its own in that spot: then the destination's stands, or the template's with `preference: template`. An item the destination has elsewhere in the list is not added again. YAML used to add a template's `MIT` beside a project's own `AGPL-3.0-only`; JSON, TOML and Ruby used to repeat an item the destination had moved. This holds for items with a name too, such as workflow steps and Dependabot entries, except that a preferred template never removes a named item of the destination's. When one side writes the list on one line and the other on several, the destination's layout stands; JSON, TOML and Ruby used to leave the template's items out.
 

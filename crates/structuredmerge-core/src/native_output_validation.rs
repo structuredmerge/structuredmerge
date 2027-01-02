@@ -325,6 +325,7 @@ fn validate_written<'a>(
         Some(profiles::JSON_NESTED | profiles::GIT_JSON) => {
             json_merge::profile::JSON_PROFILE.separators().collect()
         }
+        Some(profiles::GITIGNORE_DOCUMENT) => vec![generic_merge::recursive::GITIGNORE_LINE_BREAK],
         Some(profiles::RUBY_STATEMENTS) => ruby_merge::profile::RUBY_PROFILE.separators().collect(),
         Some(profiles::TOML_DOCUMENT) => toml_merge::profile::TOML_PROFILE.separators().collect(),
         Some(profiles::YAML_MAPPING | profiles::YAML_DOCUMENT) => {

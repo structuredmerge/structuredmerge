@@ -50,6 +50,7 @@ pub mod portable_diagnostic;
 mod recursive_operation;
 pub use edits::*;
 mod structural;
+mod structural_execution;
 pub use ast_crispr::{CrisprBatchOperationReport, CrisprOperationReport};
 pub use ast_crispr::{
     CrisprBoundaryImplementation, CrisprBoundaryMetadata, CrisprBoundaryRelationships,
@@ -57,7 +58,9 @@ pub use ast_crispr::{
 };
 pub use ast_crispr::{CrisprDestinationReport, CrisprMatchReport, CrisprSelectionReport};
 pub use ast_crispr::{CrisprLimitConstraint, CrisprLimitOperator, CrisprLimitReport};
+pub use ast_crispr::{StructuralEdit, StructuralEditAction, StructuralMatchLimit};
 pub use structural::*;
+pub use structural_execution::*;
 mod source_process;
 pub use source_process::*;
 mod templates;

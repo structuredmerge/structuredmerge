@@ -231,6 +231,17 @@ typedef struct SMCSourcePoint SMCSourcePoint;
 typedef struct SMCSourceRevision SMCSourceRevision;
 typedef struct SMCSourceRole SMCSourceRole;
 typedef struct SMCSourceSpan SMCSourceSpan;
+typedef struct SMCStructuralEdit SMCStructuralEdit;
+typedef struct SMCStructuralEditAction SMCStructuralEditAction;
+typedef struct SMCStructuralEditLimits SMCStructuralEditLimits;
+typedef struct SMCStructuralEditOperationResult SMCStructuralEditOperationResult;
+typedef struct SMCStructuralEditRequest SMCStructuralEditRequest;
+typedef struct SMCStructuralEditResult SMCStructuralEditResult;
+/**
+ * The wrapper keeps an omitted limit distinct from an empty constraint list
+ * in bindings that omit empty optional arrays during serialization.
+ */
+typedef struct SMCStructuralMatchLimit SMCStructuralMatchLimit;
 typedef struct SMCTemplateDestinationContext SMCTemplateDestinationContext;
 typedef struct SMCTemplateDirectoryApplyReport SMCTemplateDirectoryApplyReport;
 typedef struct SMCTemplateDirectoryApplyReportEntry SMCTemplateDirectoryApplyReportEntry;
@@ -10259,6 +10270,403 @@ SmcHandle smc_source_span_end_point(SmcHandle handle);
 uintptr_t smc_source_span_last_line(SmcHandle this_);
 
 /**
+ * Create a `StructuralEdit` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_structural_edit_free`.
+ */
+SmcHandle smc_structural_edit_from_json(const char *json);
+
+/**
+ * Serialize a `StructuralEdit` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_structural_edit_to_json(SmcHandle handle);
+
+/**
+ * Free a `StructuralEdit` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_structural_edit_free(SmcHandle handle);
+
+/**
+ * Get the `action` field from a `StructuralEdit`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_structural_edit_action_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_action(SmcHandle handle);
+
+/**
+ * Get the `keys` field from a `StructuralEdit`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_keys(SmcHandle handle);
+
+/**
+ * Get the `limit` field from a `StructuralEdit`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_structural_match_limit_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_limit(SmcHandle handle);
+
+/**
+ * Create a `StructuralEditLimits` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_structural_edit_limits_free`.
+ */
+SmcHandle smc_structural_edit_limits_from_json(const char *json);
+
+/**
+ * Serialize a `StructuralEditLimits` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_structural_edit_limits_to_json(SmcHandle handle);
+
+/**
+ * Free a `StructuralEditLimits` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_structural_edit_limits_free(SmcHandle handle);
+
+/**
+ * Get the `source_edits` field from a `StructuralEditLimits`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_source_edit_limits_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_limits_source_edits(SmcHandle handle);
+
+/**
+ * Get the `parse` field from a `StructuralEditLimits`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_parse_limits_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_limits_parse(SmcHandle handle);
+
+/**
+ * Get the `max_operations` field from a `StructuralEditLimits`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uintptr_t smc_structural_edit_limits_max_operations(SmcHandle handle);
+
+/**
+ * Get the `max_selectors` field from a `StructuralEditLimits`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uintptr_t smc_structural_edit_limits_max_selectors(SmcHandle handle);
+
+/**
+ * Get the `max_selector_bytes` field from a `StructuralEditLimits`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uintptr_t smc_structural_edit_limits_max_selector_bytes(SmcHandle handle);
+
+/**
+ * Create a `StructuralEditOperationResult` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_structural_edit_operation_result_free`.
+ */
+SmcHandle smc_structural_edit_operation_result_from_json(const char *json);
+
+/**
+ * Serialize a `StructuralEditOperationResult` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_structural_edit_operation_result_to_json(SmcHandle handle);
+
+/**
+ * Free a `StructuralEditOperationResult` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_structural_edit_operation_result_free(SmcHandle handle);
+
+/**
+ * Get the `matched_count` field from a `StructuralEditOperationResult`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+uintptr_t smc_structural_edit_operation_result_matched_count(SmcHandle handle);
+
+/**
+ * Get the `original_ranges` field from a `StructuralEditOperationResult`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_operation_result_original_ranges(SmcHandle handle);
+
+/**
+ * Number of elements in the `original_ranges` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_structural_edit_operation_result_original_ranges_len(SmcHandle handle);
+
+/**
+ * Get one element of the `original_ranges` list as an owned `ByteRange` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_byte_range_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_operation_result_original_ranges_get(SmcHandle handle,
+                                                                   uintptr_t index);
+
+/**
+ * Create a `StructuralEditRequest` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_structural_edit_request_free`.
+ */
+SmcHandle smc_structural_edit_request_from_json(const char *json);
+
+/**
+ * Serialize a `StructuralEditRequest` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_structural_edit_request_to_json(SmcHandle handle);
+
+/**
+ * Free a `StructuralEditRequest` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_structural_edit_request_free(SmcHandle handle);
+
+/**
+ * Get the `request_id` field from a `StructuralEditRequest`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_request_request_id(SmcHandle handle);
+
+/**
+ * Get the `source` field from a `StructuralEditRequest`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_source_input_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_request_source(SmcHandle handle);
+
+/**
+ * Get the `profile_id` field from a `StructuralEditRequest`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_request_profile_id(SmcHandle handle);
+
+/**
+ * Get the `dialect` field from a `StructuralEditRequest`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_request_dialect(SmcHandle handle);
+
+/**
+ * Get the `operations` field from a `StructuralEditRequest`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_request_operations(SmcHandle handle);
+
+/**
+ * Number of elements in the `operations` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_structural_edit_request_operations_len(SmcHandle handle);
+
+/**
+ * Get one element of the `operations` list as an owned `StructuralEdit` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_structural_edit_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_request_operations_get(SmcHandle handle, uintptr_t index);
+
+/**
+ * Create a `StructuralEditResult` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_structural_edit_result_free`.
+ */
+SmcHandle smc_structural_edit_result_from_json(const char *json);
+
+/**
+ * Serialize a `StructuralEditResult` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_structural_edit_result_to_json(SmcHandle handle);
+
+/**
+ * Free a `StructuralEditResult` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_structural_edit_result_free(SmcHandle handle);
+
+/**
+ * Get the `request_id` field from a `StructuralEditResult`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_result_request_id(SmcHandle handle);
+
+/**
+ * Get the `source` field from a `StructuralEditResult`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_source_descriptor_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_result_source(SmcHandle handle);
+
+/**
+ * Get the `profile_id` field from a `StructuralEditResult`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_result_profile_id(SmcHandle handle);
+
+/**
+ * Get the `parser_identity` field from a `StructuralEditResult`.
+ * A non-null returned handle is owned by the caller.
+ * It must be freed with `smc_parser_provider_descriptor_free`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_result_parser_identity(SmcHandle handle);
+
+/**
+ * Get the `output` field from a `StructuralEditResult`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_result_output(SmcHandle handle);
+
+/**
+ * Get the `operations` field from a `StructuralEditResult`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_edit_result_operations(SmcHandle handle);
+
+/**
+ * Number of elements in the `operations` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_structural_edit_result_operations_len(SmcHandle handle);
+
+/**
+ * Get one element of the `operations` list as an owned `StructuralEditOperationResult` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_structural_edit_operation_result_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_edit_result_operations_get(SmcHandle handle, uintptr_t index);
+
+/**
+ * Create a `StructuralMatchLimit` from a JSON string. Returns null on failure.
+ * # Safety
+ * JSON string must be valid UTF-8 and null-terminated.
+ * Returned handle must be freed with `smc_structural_match_limit_free`.
+ */
+SmcHandle smc_structural_match_limit_from_json(const char *json);
+
+/**
+ * Serialize a `StructuralMatchLimit` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_structural_match_limit_to_json(SmcHandle handle);
+
+/**
+ * Free a `StructuralMatchLimit` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_structural_match_limit_free(SmcHandle handle);
+
+/**
+ * Get the `constraints` field from a `StructuralMatchLimit`.
+ * A non-null returned pointer is owned by the caller.
+ * It must be freed with `smc_free_string`.
+ * # Safety
+ * Pointer must be a valid handle returned by this library.
+ */
+char *smc_structural_match_limit_constraints(SmcHandle handle);
+
+/**
+ * Number of elements in the `constraints` list. Returns 0 for `None` or an invalid handle.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+uintptr_t smc_structural_match_limit_constraints_len(SmcHandle handle);
+
+/**
+ * Get one element of the `constraints` list as an owned `CrisprLimitConstraint` handle.
+ *
+ * Returns 0 when `index` is out of range, the list is `None`, or `handle` is invalid. The
+ * returned handle must be freed with `smc_crispr_limit_constraint_free`.
+ * # Safety
+ * `handle` must be a valid handle returned by this library.
+ */
+SmcHandle smc_structural_match_limit_constraints_get(SmcHandle handle, uintptr_t index);
+
+/**
  * Create a `TemplateDestinationContext` from a JSON string. Returns null on failure.
  * # Safety
  * JSON string must be valid UTF-8 and null-terminated.
@@ -12432,6 +12840,20 @@ int32_t smc_source_role_from_i32(int32_t value);
 int32_t smc_source_role_from_str(const char *name);
 
 /**
+ * Convert an integer to a `StructuralEditAction` variant. Returns -1 on invalid input.
+ * # Safety
+ * Caller must ensure all pointer arguments are valid or null.
+ * Returned pointers must be freed with the appropriate free function.
+ */
+int32_t smc_structural_edit_action_from_i32(int32_t value);
+
+/**
+ * Convert a `StructuralEditAction` serde wire value (C string) to its integer discriminant. Returns
+ * -1 on invalid input. # Safety Caller must ensure `ptr` is a valid pointer to a `c_char` or null.
+ */
+int32_t smc_structural_edit_action_from_str(const char *name);
+
+/**
  * Convert an integer to a `TemplateDirectoryPlanStatus` variant. Returns -1 on invalid input.
  * # Safety
  * Caller must ensure all pointer arguments are valid or null.
@@ -13145,6 +13567,31 @@ char *smc_source_role_to_json(SmcHandle handle);
 char *smc_source_role_to_string(SmcHandle handle);
 
 /**
+ * Free a `StructuralEditAction` handle.
+ * # Safety
+ * Handle must have been returned by this library, or be zero.
+ */
+void smc_structural_edit_action_free(SmcHandle handle);
+
+/**
+ * Serialize a `StructuralEditAction` to a JSON string. Returns null on failure.
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_structural_edit_action_to_json(SmcHandle handle);
+
+/**
+ * Render a `StructuralEditAction` as its string representation
+ * (the unit-variant name as serialized by serde — e.g. `"completed"`,
+ * without surrounding JSON quotes).
+ * # Safety
+ * `handle` must be a valid, non-zero handle returned by a `smc` function.
+ * The returned string must be freed with `smc_free_string`.
+ */
+char *smc_structural_edit_action_to_string(SmcHandle handle);
+
+/**
  * Free a `TemplateDirectoryPlanStatus` handle.
  * # Safety
  * Handle must have been returned by this library, or be zero.
@@ -13336,6 +13783,21 @@ SmcHandle smc_execute_operation(SmcHandle request, SmcHandle limits);
  * be freed with the appropriate free function.
  */
 SmcHandle smc_execute_operation_controlled(SmcHandle request, SmcHandle limits, SmcHandle control);
+
+/**
+ * The first supported profile is gitignore. Register its cached language-pack
+ * parser before execution. Both parses use the same registry snapshot.
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
+ */
+SmcHandle smc_execute_structural_edits(SmcHandle request, SmcHandle limits);
+
+/**
+ * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must
+ * be freed with the appropriate free function.
+ */
+SmcHandle smc_execute_structural_edits_controlled(SmcHandle request, SmcHandle limits,
+                                                  SmcHandle control);
 
 /**
  * \note SAFETY: Caller must ensure all pointer arguments are valid or null. Returned pointers must

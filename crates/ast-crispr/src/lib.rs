@@ -1,4 +1,9 @@
 #![doc = include_str!("../README.md")]
+mod execution;
+pub use execution::{
+    PlannedEdits, StructuralEdit, StructuralEditAction, StructuralMatchLimit, plan_line_edits,
+};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

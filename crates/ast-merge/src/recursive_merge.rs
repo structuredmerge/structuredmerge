@@ -548,6 +548,17 @@ pub fn merge_trees(
     theirs: &MergeNode,
     mode: MergeMode,
 ) -> RecursiveMergeOutcome {
+    merge_trees_with_line_break(sources, base, ours, theirs, mode, None)
+}
+
+fn merge_trees_with_line_break(
+    sources: MergeSources<'_>,
+    base: Option<&MergeNode>,
+    ours: &MergeNode,
+    theirs: &MergeNode,
+    mode: MergeMode,
+    written_line_break: Option<&'static str>,
+) -> RecursiveMergeOutcome {
     let none = MergeNode::text(0..0);
     let trees = aligned([ours, theirs, base.unwrap_or(&none)]);
     let (base, ours, theirs) = match &trees {
@@ -564,6 +575,7 @@ pub fn merge_trees(
         ends: None,
         seal: usize::MAX,
         spare: None,
+        written_line_break,
         claimed: Claimed::of(base.filter(|_| mode.is_three_way()), ours),
     };
     // Without a base the destination's bytes are each kept once, so a
@@ -851,6 +863,8 @@ struct Walk<'a> {
     seal: usize,
     /// A separator to copy where a member needs one and its group has none.
     spare: Option<(SourceRevision, Range<usize>)>,
+    /// A line terminator the profile permits writing when no input has one.
+    written_line_break: Option<&'static str>,
     claimed: Claimed,
 }
 
@@ -1209,7 +1223,7 @@ impl<'a> Walk<'a> {
         }
         if dash.is_some()
             && self.length > 0
-            && !self.emitted_since(self.length - 1).ends_with('\n')
+            && !self.emitted_bytes_since(self.length - 1).ends_with(b"\n")
             && let Some(at) = source.find('\n')
         {
             self.emit(SourceRevision::Theirs, at..at + 1);
@@ -1242,7 +1256,7 @@ impl<'a> Walk<'a> {
     fn begin_line(&mut self, revision: SourceRevision, start: usize) {
         if self.length == 0
             || (start != 0 && self.sources.of(revision).as_bytes()[start - 1] != b'\n')
-            || self.emitted_since(self.length - 1).ends_with('\n')
+            || self.emitted_bytes_since(self.length - 1).ends_with(b"\n")
         {
             return;
         }
@@ -1258,6 +1272,14 @@ impl<'a> Walk<'a> {
             && let Some(at) = self.sources.ours.find('\n')
         {
             self.emit(SourceRevision::Ours, at..at + 1);
+        } else if let Some(line_break) = self.written_line_break {
+            // Two unterminated lines need a separator where they are joined.
+            self.outcome.pieces.push(MergePiece {
+                revision,
+                range: start..start,
+                written: Some(line_break),
+            });
+            self.length += line_break.len();
         }
     }
 
@@ -1278,8 +1300,9 @@ impl<'a> Walk<'a> {
         self.emit(SourceRevision::Theirs, start..at + 1);
     }
 
-    /// The text emitted after the output was `length` bytes long.
-    fn emitted_since(&self, length: usize) -> String {
+    /// The bytes emitted after the output was `length` bytes long. A suffix
+    /// used to test for a line ending can start inside a UTF-8 character.
+    fn emitted_bytes_since(&self, length: usize) -> Vec<u8> {
         let mut wanted = self.length - length;
         let mut parts = Vec::new();
         for piece in self.outcome.pieces.iter().rev() {
@@ -1288,10 +1311,10 @@ impl<'a> Walk<'a> {
             }
             let text = piece.text(&self.sources);
             let taken = wanted.min(text.len());
-            parts.push(&text[text.len() - taken..]);
+            parts.push(&text.as_bytes()[text.len() - taken..]);
             wanted -= taken;
         }
-        parts.into_iter().rev().collect()
+        parts.into_iter().rev().flatten().copied().collect()
     }
 
     /// The tail of an item, as what follows it when `revision`'s copy is
@@ -1692,7 +1715,8 @@ impl<'a> Walk<'a> {
                             } else {
                                 (Ours, ours)
                             };
-                            if self.emitted_since(length) != self.text(side, kept) {
+                            if self.emitted_bytes_since(length) != self.text(side, kept).as_bytes()
+                            {
                                 self.outcome.pieces.truncate(pieces);
                                 if let (Some(held), Some(last)) =
                                     (self.outcome.pieces.last_mut(), last)
@@ -2922,7 +2946,7 @@ impl<'a> Walk<'a> {
                 let needs_block_gap = was_added.is_some()
                     && level == "blocks"
                     && blank_lines(item.text) == 0
-                    && !self.emitted_since(self.length.saturating_sub(2)).ends_with("\n\n");
+                    && !self.emitted_bytes_since(self.length.saturating_sub(2)).ends_with(b"\n\n");
                 if (parted.is_some() || needs_block_gap) && gap == 0 {
                     self.blank_line();
                     let twin = twin.map(|twin| twin.without_gap(blank_lines(twin.text)));
@@ -3001,7 +3025,7 @@ impl<'a> Walk<'a> {
             let before = self.length;
             if !indent.is_empty()
                 && self.length > 0
-                && self.emitted_since(self.length - 1).ends_with('\n')
+                && self.emitted_bytes_since(self.length - 1).ends_with(b"\n")
             {
                 self.copy_space(indent);
             }
@@ -3476,6 +3500,16 @@ pub fn merge_with_floor(
     mode: MergeMode,
     accepted: &dyn Fn(&str) -> bool,
 ) -> FlooredMerge {
+    merge_with_floor_with_line_break(sources, trees, mode, accepted, None)
+}
+
+pub(crate) fn merge_with_floor_with_line_break(
+    sources: MergeSources<'_>,
+    trees: Option<(Option<&MergeNode>, &MergeNode, &MergeNode)>,
+    mode: MergeMode,
+    accepted: &dyn Fn(&str) -> bool,
+    written_line_break: Option<&'static str>,
+) -> FlooredMerge {
     let baseline = || {
         let outcome = merge_trees(
             sources,
@@ -3491,7 +3525,8 @@ pub fn merge_with_floor(
         let (outcome, output) = baseline();
         return FlooredMerge { outcome, output, floor: Some("input_has_no_structure") };
     };
-    let outcome = merge_trees(sources, base, ours, theirs, mode);
+    let outcome =
+        merge_trees_with_line_break(sources, base, ours, theirs, mode, written_line_break);
     let output = outcome.render(&sources);
     if outcome.is_clean() && accepted(&output) {
         return FlooredMerge { outcome, output, floor: None };
