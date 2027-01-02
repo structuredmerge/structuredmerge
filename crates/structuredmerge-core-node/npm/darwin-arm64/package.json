@@ -1,6 +1,7 @@
 {
   "name": "@structuredmerge/core-darwin-arm64",
   "version": "0.6.0",
+  "description": "Typed polyglot StructuredMerge kernel (darwin-arm64 native binary)",
   "license": "MIT",
   "repository": {
     "type": "git",

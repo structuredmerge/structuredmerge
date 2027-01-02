@@ -1,6 +1,7 @@
 {
   "name": "@structuredmerge/core-win32-arm64-msvc",
   "version": "0.6.0",
+  "description": "Typed polyglot StructuredMerge kernel (win32-arm64-msvc native binary)",
   "license": "MIT",
   "repository": {
     "type": "git",

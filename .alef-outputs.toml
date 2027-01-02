@@ -1,0 +1,45 @@
+# alef output record -- COMMIT THIS FILE, do not add it to .gitignore.
+#
+# The files `alef all` wrote under the language output directories. Once nothing generates one of
+# them any more, `alef all` deletes it, if its content still matches the hash listed here. To keep
+# such a file unedited, declare it in alef.toml under `[workspace.ownership] user_owned`.
+#
+# `extensions` lists the extensions of the binaries that wrote these files. A binary lacking one of
+# them deletes nothing; remove the name here if the extension is gone for good.
+
+extensions = ["python_host_aliases", "template"]
+
+[outputs]
+"crates/structuredmerge-core-ffi/src/lib.rs" = "82cf839ea6317494db3704b35fcd548590647391629234c6dcdce0aad8b060ad"
+"crates/structuredmerge-core-node/Cargo.toml" = "a4bda6ee62aae6e4fa40140ed63a9111f959d96f305a73f3a0fafe0589a5e576"
+"crates/structuredmerge-core-node/README.md" = "359109765794bd91617bfbc3569f42c959a1e247f3d53129911fbf695870384d"
+"crates/structuredmerge-core-node/binding.cjs" = "69cbc4d38b37a5b46abf4564063dccf3ef0d8b611812ebc473f13aa917b482b7"
+"crates/structuredmerge-core-node/index.d.ts" = "98854a2c56ae2080026be88f60bf3ddf06bdf61c5891445a2512c3a8c03d3018"
+"crates/structuredmerge-core-node/index.mjs" = "826d4d38efdb760a907bb41478d34d2663f6484b3f7cc99c6654368f39c872e8"
+"crates/structuredmerge-core-node/src/lib.rs" = "c8ca3930cf845945859054ff778b2fb3a47620005d02cf4132766917bdcc7f5b"
+"crates/structuredmerge-core-py/src/lib.rs" = "4d2e671cedf162f426c3c92fcde2b331e37e3eb005f4c82019c4df6b3aedf3f8"
+"packages/go/README.md" = "65b9a0adf214509abc005ef534af0733fe8d56d82a76aff6eeb30d70a271a7a8"
+"packages/go/binding.go" = "fa4eaed9e1f7390bea66537e7d6ec0c322c8f418e0e4f21e3778688e8da6ee68"
+"packages/go/cmd/setup/main.go" = "5cee47b1a9ce4cf7a156134f3168b81d661d729b8e9e85a01dc6a47dd81fcc33"
+"packages/go/cmd/setup/publication_lock_other.go" = "cb1f18de1444230839b1ab26333507455aa446289784bc7c6c062d9a990c845f"
+"packages/go/cmd/setup/publication_lock_unix.go" = "7f05a989a662b4a46df862437d507c1196d8fb9b2450cf23ad846cab5f9b7411"
+"packages/go/cmd/setup/publication_lock_windows.go" = "298b8077e8f650a6e276bb4b52fb4d8e3dd31d146d38f4a4eb23c86a10bf68c3"
+"packages/go/embed_ffi.go" = "a23ec1e08c517cc8fadb36b0b2aff3bd7f29e7011f05f2846b5bfe19e2bfd9cf"
+"packages/go/generate.go" = "145522ee43c873a2146f7dd18086126e28512b344b8d377cae1d754d1a0ed934"
+"packages/go/native_setup.go" = "2b1352ae7c2d9e68122c782fa66d0ef193863d04621b26554de35cabd60b9638"
+"packages/go/trait_bridges.go" = "15ad21b32a32c38bc34a0c5c2ca37e5ef0003f8370ebd51fb8144732a48caea9"
+"packages/python/README.md" = "d61f8d2497aacabf8ea536a57f0f6172ae182294e5d604ec21e3930b4fe8eca0"
+"packages/python/pyproject.toml" = "f1490c8f4c8bd7c49dff2f811a87eddb70b888a3a18727820c8436e38899cc08"
+"packages/python/structuredmerge_core/__init__.py" = "0d826d428fc53b8f0267ca41b400d08b78ba853a12db5417d0bf9251f1dca16e"
+"packages/python/structuredmerge_core/_native.pyi" = "350749b9d38aa75cace1bda68b9493c4e1a310421c10fb966a82c4e9959668e0"
+"packages/python/structuredmerge_core/api.py" = "23a85a2a9b91f26a60899586a4844aab35e983f5ade71e0290d09c402e18ec29"
+"packages/python/structuredmerge_core/exceptions.py" = "71f47c5bf6676436b2224c0bbef2f43fa6a78cd3e98174dd7e4cf9ce4667e7a4"
+"packages/python/structuredmerge_core/options.py" = "a003894c0712ef141922245a9784f54206c0455b6705bee86f4665e420a3663f"
+"packages/ruby/.rubocop.yml" = "c801f64907240d321348287201a31e371ef35fb262f9667ab9d85ed17e38c057"
+"packages/ruby/ext/structuredmerge_core_rb/native/Cargo.toml" = "48b1b8bc56c99b1420355d82f8b830ca2576141e32aa5cd654c8b3628357121c"
+"packages/ruby/ext/structuredmerge_core_rb/native/build.rs" = "77baf85a0160cf7e3c1707ecd22d0b4b17de3aa478e9913de536c4dd2bbd08b3"
+"packages/ruby/ext/structuredmerge_core_rb/native/extconf.rb" = "f3c19e9b073972afa1384a176e6944be69ba211706868210c6034e1798366b77"
+"packages/ruby/ext/structuredmerge_core_rb/src/lib.rs" = "728212516478c6d548f9001c7a66112ba1c363a0d399fdc07f619cf90d03d93a"
+"packages/ruby/lib/structuredmerge_core.rb" = "06940dfc5481f8c3722fbbe4ec106d0f437f7fc5f23c33ae7a1a6c44a3bde41f"
+"packages/ruby/lib/structuredmerge_core/native.rb" = "bd46039e56806624cf5472257869d6f0fdb3e77ca9713d0539fbab8ee15afda3"
+"packages/ruby/sig/types.rbs" = "9e7c3bf06305cbb66fdc85ce0b2d9196b8c6ceb52695bf375d7202d2551710a8"
