@@ -1446,9 +1446,58 @@ fn tree_sitter_comment_kind(kind: &str) -> bool {
     kind == "comment" || kind.ends_with("_comment") || kind.starts_with("comment_")
 }
 
+/// The pinned gitignore grammar requires a line terminator even at EOF
+/// (shunsambongi/tree-sitter-gitignore#5). The parser may see one extra LF,
+/// but both projections report only original source bytes and points.
+struct LanguagePackSource<'a> {
+    original: &'a str,
+    parser_text: std::borrow::Cow<'a, str>,
+    original_eof: Option<SourcePoint>,
+}
+
+impl<'a> LanguagePackSource<'a> {
+    fn new(language: &str, original: &'a str) -> Self {
+        if language == "gitignore" && !original.is_empty() && !original.ends_with('\n') {
+            let mut parser_text = String::with_capacity(original.len() + 1);
+            parser_text.push_str(original);
+            parser_text.push('\n');
+            let original_eof = SourcePoint {
+                row: original.bytes().filter(|byte| *byte == b'\n').count(),
+                column: original.rsplit('\n').next().unwrap_or_default().len(),
+            };
+            Self { original, parser_text: parser_text.into(), original_eof: Some(original_eof) }
+        } else {
+            Self { original, parser_text: original.into(), original_eof: None }
+        }
+    }
+
+    fn span(&self, node: &tree_sitter_language_pack::Node) -> SourceSpan {
+        let offset = |byte: usize| {
+            if self.original_eof.is_some() { byte.min(self.original.len()) } else { byte }
+        };
+        let point = |byte: usize, row, column| {
+            if byte > self.original.len()
+                && let Some(eof) = &self.original_eof
+            {
+                return eof.clone();
+            }
+            SourcePoint { row, column }
+        };
+        let start_byte = node.start_byte();
+        let end_byte = node.end_byte();
+        let start = node.start_position();
+        let end = node.end_position();
+        SourceSpan {
+            range: ByteRange { start_byte: offset(start_byte), end_byte: offset(end_byte) },
+            start_point: point(start_byte, start.row, start.column),
+            end_point: point(end_byte, end.row, end.column),
+        }
+    }
+}
+
 fn push_language_pack_node(
     node: tree_sitter_language_pack::Node,
-    source: &str,
+    source: &LanguagePackSource<'_>,
     language: &str,
     parent_id: Option<String>,
     parent_is_comment: bool,
@@ -1456,9 +1505,9 @@ fn push_language_pack_node(
     nodes: &mut Vec<NormalizedTreeNode>,
 ) -> String {
     let id = format!("tslp:{language}:{}", nodes.len());
-    let start = node.start_position();
-    let end = node.end_position();
-    let source_fragment = source.get(node.start_byte()..node.end_byte()).unwrap_or_default();
+    let span = source.span(&node);
+    let source_fragment =
+        source.original.get(span.range.start_byte..span.range.end_byte).unwrap_or_default();
     let kind = node.kind();
     let node_index = nodes.len();
     let mut role = tree_sitter_node_role(&node, source_fragment);
@@ -1472,11 +1521,7 @@ fn push_language_pack_node(
         role,
         parent_id,
         child_ids: vec![],
-        span: SourceSpan {
-            range: ByteRange { start_byte: node.start_byte(), end_byte: node.end_byte() },
-            start_point: SourcePoint { row: start.row, column: start.column },
-            end_point: SourcePoint { row: end.row, column: end.column },
-        },
+        span,
         field_name,
         named: node.is_named(),
         anonymous: !node.is_named(),
@@ -1536,8 +1581,9 @@ pub fn parse_normalized_with_language_pack(request: &ParserRequest) -> Normalize
         Ok(pack) => pack,
         Err(error) => return failure(error),
     };
+    let source = LanguagePackSource::new(&request.language, &request.source);
     let tree = match pack.parser(&request.language).and_then(|mut parser| {
-        parser.parse(&request.source).ok_or_else(|| {
+        parser.parse(source.parser_text.as_ref()).ok_or_else(|| {
             tree_sitter_language_pack::Error::ParserSetup("parser returned no tree".to_string())
         })
     }) {
@@ -1548,7 +1594,7 @@ pub fn parse_normalized_with_language_pack(request: &ParserRequest) -> Normalize
     let mut nodes = Vec::new();
     let root_id = push_language_pack_node(
         tree.root_node(),
-        &request.source,
+        &source,
         &request.language,
         None,
         false,
@@ -1899,6 +1945,30 @@ pub fn process_with_language_pack(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn normalizes_unterminated_gitignore_without_projecting_the_parser_lf() {
+        let source = "# café\r\nGemfile.lock\t";
+        let result = super::parse_normalized_with_language_pack(&super::ParserRequest {
+            source: source.into(),
+            language: "gitignore".into(),
+            dialect: None,
+        });
+        assert!(result.ok, "{:?}", result.diagnostics);
+        assert!(result.nodes.iter().all(|node| {
+            let range = &node.span.range;
+            source.get(range.start_byte..range.end_byte) == Some(node.source_fragment.as_str())
+        }));
+        let root = result.nodes.iter().find(|node| node.id == result.root_id).unwrap();
+        assert_eq!(root.span.end_point, super::SourcePoint { row: 1, column: 13 });
+        assert_eq!(root.span.range.end_byte, source.len());
+        assert!(
+            result
+                .nodes
+                .iter()
+                .any(|node| node.kind == "pattern" && node.source_fragment == "Gemfile.lock\t")
+        );
+    }
+
     use super::*;
 
     #[test]

@@ -144,9 +144,16 @@ fn cardinality_conflicts_and_invalid_input_reject_the_batch() {
         "source_edit.rejected"
     );
     assert_eq!(
-        run(request("Gemfile.lock", vec![delete(&["Gemfile.lock"], Some(vec![]))]), limits())
-            .unwrap_err()
-            .code,
+        run(
+            request(
+                "!/
+foo//bar",
+                vec![delete(&["Gemfile.lock"], Some(vec![]))]
+            ),
+            limits()
+        )
+        .unwrap_err()
+        .code,
         "parse.rejected"
     );
     let mut stale = request(text, vec![]);
@@ -157,6 +164,24 @@ fn cardinality_conflicts_and_invalid_input_reject_the_batch() {
     let mut unsupported = request(text, vec![]);
     unsupported.profile_id = "kernel.text.lines.v1".into();
     assert_eq!(run(unsupported, limits()).unwrap_err().code, "selection.unsupported_profile");
+}
+
+#[test]
+fn deletes_final_pattern_without_exposing_a_synthetic_newline() {
+    let prefix = "# café\r\n";
+    let text = format!("{prefix}Gemfile.lock\t  ");
+    let result = run(request(&text, vec![delete(&["Gemfile.lock\t"], None)]), limits()).unwrap();
+    assert_eq!(result.output, prefix);
+    assert!(!result.source.final_newline);
+    assert_eq!(
+        result.operations[0].original_ranges,
+        vec![ByteRange { start_byte: prefix.len(), end_byte: text.len() }]
+    );
+
+    let result =
+        run(request("Gemfile.lock\n# café", vec![delete(&["Gemfile.lock"], None)]), limits())
+            .unwrap();
+    assert_eq!(result.output, "# café");
 }
 
 #[test]

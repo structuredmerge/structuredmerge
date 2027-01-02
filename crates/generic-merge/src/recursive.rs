@@ -76,7 +76,27 @@ walks! {
     merge_cpp: CPP_PROFILE,
     merge_csharp: CSHARP_PROFILE,
     merge_dotenv: DOTENV_PROFILE,
-    merge_gitignore: GITIGNORE_PROFILE,
     merge_java: JAVA_PROFILE,
     merge_text: TEXT_PROFILE,
+}
+
+/// A line separator gitignore may write between two unterminated inputs.
+pub const GITIGNORE_LINE_BREAK: &str = "\n";
+
+pub fn merge_gitignore(
+    base: Option<&ParsedResult>,
+    ours: &ParsedResult,
+    theirs: &ParsedResult,
+    mode: MergeMode,
+    reparse: &dyn Fn(&str) -> Option<ParsedResult>,
+) -> Result<FlooredMerge, String> {
+    ast_merge::merge_profile::merge_parsed_with_line_break(
+        &GITIGNORE_PROFILE,
+        base,
+        ours,
+        theirs,
+        mode,
+        reparse,
+        Some(GITIGNORE_LINE_BREAK),
+    )
 }

@@ -116,22 +116,21 @@ never surface as a successful zero-match edit or a text fallback.
 1. **Core delete.** Add the projection, planner and typed core call with an
    explicit gitignore capability. Use the existing `GITIGNORE_PROFILE` and its
    `pattern` identities. Verify exact output for duplicates, zero matches,
-   adjacent matches, comments, blank lines, UTF-8, LF, and CRLF. Cover EOF
-   both with a final newline and with strict rejection when the grammar
-   rejects the input. Cover stale
+   adjacent matches, comments, blank lines, UTF-8, LF, CRLF, and EOF with and
+   without a final newline. Cover stale
    input descriptors, unsupported spans, failed cardinality, overlapping
    edits, unavailable grammars, output rejection, and resource limits. Run
    existing merge tests to check that projection does not change merging.
 2. **Bindings and kettle-jem.** Generate and verify the typed call in the
    supported bindings using shared fixture expectations. Switch
-   `strip_forbidden_gitignore_rules` after the released Ruby artifact exposes
-   the call and kettle-jem's minimum version requires it. Keep
+   `strip_forbidden_gitignore_rules` when the Ruby artifact exposes the call.
+   Retain line cleanup for older artifacts until a released minimum can
+   require structural edits. Keep
    `Gemfile.lock`, `/Gemfile.lock`, and `**/Gemfile.lock` as kettle-jem
-   policy. Expose read-only discovery of document member keys and body ranges
-   through the same validated projection. Kettle-jem can apply its existing
-   trailing-whitespace policy to AST-confirmed pattern bodies, then submit the
-   exact discovered keys against the same source descriptor with an explicit
-   zero-or-more limit. Keep key identity shared with merge. Use parity fixtures
+   policy. Read pattern bodies from the existing typed gitignore parse and
+   apply kettle-jem's trailing-whitespace policy there. Submit exact profile
+   keys against that parse's source descriptor with an explicit zero-or-more
+   limit. Keep key identity shared with merge. Use parity fixtures
    for leading spaces, escaped spaces, comments, negation, and repeated runs.
    Exercise the installed Ruby artifact and apply the required TSLP skip on
    Ruby head.
@@ -156,9 +155,15 @@ spaces, escaped trailing spaces, and the leading `!` of a negation.
 currently removes. The probe also reported a parse error for a final pattern
 without a newline. Empty input parsed successfully.
 
-Kettle-jem cutover depends on support for unterminated final lines in the
-shared gitignore reader. Prefer fixing the grammar. If the reader needs a
-synthetic final LF, it must own the source mapping, exclude the synthetic byte
-from selectable and rendered ranges, and verify the original line ending
-behavior on output. That change must serve both merge and CRISPR and pass their
-fixtures before the Ruby helper is switched.
+TreeHaver supplies a temporary final LF to the pinned grammar for an
+unterminated gitignore input. Both its typed and normalized parse projections
+clamp coordinates to the original EOF. The verified source descriptor and
+source fragments always describe caller-supplied bytes. A structural merge
+can record a separate, written LF when it joins two otherwise unterminated
+lines and neither input has a newline to copy. The parser workaround is
+tracked upstream at [tree-sitter-gitignore#5](https://github.com/shunsambongi/tree-sitter-gitignore/issues/5).
+
+Kettle-jem inspects the typed gitignore tree, applies its whitespace policy to
+pattern nodes, and submits the corresponding exact keys to CRISPR. Older core
+artifacts retain the previous cleanup path until a core release provides
+structural edits.

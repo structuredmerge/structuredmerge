@@ -13,7 +13,7 @@ use tree_haver::{NodeRole, NormalizedTreeNode};
 
 use crate::recursive_merge::{
     ChildOrder, FlooredMerge, LeadGap, MergeMode, MergeNode, MergeShape, MergeSources, Tail,
-    identities_kept, merge_with_floor,
+    identities_kept, merge_with_floor, merge_with_floor_with_line_break,
 };
 use tree_haver::service::ParsedResult;
 
@@ -249,7 +249,7 @@ pub fn project_line_members(
             && horizontal_space(
                 source[body.end..line_end]
                     .strip_suffix("\r\n")
-                    .or_else(|| source[body.end..line_end].strip_suffix('\n'))
+                    .or_else(|| source[body.end..line_end].strip_suffix(['\r', '\n']))
                     .unwrap_or(&source[body.end..line_end]),
             ))
         .then_some(line_start..line_end);
@@ -301,6 +301,20 @@ pub fn merge_parsed(
     mode: MergeMode,
     reparse: &dyn Fn(&str) -> Option<ParsedResult>,
 ) -> Result<FlooredMerge, String> {
+    merge_parsed_with_line_break(profile, base, ours, theirs, mode, reparse, None)
+}
+
+/// Like `merge_parsed`, with an explicit line terminator the structured
+/// walk may write if it cannot copy one from any input.
+pub fn merge_parsed_with_line_break(
+    profile: &MergeProfile,
+    base: Option<&ParsedResult>,
+    ours: &ParsedResult,
+    theirs: &ParsedResult,
+    mode: MergeMode,
+    reparse: &dyn Fn(&str) -> Option<ParsedResult>,
+    written_line_break: Option<&'static str>,
+) -> Result<FlooredMerge, String> {
     fn text(parsed: &ParsedResult) -> Result<&str, String> {
         std::str::from_utf8(parsed.source.bytes()).map_err(|error| error.to_string())
     }
@@ -329,11 +343,12 @@ pub fn merge_parsed(
             (None, _) => true,
         }
     };
-    Ok(merge_with_floor(
+    Ok(merge_with_floor_with_line_break(
         sources,
         trees.as_ref().map(|(base, ours, theirs)| (base.as_ref(), ours, theirs)),
         mode,
         &accepted,
+        written_line_break,
     ))
 }
 
