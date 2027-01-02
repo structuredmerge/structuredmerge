@@ -1,6 +1,7 @@
 {
   "name": "@structuredmerge/core-linux-arm64-musl",
   "version": "0.6.0",
+  "description": "Typed polyglot StructuredMerge kernel (linux-arm64-musl native binary)",
   "license": "MIT",
   "repository": {
     "type": "git",
